@@ -1,0 +1,226 @@
+'use strict';
+
+const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const fs = require('fs');
+const path = require('path');
+const toolchain = require('./toolchain');
+
+let mainWindow = null;
+
+// --- persistent config (toolchain folder) -----------------------------------
+function configPath() {
+  return path.join(app.getPath('userData'), 'config.json');
+}
+function loadConfig() {
+  try {
+    return JSON.parse(fs.readFileSync(configPath(), 'utf8'));
+  } catch (_) {
+    return { toolchainPath: '' };
+  }
+}
+function saveConfig(cfg) {
+  try {
+    fs.writeFileSync(configPath(), JSON.stringify(cfg, null, 2));
+  } catch (e) {
+    console.error('config save failed', e);
+  }
+}
+let config = { toolchainPath: '' };
+
+function buildDir() {
+  return path.join(app.getPath('userData'), 'build');
+}
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1360,
+    height: 860,
+    minWidth: 900,
+    minHeight: 600,
+    title: 'NanoSipeed IDE – Tang Nano 20K',
+    backgroundColor: '#1b1f27',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  mainWindow.setMenuBarVisibility(false);
+  mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+}
+
+app.whenReady().then(() => {
+  config = loadConfig();
+  createWindow();
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});
+
+function send(channel, payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(channel, payload);
+  }
+}
+const log = (line) => send('log', line);
+
+// --- IPC ---------------------------------------------------------------------
+ipcMain.handle('toolchain:detect', () => {
+  const info = toolchain.detect(config.toolchainPath);
+  info.toolchainPath = config.toolchainPath || '';
+  return info;
+});
+
+ipcMain.handle('toolchain:setPath', async () => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: 'Toolchain-Ordner wählen (z. B. oss-cad-suite oder dessen bin/)',
+    properties: ['openDirectory'],
+  });
+  if (res.canceled || !res.filePaths[0]) return null;
+  config.toolchainPath = res.filePaths[0];
+  saveConfig(config);
+  const info = toolchain.detect(config.toolchainPath);
+  info.toolchainPath = config.toolchainPath;
+  return info;
+});
+
+ipcMain.handle('build:run', async (_e, { files, top, cst }) => {
+  try {
+    const fsFile = await toolchain.build(
+      { dir: buildDir(), files, top, cst, toolchainPath: config.toolchainPath },
+      log
+    );
+    return { ok: true, fsFile };
+  } catch (err) {
+    log(`\n✗ Fehler: ${err.message}\n`);
+    return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.handle('firmware:build', async (_e, { cSource, startS, linker }) => {
+  try {
+    const hex = await toolchain.buildFirmware(
+      { dir: buildDir(), cSource, startS, linker, toolchainPath: config.toolchainPath },
+      log
+    );
+    return { ok: true, hex };
+  } catch (err) {
+    log(`\n✗ Fehler: ${err.message}\n`);
+    return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.handle('soc:build', async (_e, { socVerilog, cst, firmwareHex }) => {
+  try {
+    const corePath = path.join(__dirname, '..', 'cores', 'picorv32.v');
+    const core = fs.readFileSync(corePath, 'utf8');
+    const fsFile = await toolchain.build(
+      {
+        dir: buildDir(),
+        files: [
+          { name: 'picorv32.v', content: core },
+          { name: 'soc.v', content: socVerilog },
+        ],
+        extra: [{ name: 'firmware.hex', content: firmwareHex || '' }],
+        top: 'soc_top',
+        cst,
+        toolchainPath: config.toolchainPath,
+      },
+      log
+    );
+    return { ok: true, fsFile };
+  } catch (err) {
+    log(`\n✗ Fehler: ${err.message}\n`);
+    return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.handle('flash:run', async (_e, { mode }) => {
+  try {
+    const fsFile = path.join(buildDir(), 'top.fs');
+    await toolchain.flash(
+      { fsFile, mode, toolchainPath: config.toolchainPath },
+      log
+    );
+    return { ok: true };
+  } catch (err) {
+    log(`\n✗ Fehler: ${err.message}\n`);
+    return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.handle('project:save', async (_e, data) => {
+  const res = await dialog.showSaveDialog(mainWindow, {
+    title: 'Projekt speichern',
+    defaultPath: 'schaltplan.nsproj',
+    filters: [{ name: 'NanoSipeed-Projekt', extensions: ['nsproj'] }],
+  });
+  if (res.canceled || !res.filePath) return { ok: false };
+  fs.writeFileSync(res.filePath, JSON.stringify(data, null, 2));
+  return { ok: true, filePath: res.filePath };
+});
+
+ipcMain.handle('project:open', async () => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: 'Projekt öffnen',
+    filters: [{ name: 'NanoSipeed-Projekt', extensions: ['nsproj'] }],
+    properties: ['openFile'],
+  });
+  if (res.canceled || !res.filePaths[0]) return { ok: false };
+  try {
+    const data = JSON.parse(fs.readFileSync(res.filePaths[0], 'utf8'));
+    return { ok: true, data, filePath: res.filePaths[0] };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+});
+
+ipcMain.handle('sim:run', async (_e, { verilog, testbench }) => {
+  try {
+    const vcd = await toolchain.simulate(
+      { dir: buildDir(), verilog, testbench, toolchainPath: config.toolchainPath },
+      log
+    );
+    return { ok: true, vcd };
+  } catch (err) {
+    log(`\n✗ Fehler: ${err.message}\n`);
+    return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.handle('prog:detect', async () => {
+  try {
+    const found = await toolchain.detectBoard({ toolchainPath: config.toolchainPath }, log);
+    return { ok: found };
+  } catch (err) {
+    log(`\n✗ Fehler: ${err.message}\n`);
+    return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.handle('serial:list', () => toolchain.listSerial());
+ipcMain.handle('serial:start', (_e, { device, baud }) => {
+  toolchain.startSerial(
+    { device, baud },
+    (data) => send('serial', data),
+    () => send('serial:end')
+  );
+  return { ok: true };
+});
+ipcMain.handle('serial:stop', () => { toolchain.stopSerial(); return { ok: true }; });
+
+ipcMain.handle('export:verilog', async (_e, { verilog, cst }) => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: 'Zielordner für top.v und top.cst wählen',
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (res.canceled || !res.filePaths[0]) return { ok: false };
+  const dir = res.filePaths[0];
+  fs.writeFileSync(path.join(dir, 'top.v'), verilog);
+  fs.writeFileSync(path.join(dir, 'top.cst'), cst);
+  return { ok: true, dir };
+});

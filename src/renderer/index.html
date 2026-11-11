@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NanoSipeed IDE</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Toolbar -->
+  <header id="toolbar">
+    <div class="brand">⬡ NanoSipeed&nbsp;IDE <span class="sub">Tang Nano 20K</span></div>
+    <div class="group">
+      <button id="btn-new" title="Leeres Projekt">Neu</button>
+      <button id="btn-example" title="Blinky-Beispiel laden">Beispiel</button>
+      <button id="btn-open">Öffnen</button>
+      <button id="btn-save">Speichern</button>
+    </div>
+    <div class="sep"></div>
+    <div class="group">
+      <button id="btn-gen" title="Verilog + Constraints erzeugen">Verilog erzeugen</button>
+      <button id="btn-sim" class="accent">▶ Simulieren</button>
+      <button id="btn-build" class="accent">⚙ Bauen</button>
+      <button id="btn-flash-sram" title="Flüchtig ins SRAM">⚡ Flash (SRAM)</button>
+      <button id="btn-flash-rom" title="Dauerhaft ins SPI-Flash">⬇ In Flash</button>
+    </div>
+    <div class="spacer"></div>
+    <div id="toolchain-status" class="tc" title="Toolchain-Status">Toolchain: …</div>
+    <button id="btn-toolchain">Toolchain…</button>
+  </header>
+
+  <div id="warn-bar" class="hidden"></div>
+
+  <!-- Hauptbereich -->
+  <main>
+    <!-- Palette -->
+    <aside id="palette"><h3>Bausteine</h3><div id="palette-list"></div></aside>
+
+    <!-- Mitte: Canvas + Dock -->
+    <section id="center">
+      <div id="canvas-wrap">
+        <svg id="canvas" width="2400" height="1500"></svg>
+      </div>
+
+      <div id="dock">
+        <div class="tabs" id="dock-tabs">
+          <button data-tab="console" class="active">Konsole</button>
+          <button data-tab="verilog">Verilog</button>
+          <button data-tab="cst">Constraints</button>
+          <button data-tab="sim">Simulator / Debugger</button>
+          <button data-tab="riscv">RISC-V</button>
+          <button data-tab="prog">Programmer</button>
+          <button data-tab="serial">Seriell-Monitor</button>
+        </div>
+
+        <div class="tab-body">
+          <div class="tabpane active" data-pane="console"><pre id="console"></pre></div>
+          <div class="tabpane" data-pane="verilog"><pre id="verilog-out"></pre></div>
+          <div class="tabpane" data-pane="cst"><pre id="cst-out"></pre></div>
+
+          <div class="tabpane" data-pane="sim">
+            <div class="row">
+              <label>Zyklen <input id="sim-cycles" type="number" value="200" min="1" style="width:70px" /></label>
+              <button id="btn-sim2" class="accent">▶ Simulieren</button>
+              <span class="hint">Nutzt Icarus Verilog. Klick in die Wellenform setzt den Cursor.</span>
+            </div>
+            <div id="wave-split">
+              <div id="wave" class="wave"></div>
+              <div id="wave-values"><h4>Werte am Cursor</h4><table id="val-table"></table></div>
+            </div>
+          </div>
+
+          <div class="tabpane" data-pane="riscv">
+            <div class="row">
+              <strong>RISC-V SoC · PicoRV32 (RV32I)</strong>
+              <span class="hint">LEDs @0x02000000 · Taster @0x02000004 · UART-TX @0x02000008 (Status @0x0C) · 115200 Baud</span>
+            </div>
+            <div class="row">
+              <label>RAM-Wörter <input id="soc-words" type="number" value="4096" style="width:80px" /></label>
+              <button id="btn-fw-build">Firmware compilieren</button>
+              <button id="btn-soc-build" class="accent">⚙ SoC bauen</button>
+              <button id="btn-soc-show">Verilog zeigen</button>
+              <span id="riscv-status" class="hint"></span>
+            </div>
+            <div id="riscv-split">
+              <div class="rv-col"><div class="collabel">firmware.c (bearbeitbar)</div><textarea id="soc-c" spellcheck="false"></textarea></div>
+              <div class="rv-col"><div class="collabel">firmware.hex (aus „Firmware compilieren“ oder eingefügt)</div><textarea id="soc-hex" spellcheck="false" placeholder="ein 32-Bit-Wort (8 Hex-Ziffern) pro Zeile"></textarea></div>
+            </div>
+          </div>
+
+          <div class="tabpane" data-pane="prog">
+            <div class="row"><button id="btn-detect">Board erkennen</button>
+              <button id="btn-prog-sram" class="accent">⚡ SRAM (flüchtig)</button>
+              <button id="btn-prog-rom">⬇ SPI-Flash (dauerhaft)</button></div>
+            <p class="hint">openFPGALoader -b tangnano20k. SRAM ist bis zum Ausschalten aktiv; SPI-Flash bleibt nach dem Neustart erhalten.</p>
+          </div>
+
+          <div class="tabpane" data-pane="serial">
+            <div class="row">
+              <select id="serial-dev"></select>
+              <button id="serial-refresh" title="Geräte neu einlesen">⟳</button>
+              <label>Baud <input id="serial-baud" type="number" value="115200" style="width:90px" /></label>
+              <button id="serial-connect" class="accent">Verbinden</button>
+              <button id="serial-clear">Leeren</button>
+            </div>
+            <pre id="serial-out"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Eigenschaften -->
+    <aside id="props">
+      <h3>Eigenschaften</h3>
+      <div id="props-body"><p class="muted">Keinen Baustein ausgewählt.</p></div>
+      <div class="hr"></div>
+      <h3>Board</h3>
+      <p class="muted" id="board-info"></p>
+    </aside>
+  </main>
+
+  <script src="blocks.js"></script>
+  <script src="codegen.js"></script>
+  <script src="editor.js"></script>
+  <script src="waveform.js"></script>
+  <script src="project.js"></script>
+  <script src="soc.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

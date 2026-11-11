@@ -1,0 +1,321 @@
+'use strict';
+
+const { spawn } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+
+// ---- Tang Nano 20K / GW2AR-18C device parameters ----------------------------
+const DEVICE = 'GW2AR-LV18QN88C8/I7'; // nextpnr-gowin --device
+const FAMILY = 'GW2A-18C';            // nextpnr --family, gowin_pack -d
+const BOARD = 'tangnano20k';          // openFPGALoader -b
+
+// The tools the IDE needs, in pipeline order.
+const TOOLS = ['yosys', 'nextpnr-gowin', 'gowin_pack', 'openFPGALoader'];
+// Optional tools for simulation.
+const SIM_TOOLS = ['iverilog', 'vvp'];
+
+/**
+ * Build the list of directories to search for the toolchain binaries:
+ * the user-configured folder first, then everything on PATH.
+ */
+function searchDirs(toolchainPath) {
+  const dirs = [];
+  if (toolchainPath) {
+    dirs.push(toolchainPath);
+    // oss-cad-suite stores binaries under /bin
+    dirs.push(path.join(toolchainPath, 'bin'));
+  }
+  (process.env.PATH || '').split(path.delimiter).forEach((d) => {
+    if (d) dirs.push(d);
+  });
+  return dirs;
+}
+
+function findTool(name, toolchainPath) {
+  for (const dir of searchDirs(toolchainPath)) {
+    const candidate = path.join(dir, name);
+    try {
+      fs.accessSync(candidate, fs.constants.X_OK);
+      return candidate;
+    } catch (_) {
+      /* keep looking */
+    }
+  }
+  return null;
+}
+
+/** Returns { yosys: '/path' | null, ... , ok: bool }. */
+function detect(toolchainPath) {
+  const result = {};
+  let ok = true;
+  for (const t of TOOLS) {
+    const p = findTool(t, toolchainPath);
+    result[t] = p;
+    if (!p) ok = false;
+  }
+  const sim = {};
+  let simOk = true;
+  for (const t of SIM_TOOLS) {
+    const p = findTool(t, toolchainPath);
+    sim[t] = p;
+    if (!p) simOk = false;
+  }
+  const riscv = detectRiscv(toolchainPath);
+  return { tools: result, ok, sim, simOk, riscv, searched: searchDirs(toolchainPath) };
+}
+
+// Gängige Präfixe einer RISC-V-GCC-Toolchain.
+const RISCV_PREFIXES = [
+  'riscv64-unknown-elf-',
+  'riscv32-unknown-elf-',
+  'riscv-none-elf-',
+  'riscv64-elf-',
+  'riscv32-elf-',
+  'riscv64-linux-gnu-',
+];
+
+function detectRiscv(toolchainPath) {
+  for (const pre of RISCV_PREFIXES) {
+    const gcc = findTool(pre + 'gcc', toolchainPath);
+    if (gcc) return { prefix: pre, gcc };
+  }
+  return null;
+}
+
+/** Environment with the configured toolchain folder prepended to PATH. */
+function buildEnv(toolchainPath) {
+  const env = Object.assign({}, process.env);
+  const extra = [];
+  if (toolchainPath) {
+    extra.push(path.join(toolchainPath, 'bin'));
+    extra.push(toolchainPath);
+  }
+  env.PATH = extra.concat(env.PATH || '').join(path.delimiter);
+  return env;
+}
+
+/**
+ * Spawn a process, stream its output line-wise through `log`, resolve with the
+ * exit code. Rejects only on spawn error (e.g. binary not found).
+ */
+function run(cmd, args, opts, log) {
+  return new Promise((resolve, reject) => {
+    log(`\n$ ${cmd} ${args.join(' ')}\n`);
+    const child = spawn(cmd, args, opts);
+    child.stdout.on('data', (d) => log(d.toString()));
+    child.stderr.on('data', (d) => log(d.toString()));
+    child.on('error', (err) => reject(err));
+    child.on('close', (code) => resolve(code));
+  });
+}
+
+/**
+ * Full synthesis pipeline. Writes the Verilog sources + top.cst into `dir`,
+ * then runs yosys -> nextpnr-gowin -> gowin_pack.
+ *
+ * files : [{ name, content }]  Verilog-Quellen (werden synthetisiert)
+ * extra : [{ name, content }]  Zusatzdateien (z. B. firmware.hex, nur geschrieben)
+ * top   : Name des Top-Moduls
+ * Returns the path to the .fs bitstream.
+ */
+async function build({ dir, files, extra = [], top = 'top', cst, toolchainPath, freq = 27 }, log) {
+  fs.mkdirSync(dir, { recursive: true });
+  const srcNames = [];
+  files.forEach((f) => {
+    fs.writeFileSync(path.join(dir, f.name), f.content);
+    srcNames.push(f.name);
+  });
+  extra.forEach((f) => fs.writeFileSync(path.join(dir, f.name), f.content));
+
+  const cstFile = path.join(dir, 'top.cst');
+  const jsonFile = path.join(dir, 'top.json');
+  const pnrFile = path.join(dir, 'top_pnr.json');
+  const fsFile = path.join(dir, 'top.fs');
+  fs.writeFileSync(cstFile, cst);
+
+  const env = buildEnv(toolchainPath);
+  const opts = { cwd: dir, env };
+
+  const readCmds = srcNames.map((n) => `read_verilog ${n}`).join('; ');
+
+  log('=== 1/3  Synthese (yosys) ===\n');
+  let code = await run(
+    'yosys',
+    ['-p', `${readCmds}; synth_gowin -top ${top} -json ${jsonFile}`],
+    opts,
+    log
+  );
+  if (code !== 0) throw new Error(`yosys endete mit Code ${code}`);
+
+  log('\n=== 2/3  Place & Route (nextpnr-gowin) ===\n');
+  code = await run(
+    'nextpnr-gowin',
+    [
+      '--json', jsonFile,
+      '--write', pnrFile,
+      '--device', DEVICE,
+      '--family', FAMILY,
+      '--cst', cstFile,
+      '--freq', String(freq),
+    ],
+    opts,
+    log
+  );
+  if (code !== 0) throw new Error(`nextpnr-gowin endete mit Code ${code}`);
+
+  log('\n=== 3/3  Bitstream packen (gowin_pack) ===\n');
+  code = await run(
+    'gowin_pack',
+    ['-d', FAMILY, '-o', fsFile, pnrFile],
+    opts,
+    log
+  );
+  if (code !== 0) throw new Error(`gowin_pack endete mit Code ${code}`);
+
+  log(`\n✓ Bitstream erzeugt: ${fsFile}\n`);
+  return fsFile;
+}
+
+/**
+ * Flash with openFPGALoader. mode 'sram' = volatile (bis zum Ausschalten),
+ * mode 'flash' = dauerhaft im SPI-Flash.
+ */
+async function flash({ fsFile, mode, toolchainPath }, log) {
+  if (!fs.existsSync(fsFile)) {
+    throw new Error('Kein Bitstream vorhanden – bitte zuerst "Bauen".');
+  }
+  const env = buildEnv(toolchainPath);
+  const args = ['-b', BOARD];
+  if (mode === 'flash') args.push('-f');
+  args.push(fsFile);
+  log(`=== Flashen (${mode === 'flash' ? 'SPI-Flash, dauerhaft' : 'SRAM, flüchtig'}) ===\n`);
+  const code = await run('openFPGALoader', args, { env }, log);
+  if (code !== 0) throw new Error(`openFPGALoader endete mit Code ${code}`);
+  log('\n✓ Board programmiert.\n');
+  return true;
+}
+
+/**
+ * Simulation mit Icarus Verilog: compiliert top.v + tb.v, führt vvp aus und
+ * liefert den Inhalt der erzeugten sim.vcd zurück.
+ */
+async function simulate({ dir, verilog, testbench, toolchainPath }, log) {
+  fs.mkdirSync(dir, { recursive: true });
+  const vFile = path.join(dir, 'top.v');
+  const tbFile = path.join(dir, 'tb.v');
+  const outFile = path.join(dir, 'sim.out');
+  const vcdFile = path.join(dir, 'sim.vcd');
+  fs.writeFileSync(vFile, verilog);
+  fs.writeFileSync(tbFile, testbench);
+  try { fs.unlinkSync(vcdFile); } catch (_) {}
+
+  const env = buildEnv(toolchainPath);
+  const opts = { cwd: dir, env };
+
+  log('=== Simulation: compilieren (iverilog) ===\n');
+  let code = await run('iverilog', ['-g2012', '-o', outFile, tbFile, vFile], opts, log);
+  if (code !== 0) throw new Error(`iverilog endete mit Code ${code}`);
+
+  log('\n=== Simulation: ausführen (vvp) ===\n');
+  code = await run('vvp', [outFile], opts, log);
+  if (code !== 0) throw new Error(`vvp endete mit Code ${code}`);
+
+  if (!fs.existsSync(vcdFile)) throw new Error('Keine sim.vcd erzeugt.');
+  log('\n✓ Simulation fertig.\n');
+  return fs.readFileSync(vcdFile, 'utf8');
+}
+
+/**
+ * Firmware bauen: start.S + firmware.c + sections.ld -> firmware.elf -> .bin,
+ * dann nach wortweisem Hex ($readmemh-Format) wandeln. Gibt den Hex-Text zurück.
+ */
+async function buildFirmware({ dir, cSource, startS, linker, toolchainPath }, log) {
+  const r = detectRiscv(toolchainPath);
+  if (!r) {
+    throw new Error(
+      'Keine RISC-V-GCC-Toolchain gefunden (z. B. riscv64-unknown-elf-gcc). ' +
+        'Alternativ fertigen Hex-Code in das Firmware-Feld einfügen.'
+    );
+  }
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'start.S'), startS);
+  fs.writeFileSync(path.join(dir, 'firmware.c'), cSource);
+  fs.writeFileSync(path.join(dir, 'sections.ld'), linker);
+
+  const env = buildEnv(toolchainPath);
+  const opts = { cwd: dir, env };
+  const gcc = r.prefix + 'gcc';
+  const objcopy = r.prefix + 'objcopy';
+
+  log(`=== Firmware compilieren (${gcc}) ===\n`);
+  let code = await run(
+    gcc,
+    ['-march=rv32i', '-mabi=ilp32', '-Os', '-ffreestanding', '-nostdlib',
+     '-nostartfiles', '-Wl,-T,sections.ld', '-o', 'firmware.elf', 'start.S', 'firmware.c'],
+    opts, log
+  );
+  if (code !== 0) throw new Error(`gcc endete mit Code ${code}`);
+
+  code = await run(objcopy, ['-O', 'binary', 'firmware.elf', 'firmware.bin'], opts, log);
+  if (code !== 0) throw new Error(`objcopy endete mit Code ${code}`);
+
+  const buf = fs.readFileSync(path.join(dir, 'firmware.bin'));
+  let hex = '';
+  for (let i = 0; i < buf.length; i += 4) {
+    const w = ((buf[i] || 0) | ((buf[i + 1] || 0) << 8) |
+      ((buf[i + 2] || 0) << 16) | ((buf[i + 3] || 0) << 24)) >>> 0;
+    hex += w.toString(16).padStart(8, '0') + '\n';
+  }
+  fs.writeFileSync(path.join(dir, 'firmware.hex'), hex);
+  log(`\n✓ Firmware: ${buf.length} Bytes, ${Math.ceil(buf.length / 4)} Wörter.\n`);
+  return hex;
+}
+
+/** Board über openFPGALoader erkennen. */
+async function detectBoard({ toolchainPath }, log) {
+  const env = buildEnv(toolchainPath);
+  log('=== Board-Erkennung (openFPGALoader --detect) ===\n');
+  const code = await run('openFPGALoader', ['-b', BOARD, '--detect'], { env }, log);
+  return code === 0;
+}
+
+// ---- Seriell-Monitor (Linux, ohne native Abhängigkeiten) --------------------
+let serialChild = null;
+
+function listSerial() {
+  const devs = [];
+  try {
+    for (const f of fs.readdirSync('/dev')) {
+      if (/^ttyUSB\d+$/.test(f) || /^ttyACM\d+$/.test(f)) devs.push('/dev/' + f);
+    }
+  } catch (_) {}
+  return devs.sort();
+}
+
+function startSerial({ device, baud }, onData, onEnd) {
+  stopSerial();
+  baud = baud || 115200;
+  // stty konfiguriert die Schnittstelle, cat liest den Datenstrom.
+  serialChild = spawn('bash', [
+    '-c',
+    `stty -F ${device} ${baud} raw -echo && exec cat ${device}`,
+  ]);
+  serialChild.stdout.on('data', (d) => onData(d.toString()));
+  serialChild.stderr.on('data', (d) => onData(d.toString()));
+  serialChild.on('close', () => { serialChild = null; onEnd && onEnd(); });
+  serialChild.on('error', (e) => { onData('Fehler: ' + e.message + '\n'); });
+  return true;
+}
+
+function stopSerial() {
+  if (serialChild) {
+    try { serialChild.kill('SIGTERM'); } catch (_) {}
+    serialChild = null;
+  }
+}
+
+module.exports = {
+  detect, detectRiscv, build, buildFirmware, flash, simulate, detectBoard,
+  listSerial, startSerial, stopSerial,
+  DEVICE, FAMILY, BOARD, TOOLS, SIM_TOOLS,
+};

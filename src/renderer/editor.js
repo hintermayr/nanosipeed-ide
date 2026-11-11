@@ -1,0 +1,237 @@
+'use strict';
+/*
+ * SVG-Schaltplan-Editor: Blöcke platzieren, verschieben, Ports verdrahten,
+ * auswählen und löschen. Reiner Vanilla-Code, keine Abhängigkeiten.
+ */
+
+const SVGNS = 'http://www.w3.org/2000/svg';
+const BW = 152;          // Blockbreite
+const HEAD = 26;         // Kopfhöhe
+const PS = 24;           // Port-Abstand
+const PR = 5;            // Port-Radius
+
+function el(tag, attrs, children) {
+  const e = document.createElementNS(SVGNS, tag);
+  if (attrs) for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (children) children.forEach((c) => e.appendChild(c));
+  return e;
+}
+
+function createEditor(svg, hooks) {
+  let state = { blocks: [], wires: [] };
+  let counter = 1;
+  let selection = null; // {kind:'block'|'wire', id}
+  let drag = null;      // {mode, ...}
+
+  function emitChange() { hooks.onChange && hooks.onChange(getState()); }
+  function emitSelect() { hooks.onSelect && hooks.onSelect(selection ? byId(selection.id) : null, selection); }
+
+  function getState() { return JSON.parse(JSON.stringify(state)); }
+  function setState(s) {
+    state = s && s.blocks ? JSON.parse(JSON.stringify(s)) : { blocks: [], wires: [] };
+    let max = 0;
+    state.blocks.forEach((b) => { const n = parseInt(String(b.id).replace(/\D/g, ''), 10); if (n > max) max = n; });
+    state.wires.forEach((w) => { const n = parseInt(String(w.id).replace(/\D/g, ''), 10); if (n > max) max = n; });
+    counter = max + 1;
+    selection = null;
+    render(); emitChange(); emitSelect();
+  }
+  function byId(id) { return state.blocks.find((b) => b.id === id); }
+
+  function addBlock(type, x, y) {
+    const def = Blocks.getDef(type);
+    if (!def) return;
+    const idx = state.blocks.filter((b) => b.type === type).length;
+    const b = Object.assign(
+      { id: 'b' + counter++, type, x: x ?? 120, y: y ?? 90 },
+      def.make ? def.make(idx) : {}
+    );
+    state.blocks.push(b);
+    render(); emitChange();
+    return b;
+  }
+
+  function blockHeight(b) {
+    const def = Blocks.getDef(b.type);
+    const ins = def.ports.filter((p) => p.dir === 'in').length;
+    const outs = def.ports.filter((p) => p.dir === 'out').length;
+    return HEAD + Math.max(ins, outs, 1) * PS + 8;
+  }
+  function portPos(b, portName) {
+    const def = Blocks.getDef(b.type);
+    const ins = def.ports.filter((p) => p.dir === 'in');
+    const outs = def.ports.filter((p) => p.dir === 'out');
+    let i = ins.findIndex((p) => p.name === portName);
+    if (i >= 0) return { x: b.x, y: b.y + HEAD + i * PS + PS / 2 };
+    let o = outs.findIndex((p) => p.name === portName);
+    return { x: b.x + BW, y: b.y + HEAD + o * PS + PS / 2 };
+  }
+
+  function clientToSvg(e) {
+    const r = svg.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+
+  function deleteSelection() {
+    if (!selection) return;
+    if (selection.kind === 'block') {
+      state.blocks = state.blocks.filter((b) => b.id !== selection.id);
+      state.wires = state.wires.filter((w) => w.from.block !== selection.id && w.to.block !== selection.id);
+    } else {
+      state.wires = state.wires.filter((w) => w.id !== selection.id);
+    }
+    selection = null;
+    render(); emitChange(); emitSelect();
+  }
+
+  function updateSelectedProp(key, value) {
+    if (!selection || selection.kind !== 'block') return;
+    const b = byId(selection.id);
+    if (b) { b[key] = value; render(); emitChange(); }
+  }
+
+  // ---------- Rendering ----------
+  function render() {
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+    // Raster
+    const defs = el('defs');
+    const pat = el('pattern', { id: 'grid', width: 20, height: 20, patternUnits: 'userSpaceOnUse' });
+    pat.appendChild(el('path', { d: 'M 20 0 L 0 0 0 20', fill: 'none', stroke: '#2a3140', 'stroke-width': 1 }));
+    defs.appendChild(pat);
+    svg.appendChild(defs);
+    svg.appendChild(el('rect', { x: 0, y: 0, width: '100%', height: '100%', fill: 'url(#grid)' }));
+
+    // Drähte
+    state.wires.forEach((w) => {
+      const a = byId(w.from.block), b = byId(w.to.block);
+      if (!a || !b) return;
+      const p1 = portPos(a, w.from.port), p2 = portPos(b, w.to.port);
+      const dx = Math.max(30, Math.abs(p2.x - p1.x) / 2);
+      const d = `M ${p1.x} ${p1.y} C ${p1.x + dx} ${p1.y}, ${p2.x - dx} ${p2.y}, ${p2.x} ${p2.y}`;
+      const sel = selection && selection.kind === 'wire' && selection.id === w.id;
+      const hit = el('path', { d, fill: 'none', stroke: 'transparent', 'stroke-width': 12, style: 'cursor:pointer' });
+      const path = el('path', { d, fill: 'none', stroke: sel ? '#ffcc44' : '#8fb7ff', 'stroke-width': sel ? 3 : 2 });
+      hit.addEventListener('mousedown', (e) => { e.stopPropagation(); select('wire', w.id); });
+      svg.appendChild(hit); svg.appendChild(path);
+    });
+
+    // temporärer Draht
+    if (drag && drag.mode === 'wire' && drag.cur) {
+      const d = `M ${drag.start.x} ${drag.start.y} L ${drag.cur.x} ${drag.cur.y}`;
+      svg.appendChild(el('path', { d, fill: 'none', stroke: '#ffcc44', 'stroke-width': 2, 'stroke-dasharray': '4 3' }));
+    }
+
+    // Blöcke
+    state.blocks.forEach((b) => renderBlock(b));
+  }
+
+  function renderBlock(b) {
+    const def = Blocks.getDef(b.type);
+    const h = blockHeight(b);
+    const g = el('g', { transform: `translate(${b.x},${b.y})` });
+    const sel = selection && selection.kind === 'block' && selection.id === b.id;
+
+    g.appendChild(el('rect', {
+      x: 0, y: 0, width: BW, height: h, rx: 7,
+      fill: '#222938', stroke: sel ? '#ffcc44' : '#3b4454', 'stroke-width': sel ? 2 : 1.5,
+    }));
+    g.appendChild(el('rect', { x: 0, y: 0, width: BW, height: HEAD, rx: 7, fill: def.color }));
+    g.appendChild(el('rect', { x: 0, y: HEAD - 7, width: BW, height: 7, fill: def.color }));
+
+    const title = el('text', { x: 8, y: 17, fill: '#fff', 'font-size': 12, 'font-weight': 600 });
+    title.textContent = subtitle(b, def);
+    g.appendChild(title);
+
+    // Körper = ziehbar
+    const body = el('rect', { x: 0, y: 0, width: BW, height: h, fill: 'transparent', style: 'cursor:move' });
+    body.addEventListener('mousedown', (e) => {
+      e.stopPropagation();
+      const p = clientToSvg(e);
+      select('block', b.id);
+      drag = { mode: 'move', id: b.id, dx: p.x - b.x, dy: p.y - b.y };
+    });
+    g.appendChild(body);
+
+    // Ports
+    def.ports.forEach((p) => {
+      const pos = portPos(b, p.name);
+      const lx = pos.x - b.x, ly = pos.y - b.y;
+      const c = el('circle', {
+        cx: lx, cy: ly, r: PR, fill: p.dir === 'out' ? '#8fb7ff' : '#0e9f6e',
+        stroke: '#11151c', 'stroke-width': 1.5, style: 'cursor:crosshair',
+      });
+      c.addEventListener('mousedown', (e) => { e.stopPropagation(); onPortDown(b, p, e); });
+      c.addEventListener('mouseup', (e) => { e.stopPropagation(); onPortUp(b, p); });
+      g.appendChild(c);
+      const t = el('text', {
+        x: p.dir === 'in' ? lx + 9 : lx - 9, y: ly + 4,
+        fill: '#aeb7c6', 'font-size': 10,
+        'text-anchor': p.dir === 'in' ? 'start' : 'end',
+      });
+      t.textContent = p.name;
+      g.appendChild(t);
+    });
+
+    svg.appendChild(g);
+  }
+
+  function subtitle(b, def) {
+    if (b.type === 'led' || b.type === 'button') return `${def.label} ${b.signal || ''}`.trim();
+    if (b.type === 'clk27') return def.label;
+    return def.label;
+  }
+
+  // ---------- Wire-Zeichnen ----------
+  function onPortDown(b, p, e) {
+    if (p.dir !== 'out') return; // Drähte starten am Ausgang
+    const pos = portPos(b, p.name);
+    drag = { mode: 'wire', from: { block: b.id, port: p.name }, start: pos, cur: pos };
+    render();
+  }
+  function onPortUp(b, p) {
+    if (!drag || drag.mode !== 'wire') return;
+    if (p.dir === 'in' && drag.from.block !== b.id) {
+      // bestehende Quelle dieses Eingangs ersetzen
+      state.wires = state.wires.filter((w) => !(w.to.block === b.id && w.to.port === p.name));
+      state.wires.push({ id: 'w' + counter++, from: drag.from, to: { block: b.id, port: p.name } });
+      emitChange();
+    }
+    drag = null;
+    render();
+  }
+
+  function select(kind, id) {
+    selection = { kind, id };
+    render(); emitSelect();
+  }
+
+  // ---------- globale Maus-Events ----------
+  svg.addEventListener('mousedown', () => { selection = null; render(); emitSelect(); });
+  window.addEventListener('mousemove', (e) => {
+    if (!drag) return;
+    const p = clientToSvg(e);
+    if (drag.mode === 'move') {
+      const b = byId(drag.id);
+      if (b) { b.x = Math.round((p.x - drag.dx) / 10) * 10; b.y = Math.round((p.y - drag.dy) / 10) * 10; render(); }
+    } else if (drag.mode === 'wire') {
+      drag.cur = p; render();
+    }
+  });
+  window.addEventListener('mouseup', () => {
+    if (drag && drag.mode === 'move') { drag = null; emitChange(); }
+    else if (drag && drag.mode === 'wire') { drag = null; render(); }
+  });
+  window.addEventListener('keydown', (e) => {
+    if ((e.key === 'Delete' || e.key === 'Backspace') && selection) {
+      if (document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
+      e.preventDefault(); deleteSelection();
+    }
+  });
+
+  render();
+  return { getState, setState, addBlock, deleteSelection, updateSelectedProp,
+    getSelected: () => (selection && selection.kind === 'block' ? byId(selection.id) : null) };
+}
+
+window.createEditor = createEditor;

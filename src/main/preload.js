@@ -1,0 +1,23 @@
+'use strict';
+
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('api', {
+  detectToolchain: () => ipcRenderer.invoke('toolchain:detect'),
+  setToolchainPath: () => ipcRenderer.invoke('toolchain:setPath'),
+  build: (payload) => ipcRenderer.invoke('build:run', payload),
+  buildFirmware: (payload) => ipcRenderer.invoke('firmware:build', payload),
+  buildSoc: (payload) => ipcRenderer.invoke('soc:build', payload),
+  flash: (payload) => ipcRenderer.invoke('flash:run', payload),
+  saveProject: (data) => ipcRenderer.invoke('project:save', data),
+  openProject: () => ipcRenderer.invoke('project:open'),
+  exportFiles: (payload) => ipcRenderer.invoke('export:verilog', payload),
+  simulate: (payload) => ipcRenderer.invoke('sim:run', payload),
+  detectBoard: () => ipcRenderer.invoke('prog:detect'),
+  listSerial: () => ipcRenderer.invoke('serial:list'),
+  startSerial: (payload) => ipcRenderer.invoke('serial:start', payload),
+  stopSerial: () => ipcRenderer.invoke('serial:stop'),
+  onLog: (cb) => ipcRenderer.on('log', (_e, line) => cb(line)),
+  onSerial: (cb) => ipcRenderer.on('serial', (_e, data) => cb(data)),
+  onSerialEnd: (cb) => ipcRenderer.on('serial:end', () => cb()),
+});

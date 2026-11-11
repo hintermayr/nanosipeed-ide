@@ -1,0 +1,279 @@
+'use strict';
+
+const $ = (sel) => document.querySelector(sel);
+const svg = $('#canvas');
+
+let lastGen = { verilog: '', cst: '', warnings: [] };
+let serialConnected = false;
+
+// ---------------------------------------------------------------- Editor
+const editor = createEditor(svg, {
+  onChange: () => regen(),
+  onSelect: (block) => renderProps(block),
+});
+
+function regen() {
+  const st = editor.getState();
+  const r = Codegen.generate(st);
+  lastGen = r;
+  $('#verilog-out').textContent = r.verilog;
+  $('#cst-out').textContent = r.cst;
+  const wb = $('#warn-bar');
+  if (r.warnings.length) {
+    wb.textContent = '⚠ ' + r.warnings.join('   •   ');
+    wb.classList.remove('hidden');
+  } else {
+    wb.classList.add('hidden');
+  }
+}
+
+// ---------------------------------------------------------------- Palette
+function buildPalette() {
+  const list = $('#palette-list');
+  list.innerHTML = '';
+  Blocks.CATEGORIES.forEach((cat) => {
+    const h = document.createElement('div');
+    h.className = 'pal-cat';
+    h.textContent = cat;
+    list.appendChild(h);
+    Object.keys(Blocks.BLOCK_DEFS).forEach((type) => {
+      const def = Blocks.BLOCK_DEFS[type];
+      if (def.category !== cat) return;
+      const btn = document.createElement('button');
+      btn.className = 'pal-item';
+      btn.textContent = def.label;
+      btn.style.borderLeftColor = def.color;
+      btn.onclick = () => {
+        const n = editor.getState().blocks.length;
+        editor.addBlock(type, 140 + (n % 6) * 24, 80 + (n % 6) * 24);
+      };
+      list.appendChild(btn);
+    });
+  });
+}
+
+// ---------------------------------------------------------------- Properties
+function renderProps(block) {
+  const body = $('#props-body');
+  if (!block) { body.innerHTML = '<p class="muted">Keinen Baustein ausgewählt.</p>'; return; }
+  const def = Blocks.getDef(block.type);
+  let html = `<p class="muted" style="margin-top:0">${def.label}</p>`;
+  def.props.forEach((p) => {
+    const val = block[p.key];
+    if (p.type === 'text' || p.type === 'number') {
+      html += `<div class="field"><label>${p.label}</label>
+        <input data-key="${p.key}" type="${p.type}" value="${val ?? ''}"></div>`;
+    } else if (p.type === 'select') {
+      const opts = p.options.map((o) => `<option ${String(o) === String(val) ? 'selected' : ''}>${o}</option>`).join('');
+      html += `<div class="field"><label>${p.label}</label>
+        <select data-key="${p.key}">${opts}</select></div>`;
+    } else if (p.type === 'bool') {
+      html += `<div class="field check"><input data-key="${p.key}" type="checkbox" ${val ? 'checked' : ''}>
+        <label>${p.label}</label></div>`;
+    }
+  });
+  if (def.props.length === 0) html += '<p class="muted">Keine Einstellungen.</p>';
+  body.innerHTML = html;
+
+  body.querySelectorAll('[data-key]').forEach((inp) => {
+    const ev = inp.type === 'checkbox' || inp.tagName === 'SELECT' ? 'change' : 'input';
+    inp.addEventListener(ev, () => {
+      let v = inp.type === 'checkbox' ? inp.checked : inp.value;
+      if (inp.type === 'number') v = v === '' ? '' : Number(v);
+      editor.updateSelectedProp(inp.dataset.key, v);
+    });
+  });
+}
+
+// ---------------------------------------------------------------- Dock-Tabs
+$('#dock-tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-tab]');
+  if (b) showTab(b.dataset.tab);
+});
+function showTab(name) {
+  document.querySelectorAll('#dock-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('.tabpane').forEach((p) => p.classList.toggle('active', p.dataset.pane === name));
+}
+
+// ---------------------------------------------------------------- Konsole/Log
+const consoleEl = $('#console');
+function logLine(t) { consoleEl.textContent += t; consoleEl.scrollTop = consoleEl.scrollHeight; }
+function clearConsole() { consoleEl.textContent = ''; }
+api.onLog(logLine);
+
+// ---------------------------------------------------------------- Toolbar
+$('#btn-new').onclick = () => editor.setState(Project.emptyProject());
+$('#btn-example').onclick = () => editor.setState(Project.exampleBlinky());
+$('#btn-gen').onclick = () => { regen(); showTab('verilog'); };
+
+$('#btn-save').onclick = async () => {
+  const res = await api.saveProject(editor.getState());
+  if (res && res.ok) logLine(`\nGespeichert: ${res.filePath}\n`);
+};
+$('#btn-open').onclick = async () => {
+  const res = await api.openProject();
+  if (res && res.ok) { editor.setState(res.data); }
+};
+
+$('#btn-build').onclick = doBuild;
+$('#btn-flash-sram').onclick = () => doFlash('sram');
+$('#btn-flash-rom').onclick = () => doFlash('flash');
+$('#btn-sim').onclick = doSim;
+$('#btn-sim2').onclick = doSim;
+
+async function doBuild() {
+  regen();
+  showTab('console');
+  logLine('\n──────── Bauen gestartet ────────\n');
+  const res = await api.build({
+    files: [{ name: 'top.v', content: lastGen.verilog }],
+    top: 'top',
+    cst: lastGen.cst,
+  });
+  if (!res.ok) logLine(`\nBau fehlgeschlagen: ${res.error}\n`);
+}
+async function doFlash(mode) {
+  showTab('console');
+  const res = await api.flash({ mode });
+  if (!res.ok) logLine(`\nFlashen fehlgeschlagen: ${res.error}\n`);
+}
+
+// ---------------------------------------------------------------- Simulator / Debugger
+async function doSim() {
+  regen();
+  const st = editor.getState();
+  const cycles = Number($('#sim-cycles').value) || 200;
+  const tb = Codegen.generateTestbench(st, cycles);
+  showTab('console');
+  logLine('\n──────── Simulation gestartet ────────\n');
+  const res = await api.simulate({ verilog: lastGen.verilog, testbench: tb });
+  if (res.ok) {
+    const parsed = Waveform.parseVCD(res.vcd);
+    showTab('sim');
+    Waveform.renderWaves($('#wave'), parsed, { onCursor: updateValTable });
+  } else {
+    logLine(`\nSimulation fehlgeschlagen: ${res.error}\n`);
+  }
+}
+function updateValTable(time, vals) {
+  const rows = Object.keys(vals).map((name) => {
+    let v = vals[name].value;
+    const w = vals[name].width;
+    if (w > 1 && /^[01]+$/.test(v)) v = parseInt(v, 2) + " (b" + v + ")";
+    return `<tr><td class="name">${name}</td><td class="val">${v}</td></tr>`;
+  });
+  $('#val-table').innerHTML =
+    `<tr><td class="name">t</td><td class="val">${Math.round(time)} ns</td></tr>` + rows.join('');
+}
+
+// ---------------------------------------------------------------- RISC-V SoC
+$('#soc-c').value = Soc.exampleC();
+
+$('#btn-soc-show').onclick = () => {
+  const words = Number($('#soc-words').value) || Soc.DEFAULT_WORDS;
+  $('#verilog-out').textContent = Soc.socVerilog(words);
+  $('#cst-out').textContent = Soc.socCst();
+  showTab('verilog');
+};
+
+$('#btn-fw-build').onclick = async () => {
+  const words = Number($('#soc-words').value) || Soc.DEFAULT_WORDS;
+  showTab('console');
+  logLine('\n──────── Firmware-Build gestartet ────────\n');
+  const res = await api.buildFirmware({
+    cSource: $('#soc-c').value,
+    startS: Soc.startS(),
+    linker: Soc.linker(words),
+  });
+  if (res.ok) {
+    $('#soc-hex').value = res.hex;
+    showTab('riscv');
+    logLine('Firmware-Hex in das Feld übernommen.\n');
+  } else {
+    logLine(`\nFirmware-Build fehlgeschlagen: ${res.error}\n`);
+  }
+};
+
+$('#btn-soc-build').onclick = async () => {
+  const words = Number($('#soc-words').value) || Soc.DEFAULT_WORDS;
+  const hex = $('#soc-hex').value.trim();
+  if (!hex) {
+    showTab('riscv');
+    alert('Kein firmware.hex vorhanden. Erst „Firmware compilieren“ klicken oder Hex einfügen.');
+    return;
+  }
+  showTab('console');
+  logLine('\n──────── SoC-Build gestartet ────────\n');
+  const res = await api.buildSoc({
+    socVerilog: Soc.socVerilog(words),
+    cst: Soc.socCst(),
+    firmwareHex: hex,
+  });
+  if (res.ok) logLine('\nBitstream fertig. Jetzt „Flash (SRAM)“ oder „In Flash“ klicken.\n');
+  else logLine(`\nSoC-Build fehlgeschlagen: ${res.error}\n`);
+};
+
+// ---------------------------------------------------------------- Programmer
+$('#btn-detect').onclick = async () => { showTab('console'); await api.detectBoard(); };
+$('#btn-prog-sram').onclick = () => doFlash('sram');
+$('#btn-prog-rom').onclick = () => doFlash('flash');
+
+// ---------------------------------------------------------------- Seriell-Monitor
+const serialOut = $('#serial-out');
+async function refreshSerial() {
+  const devs = await api.listSerial();
+  const sel = $('#serial-dev');
+  sel.innerHTML = devs.length
+    ? devs.map((d) => `<option>${d}</option>`).join('')
+    : '<option value="">(kein Gerät gefunden)</option>';
+}
+$('#serial-refresh').onclick = refreshSerial;
+$('#serial-clear').onclick = () => { serialOut.textContent = ''; };
+$('#serial-connect').onclick = async () => {
+  if (serialConnected) {
+    await api.stopSerial();
+    return;
+  }
+  const device = $('#serial-dev').value;
+  if (!device) return;
+  const baud = Number($('#serial-baud').value) || 115200;
+  await api.startSerial({ device, baud });
+  serialConnected = true;
+  $('#serial-connect').textContent = 'Trennen';
+};
+api.onSerial((d) => { serialOut.textContent += d; serialOut.scrollTop = serialOut.scrollHeight; });
+api.onSerialEnd(() => { serialConnected = false; $('#serial-connect').textContent = 'Verbinden'; });
+
+// ---------------------------------------------------------------- Toolchain-Status
+async function detectToolchain() {
+  const info = await api.detectToolchain();
+  const el = $('#toolchain-status');
+  const miss = Object.keys(info.tools).filter((t) => !info.tools[t]);
+  if (info.ok) {
+    el.textContent = 'Toolchain: OK' + (info.simOk ? ' + Sim' : ' (ohne Sim)');
+    el.className = 'tc ok';
+  } else {
+    el.textContent = 'Toolchain: fehlt (' + miss.join(', ') + ')';
+    el.className = 'tc bad';
+  }
+  el.title = 'Gesucht in:\n' + (info.searched || []).join('\n');
+
+  const rv = $('#riscv-status');
+  if (info.riscv) rv.textContent = '✓ riscv-gcc: ' + info.riscv.prefix + 'gcc';
+  else rv.textContent = '⚠ keine riscv-gcc Toolchain – Firmware-Hex kann eingefügt werden';
+}
+$('#btn-toolchain').onclick = async () => {
+  const info = await api.setToolchainPath();
+  if (info) await detectToolchain();
+};
+
+// ---------------------------------------------------------------- Board-Info
+$('#board-info').innerHTML =
+  `${Blocks.BOARD.name}<br>Takt-Pin: ${Blocks.BOARD.clockPin}<br>` +
+  `LEDs: ${Blocks.BOARD.ledPins.join(', ')}<br>Taster: ${Blocks.BOARD.buttonPins.join(', ')}`;
+
+// ---------------------------------------------------------------- Start
+buildPalette();
+editor.setState(Project.exampleBlinky());
+refreshSerial();
+detectToolchain();

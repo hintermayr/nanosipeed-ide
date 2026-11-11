@@ -1,0 +1,150 @@
+# NanoSipeed IDE
+
+Grafische **Schaltplan-IDE** für das **Sipeed Tang Nano 20K** (FPGA `GW2AR-18C`).
+Bausteine werden auf einer Zeichenfläche platziert und verdrahtet; die IDE erzeugt
+daraus **Verilog** + **Gowin-Constraints** und fährt die komplette Open-Source-Toolchain
+(Synthese → Place&Route → Bitstream → Flashen). Enthalten sind außerdem ein
+**Simulator**, ein **Debugger** (Waveform-Viewer + Seriell-Monitor), ein **Programmer**
+und ein **RISC-V-SoC-Generator** (PicoRV32, RV32I).
+
+Technik: **Electron** (Desktop, Linux), reiner Vanilla-JS, keine nativen Abhängigkeiten.
+
+---
+
+## Funktionen
+
+| Bereich | Werkzeug | Beschreibung |
+|---|---|---|
+| Entwurf | Schaltplan-Editor | Blöcke (Takt, LED, Taster, Gatter, Flipflop, Blinker …) verdrahten |
+| Codegen | — | erzeugt `top.v` + `top.cst` live aus dem Schaltplan |
+| Synthese | `yosys` | `synth_gowin` |
+| P&R | `nextpnr-gowin` | Device `GW2AR-LV18QN88C8/I7`, Family `GW2A-18C` |
+| Bitstream | `gowin_pack` (apicula) | erzeugt `top.fs` |
+| Programmer | `openFPGALoader` | `-b tangnano20k`, SRAM (flüchtig) oder SPI-Flash (dauerhaft) |
+| Simulator | `iverilog` + `vvp` | automatische Testbench → `sim.vcd` |
+| Debugger | eingebaut | Waveform-Viewer mit Zeit-Cursor + Signalwerte, Seriell-Monitor |
+| RISC-V | PicoRV32 + `riscv-gcc` | kompletten RV32I-SoC bauen, Firmware in C schreiben & flashen |
+
+---
+
+## Installation
+
+### 1. IDE
+```bash
+cd nanosipeed_ide
+npm install
+npm start
+```
+
+### 2. FPGA-Toolchain (empfohlen: oss-cad-suite)
+Die **oss-cad-suite** bündelt yosys, nextpnr-gowin, apicula (`gowin_pack`),
+`openFPGALoader`, `iverilog`/`vvp` in einem Download:
+
+1. Release laden von <https://github.com/YosysHQ/oss-cad-suite-build/releases>
+   (Linux-x64), z. B. nach `~/oss-cad-suite` entpacken.
+2. In der IDE oben rechts **„Toolchain…“** klicken und den Ordner
+   `~/oss-cad-suite` (oder dessen `bin/`) auswählen.
+   Alternativ vor dem Start `source ~/oss-cad-suite/environment` ausführen.
+
+Die Statusanzeige oben rechts wird grün, sobald alle Tools gefunden wurden
+(`OK + Sim`, wenn auch die Simulation verfügbar ist).
+
+### 3. USB-Zugriff aufs Board (Linux)
+Damit `openFPGALoader` ohne `sudo` flashen kann, udev-Regeln installieren:
+```bash
+sudo cp ~/oss-cad-suite/share/openFPGALoader/99-openfpgaloader.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules && sudo udevadm trigger
+```
+Für den Seriell-Monitor ggf. in die Gruppe `dialout` aufnehmen:
+```bash
+sudo usermod -aG dialout $USER   # danach neu anmelden
+```
+
+---
+
+## Schnellstart
+
+1. **Beispiel** klicken → lädt „Blinky“ (27 MHz → Taktteiler → LED).
+2. **▶ Simulieren** → Waveform im Tab *Simulator / Debugger*; in die Kurve klicken
+   setzt den Cursor, rechts stehen alle Signalwerte (auch interne Zählerbits).
+3. **⚙ Bauen** → Synthese bis Bitstream, Ausgabe im Tab *Konsole*.
+4. Board per USB-C anstecken, **⚡ Flash (SRAM)** (flüchtig) oder **⬇ In Flash** (dauerhaft).
+5. **Seriell-Monitor** → Gerät wählen (`/dev/ttyUSBx`), Baud setzen, *Verbinden*.
+
+---
+
+## Bausteine
+
+- **Board:** 27-MHz-Takt, LED (Pin 15–20, aktiv LOW), Taster (Pin 88/87, aktiv LOW)
+- **Logik:** Konstante 0/1, NOT, AND, OR, XOR
+- **Sequentiell:** D-Flipflop, Blinker (Taktteiler, Bit-Breite einstellbar)
+
+Draht ziehen: an einem **Ausgang** (rechts, blau) drücken und auf einem
+**Eingang** (links, grün) loslassen. Baustein/Draht auswählen und **Entf** löscht.
+
+---
+
+## RISC-V-Prozessor bauen
+
+Der Tab **RISC-V** erzeugt einen vollständigen **PicoRV32**-SoC (RV32I) mit RAM,
+memory-mapped LEDs/Tastern und UART-Sender.
+
+**Memory-Map**
+
+| Adresse | Funktion |
+|---|---|
+| `0x00000000` | RAM (Programm + Daten, aus `firmware.hex`) |
+| `0x02000000` | GPIO-Ausgang → 6 LEDs (Bit = 1 → LED an) |
+| `0x02000004` | GPIO-Eingang ← 2 Taster (gedrückt = 1) |
+| `0x02000008` | UART-TX: Byte schreiben sendet (115200 Baud, Pin 69) |
+| `0x0200000C` | UART-Status (Bit0 = busy) |
+
+**Ablauf**
+
+1. Tab **RISC-V** öffnen – links steht ein C-Beispiel (Lauflicht + UART-„Hello“).
+2. **Firmware compilieren** → ruft die RISC-V-GCC auf, Ergebnis landet als Hex
+   rechts im Feld. *Ohne* installierte `riscv-gcc` kann man dort auch fertiges
+   Hex (ein 32-Bit-Wort pro Zeile) einfügen.
+3. **SoC bauen** → synthetisiert PicoRV32 + SoC + Firmware zum Bitstream.
+4. **Flash (SRAM)** / **In Flash** (Tab Programmer) überträgt aufs Board.
+5. **Seriell-Monitor** öffnen (115200 Baud), um die UART-Ausgabe zu sehen.
+
+Die RISC-V-GCC bekommst du z. B. über die Distribution
+(`riscv64-unknown-elf-gcc`) oder als vorgebautes Toolchain-Paket. PicoRV32
+(`src/cores/picorv32.v`, ISC-Lizenz) ist mitgeliefert.
+
+> ⚠ Der RISC-V-Fluss ist experimentell: Er setzt voraus, dass der offene
+> Gowin-Flow (yosys/nextpnr-gowin/apicula) die BSRAM-Initialisierung aus
+> `firmware.hex` übernimmt.
+
+---
+
+## Projektstruktur
+```
+src/
+  main/      Electron-Hauptprozess: Fenster, IPC, Toolchain-Aufrufe
+    main.js, preload.js, toolchain.js
+  cores/
+    picorv32.v      mitgelieferter RISC-V-Core (ISC-Lizenz, YosysHQ)
+  renderer/  Oberfläche
+    index.html, styles.css, app.js   UI & Verdrahtung
+    editor.js       SVG-Schaltplan-Editor
+    blocks.js       Baustein-Bibliothek + Tang-Nano-20K-Pins
+    codegen.js      Schaltplan → Verilog + .cst + Testbench
+    waveform.js     VCD-Parser + Waveform-Viewer
+    soc.js          RISC-V-SoC-Generator (Wrapper, CST, Firmware-Vorlage)
+    project.js      Projekt-Format + Beispiel
+```
+
+Projekte werden als `.nsproj` (JSON) gespeichert. Build-Dateien liegen im
+`userData/build`-Ordner der App.
+
+## Paketieren
+```bash
+npm run dist   # erzeugt eine AppImage (electron-builder)
+```
+
+## Grenzen / geplant
+- On-Chip-Debug (eingebetteter Logic-Analyzer wie Gowin GAO) ist mit der offenen
+  Toolchain noch nicht integriert; „Debugger“ umfasst aktuell Simulation + Seriell-Monitor.
+- Bus-/Vektor-Verdrahtung, eigene Verilog-Module als Blöcke, UART-Baustein: geplant.
