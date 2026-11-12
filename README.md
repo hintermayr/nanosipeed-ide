@@ -109,6 +109,9 @@ Der Tab **Prüfung** sammelt alle Probleme (nicht verbundene Eingänge, doppelt
 belegte Pins, doppelte Signalnamen); Klick auf einen Eintrag springt zum
 Baustein. Dock-Höhe, Zoom und Fenstergröße werden sitzungsübergreifend gemerkt.
 Projekte (`.nsproj`) speichern verwendete eigene Makros mit und sind portabel.
+Eine **Statusleiste** zeigt Baustein-/Draht-/Auswahl-Zahl, Zoom und Toolchain-Status;
+im Tab **Programmer** öffnet „📁 Build-Ordner öffnen“ das Verzeichnis mit den
+generierten Dateien (top.v, top.cst, top.fs …).
 
 ### Mitgelieferte Beispiele (Menü „Beispiel ▾“)
 

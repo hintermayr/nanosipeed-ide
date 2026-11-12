@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('api', {
   saveProject: (data) => ipcRenderer.invoke('project:save', data),
   openProject: () => ipcRenderer.invoke('project:open'),
   exportFiles: (payload) => ipcRenderer.invoke('export:verilog', payload),
+  openBuildFolder: () => ipcRenderer.invoke('build:openFolder'),
   simulate: (payload) => ipcRenderer.invoke('sim:run', payload),
   storeVCD: (vcd) => ipcRenderer.invoke('sim:store', vcd),
   getVCD: () => ipcRenderer.invoke('sim:getVCD'),

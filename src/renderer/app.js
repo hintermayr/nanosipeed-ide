@@ -9,9 +9,16 @@ let serialConnected = false;
 // ---------------------------------------------------------------- Editor
 const editor = createEditor(svg, {
   onChange: () => regen(),
-  onSelect: (block) => renderProps(block),
+  onSelect: (block) => { renderProps(block); updateStatus(); },
   onContextMenu: (x, y, onBlock) => showContextMenu(x, y, onBlock),
 });
+
+function updateStatus() {
+  const st = editor.getState();
+  $('#sb-counts').textContent = `Bausteine: ${st.blocks.length} · Drähte: ${st.wires.length}`;
+  $('#sb-sel').textContent = `Auswahl: ${editor.getSelectionCount()}`;
+  $('#sb-zoom').textContent = `Zoom: ${Math.round(editor.getZoom() * 100)} %`;
+}
 
 function regen() {
   const st = editor.getState();
@@ -20,6 +27,7 @@ function regen() {
   $('#verilog-out').textContent = r.verilog;
   $('#cst-out').textContent = r.cst;
   renderCheck(st);
+  updateStatus();
 }
 
 function renderCheck(st) {
@@ -353,6 +361,7 @@ $('#btn-soc-build').onclick = async () => {
 
 // ---------------------------------------------------------------- Programmer
 $('#btn-detect').onclick = async () => { showTab('console'); await api.detectBoard(); };
+$('#btn-open-build').onclick = () => { if (api.openBuildFolder) api.openBuildFolder(); };
 $('#btn-prog-sram').onclick = () => doFlash('sram');
 $('#btn-prog-rom').onclick = () => doFlash('flash');
 
@@ -395,6 +404,10 @@ async function detectToolchain() {
     el.className = 'tc bad';
   }
   el.title = 'Gesucht in:\n' + (info.searched || []).join('\n');
+
+  const sbtc = $('#sb-tc');
+  sbtc.textContent = info.ok ? 'Toolchain: OK' : 'Toolchain: fehlt';
+  sbtc.className = info.ok ? 'ok' : 'bad';
 
   const rv = $('#riscv-status');
   if (info.riscv) rv.textContent = '✓ riscv-gcc: ' + info.riscv.prefix + 'gcc';
@@ -507,7 +520,7 @@ Pinout.renderPinout($('#pinout'));
 
 // ---------------------------------------------------------------- Canvas-Zoom & Schwenken
 const canvasWrap = $('#canvas-wrap');
-function updateZoomLabel() { $('#cz-label').textContent = Math.round(editor.getZoom() * 100) + ' %'; saveUI(); }
+function updateZoomLabel() { $('#cz-label').textContent = Math.round(editor.getZoom() * 100) + ' %'; updateStatus(); saveUI(); }
 $('#cz-in').onclick = () => { editor.zoomBy(1.2); updateZoomLabel(); };
 $('#cz-out').onclick = () => { editor.zoomBy(1 / 1.2); updateZoomLabel(); };
 $('#cz-fit').onclick = () => { editor.setZoom(1); updateZoomLabel(); canvasWrap.scrollTo(0, 0); };

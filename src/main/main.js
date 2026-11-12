@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const toolchain = require('./toolchain');
@@ -257,6 +257,13 @@ ipcMain.handle('prog:detect', async () => {
     log(`\n✗ Fehler: ${err.message}\n`);
     return { ok: false, error: err.message };
   }
+});
+
+ipcMain.handle('build:openFolder', async () => {
+  const dir = buildDir();
+  fs.mkdirSync(dir, { recursive: true });
+  await shell.openPath(dir);
+  return { ok: true, dir };
 });
 
 ipcMain.handle('serial:list', () => toolchain.listSerial());

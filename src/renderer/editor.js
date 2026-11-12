@@ -365,6 +365,7 @@ function createEditor(svg, hooks) {
     getState, setState, addBlock, deleteSelection, updateSelectedProp, getSelected,
     selectBlock: (id) => { selectOneBlock(id); render(); },
     setZoom, getZoom: () => zoom, zoomBy: (f) => setZoom(zoom * f),
+    getSelectionCount: () => selBlocks.size + (selWire ? 1 : 0),
     undo, redo, copy: copySelection, paste: pasteClipboard,
     duplicate: duplicateSelection, bringToFront,
   };

@@ -118,7 +118,8 @@
           <div class="tabpane" data-pane="prog">
             <div class="row"><button id="btn-detect">Board erkennen</button>
               <button id="btn-prog-sram" class="accent">⚡ SRAM (flüchtig)</button>
-              <button id="btn-prog-rom">⬇ SPI-Flash (dauerhaft)</button></div>
+              <button id="btn-prog-rom">⬇ SPI-Flash (dauerhaft)</button>
+              <button id="btn-open-build">📁 Build-Ordner öffnen</button></div>
             <p class="hint">openFPGALoader -b tangnano20k. SRAM ist bis zum Ausschalten aktiv; SPI-Flash bleibt nach dem Neustart erhalten.</p>
           </div>
 
@@ -145,6 +146,14 @@
       <p class="muted" id="board-info"></p>
     </aside>
   </main>
+
+  <footer id="statusbar">
+    <span id="sb-counts">Bausteine: 0 · Drähte: 0</span>
+    <span id="sb-sel">Auswahl: 0</span>
+    <span class="sb-spacer"></span>
+    <span id="sb-zoom">Zoom: 100 %</span>
+    <span id="sb-tc">Toolchain: …</span>
+  </footer>
 
   <div id="ctxmenu" class="ctxmenu hidden"></div>
 

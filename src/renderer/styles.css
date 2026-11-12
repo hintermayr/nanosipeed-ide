@@ -35,6 +35,12 @@ button.accent:hover { background: #3b78ea; }
 #warn-bar.bar-error { background: #3a1f23; color: #ec8a8a; border-bottom-color: #4a2a2f; }
 .hidden { display: none; }
 
+/* Statusleiste */
+#statusbar { flex: 0 0 auto; display: flex; align-items: center; gap: 16px; padding: 3px 12px; background: #11151c; border-top: 1px solid #262e3b; font-size: 11.5px; color: #8b97a8; }
+#statusbar .sb-spacer { flex: 1; }
+#statusbar #sb-tc.ok { color: #58d39b; }
+#statusbar #sb-tc.bad { color: #ec8a8a; }
+
 /* Kontextmenü */
 .ctxmenu { position: fixed; z-index: 1000; background: #222b38; border: 1px solid #3a4557; border-radius: 6px; padding: 4px; min-width: 150px; box-shadow: 0 6px 20px rgba(0,0,0,.45); }
 .ctxitem { padding: 6px 12px; font-size: 12.5px; color: #dbe3ef; border-radius: 4px; cursor: pointer; }
