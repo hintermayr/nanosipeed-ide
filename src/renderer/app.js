@@ -93,11 +93,15 @@ $('#dock-tabs').addEventListener('click', (e) => {
 function showTab(name) {
   document.querySelectorAll('#dock-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
   document.querySelectorAll('.tabpane').forEach((p) => p.classList.toggle('active', p.dataset.pane === name));
+  // Konsole beim Anzeigen immer ans Ende scrollen (scrollHeight ist erst sichtbar korrekt)
+  if (name === 'console') requestAnimationFrame(scrollConsoleToEnd);
 }
 
 // ---------------------------------------------------------------- Konsole/Log
 const consoleEl = $('#console');
-function logLine(t) { consoleEl.textContent += t; consoleEl.scrollTop = consoleEl.scrollHeight; }
+const consolePane = consoleEl.closest('.tabpane') || consoleEl;
+function scrollConsoleToEnd() { consolePane.scrollTop = consolePane.scrollHeight; }
+function logLine(t) { consoleEl.textContent += t; scrollConsoleToEnd(); }
 function clearConsole() { consoleEl.textContent = ''; }
 api.onLog(logLine);
 
