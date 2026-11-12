@@ -50,10 +50,15 @@ function generate(state) {
       case 'nand2':
       case 'nor2':
       case 'xnor2':
+      case 'and3':
+      case 'or3':
       case 'mux2':
+      case 'mux4':
       case 'cmpeq': return 'w_' + b.id;
       case 'hadd':
-      case 'fadd': return 'w_' + b.id + '_' + port;
+      case 'fadd':
+      case 'demux2':
+      case 'dec2': return 'w_' + b.id + '_' + port;
       case 'dff':
       case 'blink':
       case 'tff': return 'q_' + b.id;
@@ -177,6 +182,47 @@ function generate(state) {
         const t = srcOrDefault(b.id, 't', label);
         decls.push(`reg q_${b.id};`);
         logic.push(`always @(posedge ${clk}) if (${t}) q_${b.id} <= ~q_${b.id};`);
+        break;
+      }
+      case 'and3':
+        decls.push(`wire w_${b.id};`);
+        logic.push(`assign w_${b.id} = (${srcOrDefault(b.id, 'a', label)}) & (${srcOrDefault(b.id, 'b', label)}) & (${srcOrDefault(b.id, 'c', label)});`);
+        break;
+      case 'or3':
+        decls.push(`wire w_${b.id};`);
+        logic.push(`assign w_${b.id} = (${srcOrDefault(b.id, 'a', label)}) | (${srcOrDefault(b.id, 'b', label)}) | (${srcOrDefault(b.id, 'c', label)});`);
+        break;
+      case 'mux4': {
+        const a = srcOrDefault(b.id, 'a', label);
+        const bb = srcOrDefault(b.id, 'b', label);
+        const c = srcOrDefault(b.id, 'c', label);
+        const dd = srcOrDefault(b.id, 'd', label);
+        const s0 = srcOrDefault(b.id, 's0', label);
+        const s1 = srcOrDefault(b.id, 's1', label);
+        decls.push(`wire w_${b.id};`);
+        logic.push(`assign w_${b.id} = (${s1}) ? ((${s0}) ? (${dd}) : (${c})) : ((${s0}) ? (${bb}) : (${a}));`);
+        break;
+      }
+      case 'demux2': {
+        const d = srcOrDefault(b.id, 'd', label);
+        const sel = srcOrDefault(b.id, 'sel', label);
+        decls.push(`wire w_${b.id}_y0;`);
+        decls.push(`wire w_${b.id}_y1;`);
+        logic.push(`assign w_${b.id}_y0 = (${sel}) ? 1'b0 : (${d});`);
+        logic.push(`assign w_${b.id}_y1 = (${sel}) ? (${d}) : 1'b0;`);
+        break;
+      }
+      case 'dec2': {
+        const a0 = srcOrDefault(b.id, 'a0', label);
+        const a1 = srcOrDefault(b.id, 'a1', label);
+        decls.push(`wire w_${b.id}_y0;`);
+        decls.push(`wire w_${b.id}_y1;`);
+        decls.push(`wire w_${b.id}_y2;`);
+        decls.push(`wire w_${b.id}_y3;`);
+        logic.push(`assign w_${b.id}_y0 = ~(${a1}) & ~(${a0});`);
+        logic.push(`assign w_${b.id}_y1 = ~(${a1}) &  (${a0});`);
+        logic.push(`assign w_${b.id}_y2 =  (${a1}) & ~(${a0});`);
+        logic.push(`assign w_${b.id}_y3 =  (${a1}) &  (${a0});`);
         break;
       }
       case 'dff': {

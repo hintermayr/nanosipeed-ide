@@ -8,6 +8,7 @@
  *   0x02000004  GPIO-Eingang  <- 2 Taster (gedrückt = 1)
  *   0x02000008  UART-TX-Daten (Byte schreiben sendet)
  *   0x0200000C  UART-Status   (Bit0 = sende gerade / busy)
+ *   0x02000010  Timer         (frei laufender 32-Bit-Zyklenzähler @27 MHz, read-only)
  */
 
 const DEFAULT_WORDS = 4096; // 16 KiB RAM
@@ -48,6 +49,71 @@ int main(void) {
 }
 `;
 }
+
+const FW_HEADER = `#define GPIO_OUT  (*(volatile unsigned int*)0x02000000)
+#define GPIO_IN   (*(volatile unsigned int*)0x02000004)
+#define UART_DATA (*(volatile unsigned int*)0x02000008)
+#define UART_STAT (*(volatile unsigned int*)0x0200000C)
+#define TIMER     (*(volatile unsigned int*)0x02000010)   // 32-Bit-Zyklenzähler @27 MHz
+
+static void uart_putc(char c) { while (UART_STAT & 1) { } UART_DATA = (unsigned char)c; }
+static void uart_puts(const char *s) { while (*s) uart_putc(*s++); }
+static void delay(volatile unsigned int n) { while (n--) { } }
+`;
+
+function fwLedCount() {
+  return FW_HEADER + `
+// Binär-Zähler auf den 6 LEDs
+int main(void) {
+    unsigned int c = 0;
+    while (1) {
+        GPIO_OUT = c & 0x3f;
+        delay(800000);
+        c++;
+    }
+    return 0;
+}
+`;
+}
+
+function fwButtons() {
+  return FW_HEADER + `
+// Taster spiegeln: S1 -> alle LEDs an, S2 -> Muster, sonst aus
+int main(void) {
+    while (1) {
+        unsigned int b = GPIO_IN;        // Bit0 = S1, Bit1 = S2 (gedrückt = 1)
+        if (b & 1)      GPIO_OUT = 0x3f;
+        else if (b & 2) GPIO_OUT = 0x15;
+        else            GPIO_OUT = 0x00;
+    }
+    return 0;
+}
+`;
+}
+
+function fwUartCount() {
+  return FW_HEADER + `
+// Zählt Ziffern 0-9 und sendet sie über UART (115200 Baud)
+int main(void) {
+    char c = '0';
+    uart_puts("UART-Zaehler startet\\n");
+    while (1) {
+        uart_putc(c);
+        uart_putc('\\n');
+        if (++c > '9') c = '0';
+        delay(3000000);
+    }
+    return 0;
+}
+`;
+}
+
+const FIRMWARES = [
+  { id: 'blink', name: 'Lauflicht + UART „Hello“', code: exampleC() },
+  { id: 'ledcount', name: 'LED-Binärzähler', code: fwLedCount() },
+  { id: 'buttons', name: 'Taster → LEDs', code: fwButtons() },
+  { id: 'uartcount', name: 'UART-Zähler (0–9)', code: fwUartCount() },
+];
 
 function startS() {
   return `/* Startup für PicoRV32: Stackpointer setzen, main() aufrufen */
@@ -140,12 +206,14 @@ module soc_top (
     localparam [31:0] ADDR_GPIO_IN  = 32'h0200_0004;
     localparam [31:0] ADDR_UART_TX  = 32'h0200_0008;
     localparam [31:0] ADDR_UART_ST  = 32'h0200_000C;
+    localparam [31:0] ADDR_CYCLES   = 32'h0200_0010;
 
     wire is_ram  = (mem_addr < 32'd${ramBytes});
     wire is_gout = (mem_addr == ADDR_GPIO_OUT);
     wire is_gin  = (mem_addr == ADDR_GPIO_IN);
     wire is_utx  = (mem_addr == ADDR_UART_TX);
     wire is_ust  = (mem_addr == ADDR_UART_ST);
+    wire is_cyc  = (mem_addr == ADDR_CYCLES);
 
     // ---- RAM (wird als BSRAM synthetisiert, init aus firmware.hex) ----
     reg [31:0] ram [0:${words - 1}];
@@ -154,6 +222,8 @@ module soc_top (
 
     // ---- Peripherie ----
     reg  [5:0] gpio_out = 6'd0;
+    reg [31:0] cycles = 32'd0;          // frei laufender Zyklenzähler (Timer)
+    always @(posedge clk27) cycles <= cycles + 32'd1;
     wire [1:0] btn_lvl  = ~btn;        // Taster aktiv-LOW -> gedrückt = 1
     assign led = ~gpio_out;            // LEDs aktiv-LOW -> Register-1 = LED an
 
@@ -193,6 +263,8 @@ module soc_top (
                 end
             end else if (is_ust) begin
                 mem_rdata <= {31'b0, uart_busy};
+            end else if (is_cyc) begin
+                mem_rdata <= cycles;
             end
         end
     end
@@ -285,5 +357,5 @@ function socTestbench(cycles) {
 
 window.Soc = {
   DEFAULT_WORDS, CLK_FREQ, BAUD,
-  exampleC, startS, linker, socVerilog, socCst, socTestbench,
+  exampleC, startS, linker, socVerilog, socCst, socTestbench, FIRMWARES,
 };

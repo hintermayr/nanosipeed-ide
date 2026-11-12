@@ -215,6 +215,26 @@ function updateValTable(time, vals) {
 // ---------------------------------------------------------------- RISC-V SoC
 $('#soc-c').value = Soc.exampleC();
 
+// Firmware-Beispiel-Auswahl
+const fwSel = $('#fw-example');
+Soc.FIRMWARES.forEach((fw) => {
+  const o = document.createElement('option');
+  o.value = fw.id;
+  o.textContent = fw.name;
+  fwSel.appendChild(o);
+});
+fwSel.onchange = () => {
+  const fw = Soc.FIRMWARES.find((f) => f.id === fwSel.value);
+  if (fw) $('#soc-c').value = fw.code;
+};
+
+// firmware.hex auf die RAM-Größe auffüllen (vermeidet die $readmemh-Warnung)
+function padHex(hex, words) {
+  const lines = hex.split('\n').map((l) => l.trim()).filter((l) => l.length);
+  while (lines.length < words) lines.push('00000000');
+  return lines.slice(0, words).join('\n') + '\n';
+}
+
 $('#btn-soc-show').onclick = () => {
   const words = Number($('#soc-words').value) || Soc.DEFAULT_WORDS;
   $('#verilog-out').textContent = Soc.socVerilog(words);
@@ -254,7 +274,7 @@ $('#btn-soc-sim').onclick = async () => {
   const res = await api.simulateSoc({
     socVerilog: Soc.socVerilog(words),
     testbench: Soc.socTestbench(cycles),
-    firmwareHex: hex,
+    firmwareHex: padHex(hex, words),
   });
   if (res.ok) {
     lastParsed = Waveform.parseVCD(res.vcd);
@@ -279,7 +299,7 @@ $('#btn-soc-build').onclick = async () => {
   const res = await api.buildSoc({
     socVerilog: Soc.socVerilog(words),
     cst: Soc.socCst(),
-    firmwareHex: hex,
+    firmwareHex: padHex(hex, words),
   });
   if (res.ok) logLine('\nBitstream fertig. Jetzt „Flash (SRAM)“ oder „In Flash“ klicken.\n');
   else logLine(`\nSoC-Build fehlgeschlagen: ${res.error}\n`);

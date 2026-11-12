@@ -129,6 +129,22 @@ const BLOCK_DEFS = {
     props: [],
     make: () => ({}),
   },
+  and3: {
+    label: 'AND3',
+    category: 'Logik',
+    color: '#7a4fd0',
+    ports: [{ name: 'a', dir: 'in' }, { name: 'b', dir: 'in' }, { name: 'c', dir: 'in' }, { name: 'y', dir: 'out' }],
+    props: [],
+    make: () => ({}),
+  },
+  or3: {
+    label: 'OR3',
+    category: 'Logik',
+    color: '#7a4fd0',
+    ports: [{ name: 'a', dir: 'in' }, { name: 'b', dir: 'in' }, { name: 'c', dir: 'in' }, { name: 'y', dir: 'out' }],
+    props: [],
+    make: () => ({}),
+  },
 
   // ---------------- Logische Makros ----------------
   mux2: {
@@ -179,6 +195,41 @@ const BLOCK_DEFS = {
     ports: [
       { name: 'clk', dir: 'in' }, { name: 't', dir: 'in' },
       { name: 'q', dir: 'out' },
+    ],
+    props: [],
+    make: () => ({}),
+  },
+  mux4: {
+    label: 'MUX 4:1',
+    category: 'Makros',
+    color: '#c77d2e',
+    ports: [
+      { name: 'a', dir: 'in' }, { name: 'b', dir: 'in' }, { name: 'c', dir: 'in' }, { name: 'd', dir: 'in' },
+      { name: 's0', dir: 'in' }, { name: 's1', dir: 'in' },
+      { name: 'y', dir: 'out' },
+    ],
+    props: [],
+    make: () => ({}),
+  },
+  demux2: {
+    label: 'DEMUX 1:2',
+    category: 'Makros',
+    color: '#c77d2e',
+    ports: [
+      { name: 'd', dir: 'in' }, { name: 'sel', dir: 'in' },
+      { name: 'y0', dir: 'out' }, { name: 'y1', dir: 'out' },
+    ],
+    props: [],
+    make: () => ({}),
+  },
+  dec2: {
+    label: 'Dekoder 2→4',
+    category: 'Makros',
+    color: '#c77d2e',
+    ports: [
+      { name: 'a0', dir: 'in' }, { name: 'a1', dir: 'in' },
+      { name: 'y0', dir: 'out' }, { name: 'y1', dir: 'out' },
+      { name: 'y2', dir: 'out' }, { name: 'y3', dir: 'out' },
     ],
     props: [],
     make: () => ({}),

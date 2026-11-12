@@ -76,8 +76,9 @@ sudo usermod -aG dialout $USER   # danach neu anmelden
 ## Bausteine
 
 - **Board:** 27-MHz-Takt, LED (Pin 15–20, aktiv LOW), Taster (Pin 88/87, aktiv LOW)
-- **Logik:** Konstante 0/1, NOT, AND, OR, XOR, NAND, NOR, XNOR
-- **Makros:** MUX 2:1, Vergleicher (=), Halbaddierer, Volladdierer, T-Flipflop
+- **Logik:** Konstante 0/1, NOT, AND, OR, XOR, NAND, NOR, XNOR, AND3, OR3
+- **Makros:** MUX 2:1, MUX 4:1, DEMUX 1:2, Dekoder 2→4, Vergleicher (=),
+  Halbaddierer, Volladdierer, T-Flipflop
 - **Sequentiell:** D-Flipflop, Blinker (Taktteiler, Bit-Breite einstellbar)
 
 - **Eigene Makros:** Im Tab **Eigene Makros** ein Verilog-Modul (1-Bit-Ports)
@@ -124,10 +125,12 @@ memory-mapped LEDs/Tastern und UART-Sender.
 | `0x02000004` | GPIO-Eingang ← 2 Taster (gedrückt = 1) |
 | `0x02000008` | UART-TX: Byte schreiben sendet (115200 Baud, Pin 69) |
 | `0x0200000C` | UART-Status (Bit0 = busy) |
+| `0x02000010` | Timer: frei laufender 32-Bit-Zyklenzähler @27 MHz (read-only) |
 
 **Ablauf**
 
-1. Tab **RISC-V** öffnen – links steht ein C-Beispiel (Lauflicht + UART-„Hello“).
+1. Tab **RISC-V** öffnen – über „Beispiel“ eine Firmware wählen (Lauflicht+UART,
+   LED-Binärzähler, Taster→LEDs, UART-Zähler) oder den C-Code frei bearbeiten.
 2. **Firmware compilieren** → ruft die RISC-V-GCC auf, Ergebnis landet als Hex
    rechts im Feld. *Ohne* installierte `riscv-gcc` kann man dort auch fertiges
    Hex (ein 32-Bit-Wort pro Zeile) einfügen.
