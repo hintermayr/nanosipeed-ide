@@ -103,7 +103,20 @@ api.onLog(logLine);
 
 // ---------------------------------------------------------------- Toolbar
 $('#btn-new').onclick = () => editor.setState(Project.emptyProject());
-$('#btn-example').onclick = () => editor.setState(Project.exampleBlinky());
+
+// Beispiel-Dropdown befüllen und laden
+const exSel = $('#example-select');
+Project.EXAMPLES.forEach((ex) => {
+  const o = document.createElement('option');
+  o.value = ex.id;
+  o.textContent = ex.name;
+  exSel.appendChild(o);
+});
+exSel.onchange = () => {
+  const ex = Project.EXAMPLES.find((e) => e.id === exSel.value);
+  if (ex) editor.setState(ex.build());
+  exSel.value = '';
+};
 $('#btn-gen').onclick = () => { regen(); showTab('verilog'); };
 
 $('#btn-save').onclick = async () => {

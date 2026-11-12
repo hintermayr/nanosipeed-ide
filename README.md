@@ -64,7 +64,7 @@ sudo usermod -aG dialout $USER   # danach neu anmelden
 
 ## Schnellstart
 
-1. **Beispiel** klicken → lädt „Blinky“ (27 MHz → Taktteiler → LED).
+1. **Beispiel ▾** im Menü wählen (8 fertige Schaltpläne, s. u.), z. B. „Blinky“.
 2. **▶ Simulieren** → Waveform im Tab *Simulator / Debugger*; in die Kurve klicken
    setzt den Cursor, rechts stehen alle Signalwerte (auch interne Zählerbits).
 3. **⚙ Bauen** → Synthese bis Bitstream, Ausgabe im Tab *Konsole*.
@@ -81,6 +81,17 @@ sudo usermod -aG dialout $USER   # danach neu anmelden
 
 Draht ziehen: an einem **Ausgang** (rechts, blau) drücken und auf einem
 **Eingang** (links, grün) loslassen. Baustein/Draht auswählen und **Entf** löscht.
+
+### Mitgelieferte Beispiele (Menü „Beispiel ▾“)
+
+| Beispiel | Zeigt |
+|---|---|
+| Blinky | Taktteiler → LED blinkt |
+| Taster schaltet LED | Eingang → Ausgang |
+| UND / ODER / XOR (2 Taster) | kombinatorische Gatter; XOR = Wechselschalter |
+| Inverter (NOT) | LED an, wenn Taster *nicht* gedrückt |
+| Zwei LEDs, zwei Takte | ein Takt, zwei Teiler → zwei Blinkraten |
+| Toggle-Flipflop | DFF-Rückkopplung; Taster schaltet LED um |
 
 ---
 
@@ -109,13 +120,16 @@ memory-mapped LEDs/Tastern und UART-Sender.
 4. **Flash (SRAM)** / **In Flash** (Tab Programmer) überträgt aufs Board.
 5. **Seriell-Monitor** öffnen (115200 Baud), um die UART-Ausgabe zu sehen.
 
-Die RISC-V-GCC bekommst du z. B. über die Distribution
-(`riscv64-unknown-elf-gcc`) oder als vorgebautes Toolchain-Paket. PicoRV32
-(`src/cores/picorv32.v`, ISC-Lizenz) ist mitgeliefert.
+Die RISC-V-GCC ist **nicht** in der oss-cad-suite enthalten. Geprüft funktioniert
+z. B. die self-contained **xPack `riscv-none-elf-gcc`** (nach Home entpacken, die
+IDE erkennt den Prefix automatisch) oder das Distributionspaket
+`riscv64-unknown-elf-gcc`. PicoRV32 (`src/cores/picorv32.v`, ISC-Lizenz) ist
+mitgeliefert.
 
-> ⚠ Der RISC-V-Fluss ist experimentell: Er setzt voraus, dass der offene
-> Gowin-Flow (yosys/nextpnr-himbaechel/apicula) die BSRAM-Initialisierung aus
-> `firmware.hex` übernimmt.
+> ✓ End-to-End verifiziert (oss-cad-suite 2026-11-12 + xPack GCC 15.2.0):
+> C-Firmware → ELF → `firmware.hex` → SoC-Synthese (RAM als 8/46 BSRAM, Init aus
+> `firmware.hex`) → P&R → `gowin_pack` → Bitstream. Der Flash aufs reale Board
+> steht noch aus.
 
 ---
 
