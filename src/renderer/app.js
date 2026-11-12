@@ -289,6 +289,36 @@ $('#board-info').innerHTML =
   `${Blocks.BOARD.name}<br>Takt-Pin: ${Blocks.BOARD.clockPin}<br>` +
   `LEDs: ${Blocks.BOARD.ledPins.join(', ')}<br>Taster: ${Blocks.BOARD.buttonPins.join(', ')}`;
 
+// ---------------------------------------------------------------- Dock-Höhe per Splitter
+(function initDockResizer() {
+  const resizer = $('#dock-resizer');
+  const dock = $('#dock');
+  const center = $('#center');
+  if (!resizer || !dock || !center) return;
+  let startY = 0, startH = 0, dragging = false;
+  resizer.addEventListener('mousedown', (e) => {
+    dragging = true;
+    startY = e.clientY;
+    startH = dock.offsetHeight;
+    resizer.classList.add('active');
+    document.body.style.userSelect = 'none';
+    e.preventDefault();
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    let h = startH - (e.clientY - startY);          // nach oben ziehen = höher
+    const max = Math.max(80, center.clientHeight - 140);
+    h = Math.max(60, Math.min(h, max));
+    dock.style.height = h + 'px';
+  });
+  window.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    resizer.classList.remove('active');
+    document.body.style.userSelect = '';
+  });
+})();
+
 // ---------------------------------------------------------------- Start
 buildPalette();
 editor.setState(Project.exampleBlinky());
