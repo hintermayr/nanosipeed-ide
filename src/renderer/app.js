@@ -121,6 +121,8 @@ exSel.onchange = () => {
   if (ex) editor.setState(ex.build());
   exSel.value = '';
 };
+$('#btn-undo').onclick = () => editor.undo();
+$('#btn-redo').onclick = () => editor.redo();
 $('#btn-gen').onclick = () => { regen(); showTab('verilog'); };
 
 $('#btn-save').onclick = async () => {

@@ -34,6 +34,39 @@ function createEditor(svg, hooks) {
   function setZoom(z) { zoom = Math.max(0.2, Math.min(z, 4)); applyZoom(); return zoom; }
   applyZoom();
 
+  // ---------- Undo / Redo ----------
+  const undoStack = [], redoStack = [];
+  const MAX_HISTORY = 100;
+  let lastEditKey = null;
+  function snapshot() {
+    undoStack.push(JSON.stringify(state));
+    if (undoStack.length > MAX_HISTORY) undoStack.shift();
+    redoStack.length = 0;
+    lastEditKey = null;
+  }
+  // Mehrere Änderungen derselben Eigenschaft (z. B. Tippen) = ein Undo-Schritt
+  function snapshotProp(id, key) {
+    const sig = id + '/' + key;
+    if (lastEditKey === sig) return;
+    snapshot();
+    lastEditKey = sig;
+  }
+  function restore(json) {
+    state = JSON.parse(json);
+    selection = null;
+    render(); emitChange(); emitSelect();
+  }
+  function undo() {
+    if (!undoStack.length) return;
+    redoStack.push(JSON.stringify(state));
+    restore(undoStack.pop());
+  }
+  function redo() {
+    if (!redoStack.length) return;
+    undoStack.push(JSON.stringify(state));
+    restore(redoStack.pop());
+  }
+
   function emitChange() { hooks.onChange && hooks.onChange(getState()); }
   function emitSelect() { hooks.onSelect && hooks.onSelect(selection ? byId(selection.id) : null, selection); }
 
@@ -45,6 +78,7 @@ function createEditor(svg, hooks) {
     state.wires.forEach((w) => { const n = parseInt(String(w.id).replace(/\D/g, ''), 10); if (n > max) max = n; });
     counter = max + 1;
     selection = null;
+    undoStack.length = 0; redoStack.length = 0; lastEditKey = null;
     render(); emitChange(); emitSelect();
   }
   function byId(id) { return state.blocks.find((b) => b.id === id); }
@@ -52,6 +86,7 @@ function createEditor(svg, hooks) {
   function addBlock(type, x, y) {
     const def = Blocks.getDef(type);
     if (!def) return;
+    snapshot();
     const idx = state.blocks.filter((b) => b.type === type).length;
     const b = Object.assign(
       { id: 'b' + counter++, type, x: x ?? 120, y: y ?? 90 },
@@ -85,6 +120,7 @@ function createEditor(svg, hooks) {
 
   function deleteSelection() {
     if (!selection) return;
+    snapshot();
     if (selection.kind === 'block') {
       state.blocks = state.blocks.filter((b) => b.id !== selection.id);
       state.wires = state.wires.filter((w) => w.from.block !== selection.id && w.to.block !== selection.id);
@@ -98,7 +134,7 @@ function createEditor(svg, hooks) {
   function updateSelectedProp(key, value) {
     if (!selection || selection.kind !== 'block') return;
     const b = byId(selection.id);
-    if (b) { b[key] = value; render(); emitChange(); }
+    if (b && b[key] !== value) { snapshotProp(b.id, key); b[key] = value; render(); emitChange(); }
   }
 
   // ---------- Rendering ----------
@@ -203,6 +239,7 @@ function createEditor(svg, hooks) {
   function onPortUp(b, p) {
     if (!drag || drag.mode !== 'wire') return;
     if (p.dir === 'in' && drag.from.block !== b.id) {
+      snapshot();
       // bestehende Quelle dieses Eingangs ersetzen
       state.wires = state.wires.filter((w) => !(w.to.block === b.id && w.to.port === p.name));
       state.wires.push({ id: 'w' + counter++, from: drag.from, to: { block: b.id, port: p.name } });
@@ -224,7 +261,10 @@ function createEditor(svg, hooks) {
     const p = clientToSvg(e);
     if (drag.mode === 'move') {
       const b = byId(drag.id);
-      if (b) { b.x = Math.round((p.x - drag.dx) / 10) * 10; b.y = Math.round((p.y - drag.dy) / 10) * 10; render(); }
+      if (b) {
+        if (!drag.moved) { snapshot(); drag.moved = true; }
+        b.x = Math.round((p.x - drag.dx) / 10) * 10; b.y = Math.round((p.y - drag.dy) / 10) * 10; render();
+      }
     } else if (drag.mode === 'wire') {
       drag.cur = p; render();
     }
@@ -234,16 +274,20 @@ function createEditor(svg, hooks) {
     else if (drag && drag.mode === 'wire') { drag = null; render(); }
   });
   window.addEventListener('keydown', (e) => {
-    if ((e.key === 'Delete' || e.key === 'Backspace') && selection) {
-      if (document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) return;
-      e.preventDefault(); deleteSelection();
-    }
+    const inField = document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
+    if (inField) return;
+    const ctrl = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+    if (ctrl && key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+    else if (ctrl && (key === 'y' || (key === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
+    else if ((e.key === 'Delete' || e.key === 'Backspace') && selection) { e.preventDefault(); deleteSelection(); }
   });
 
   render();
   return { getState, setState, addBlock, deleteSelection, updateSelectedProp,
     getSelected: () => (selection && selection.kind === 'block' ? byId(selection.id) : null),
-    setZoom, getZoom: () => zoom, zoomBy: (f) => setZoom(zoom * f) };
+    setZoom, getZoom: () => zoom, zoomBy: (f) => setZoom(zoom * f),
+    undo, redo };
 }
 
 window.createEditor = createEditor;
