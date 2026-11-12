@@ -35,7 +35,9 @@ function generate(state) {
     else if (b.type === 'led') topName[b.id] = uniq(sanitize(b.signal, 'led'));
   });
 
-  const outExpr = (b) => {
+  const outExpr = (b, port) => {
+    const d = Blocks.getDef(b.type);
+    if (d && d.isUser) return 'u_' + b.id + '_' + port;
     switch (b.type) {
       case 'const0': return "1'b0";
       case 'const1': return "1'b1";
@@ -44,9 +46,17 @@ function generate(state) {
       case 'not':
       case 'and2':
       case 'or2':
-      case 'xor2': return 'w_' + b.id;
+      case 'xor2':
+      case 'nand2':
+      case 'nor2':
+      case 'xnor2':
+      case 'mux2':
+      case 'cmpeq': return 'w_' + b.id;
+      case 'hadd':
+      case 'fadd': return 'w_' + b.id + '_' + port;
       case 'dff':
-      case 'blink': return 'q_' + b.id;
+      case 'blink':
+      case 'tff': return 'q_' + b.id;
       default: return "1'b0";
     }
   };
@@ -55,7 +65,7 @@ function generate(state) {
     const w = wires.find((x) => x.to.block === blockId && x.to.port === port);
     if (!w) return null;
     const sb = byId[w.from.block];
-    return sb ? outExpr(sb) : null;
+    return sb ? outExpr(sb, w.from.port) : null;
   };
   const srcOrDefault = (blockId, port, label) => {
     const s = srcOf(blockId, port);
@@ -68,9 +78,25 @@ function generate(state) {
 
   const inputs = [], outputs = [], decls = [], logic = [], tail = [];
   const clocks = [], buttons = [], leds = [];
+  const usedUserTypes = new Set();
 
   blocks.forEach((b) => {
-    const label = (Blocks.getDef(b.type)?.label || b.type);
+    const def = Blocks.getDef(b.type);
+    const label = (def?.label || b.type);
+
+    // Eigenes Makro -> als Modul-Instanz einbinden
+    if (def && def.isUser) {
+      usedUserTypes.add(b.type);
+      const outs = def.ports.filter((p) => p.dir === 'out');
+      outs.forEach((p) => decls.push(`wire u_${b.id}_${p.name};`));
+      const conns = def.ports
+        .filter((p) => p.dir === 'in')
+        .map((p) => `.${p.name}(${srcOrDefault(b.id, p.name, label)})`)
+        .concat(outs.map((p) => `.${p.name}(u_${b.id}_${p.name})`));
+      logic.push(`${def.moduleName} u_${b.id} (${conns.join(', ')});`);
+      return;
+    }
+
     switch (b.type) {
       case 'clk27':
         inputs.push(topName[b.id]);
@@ -107,6 +133,52 @@ function generate(state) {
         decls.push(`wire w_${b.id};`);
         logic.push(`assign w_${b.id} = (${srcOrDefault(b.id, 'a', label)}) ^ (${srcOrDefault(b.id, 'b', label)});`);
         break;
+      case 'nand2':
+        decls.push(`wire w_${b.id};`);
+        logic.push(`assign w_${b.id} = ~((${srcOrDefault(b.id, 'a', label)}) & (${srcOrDefault(b.id, 'b', label)}));`);
+        break;
+      case 'nor2':
+        decls.push(`wire w_${b.id};`);
+        logic.push(`assign w_${b.id} = ~((${srcOrDefault(b.id, 'a', label)}) | (${srcOrDefault(b.id, 'b', label)}));`);
+        break;
+      case 'xnor2':
+        decls.push(`wire w_${b.id};`);
+        logic.push(`assign w_${b.id} = ~((${srcOrDefault(b.id, 'a', label)}) ^ (${srcOrDefault(b.id, 'b', label)}));`);
+        break;
+      case 'mux2':
+        decls.push(`wire w_${b.id};`);
+        logic.push(`assign w_${b.id} = (${srcOrDefault(b.id, 'sel', label)}) ? (${srcOrDefault(b.id, 'b', label)}) : (${srcOrDefault(b.id, 'a', label)});`);
+        break;
+      case 'cmpeq':
+        decls.push(`wire w_${b.id};`);
+        logic.push(`assign w_${b.id} = ((${srcOrDefault(b.id, 'a', label)}) == (${srcOrDefault(b.id, 'b', label)}));`);
+        break;
+      case 'hadd': {
+        const a = srcOrDefault(b.id, 'a', label);
+        const bb = srcOrDefault(b.id, 'b', label);
+        decls.push(`wire w_${b.id}_s;`);
+        decls.push(`wire w_${b.id}_c;`);
+        logic.push(`assign w_${b.id}_s = (${a}) ^ (${bb});`);
+        logic.push(`assign w_${b.id}_c = (${a}) & (${bb});`);
+        break;
+      }
+      case 'fadd': {
+        const a = srcOrDefault(b.id, 'a', label);
+        const bb = srcOrDefault(b.id, 'b', label);
+        const cin = srcOrDefault(b.id, 'cin', label);
+        decls.push(`wire w_${b.id}_s;`);
+        decls.push(`wire w_${b.id}_cout;`);
+        logic.push(`assign w_${b.id}_s = (${a}) ^ (${bb}) ^ (${cin});`);
+        logic.push(`assign w_${b.id}_cout = ((${a}) & (${bb})) | ((${cin}) & ((${a}) ^ (${bb})));`);
+        break;
+      }
+      case 'tff': {
+        const clk = srcOrDefault(b.id, 'clk', label);
+        const t = srcOrDefault(b.id, 't', label);
+        decls.push(`reg q_${b.id};`);
+        logic.push(`always @(posedge ${clk}) if (${t}) q_${b.id} <= ~q_${b.id};`);
+        break;
+      }
       case 'dff': {
         const clk = srcOrDefault(b.id, 'clk', label);
         const d = srcOrDefault(b.id, 'd', label);
@@ -147,7 +219,16 @@ function generate(state) {
   if (tail.length) { L.push(''); tail.forEach((d) => L.push('  ' + d)); }
   L.push('');
   L.push('endmodule');
-  const verilog = L.join('\n') + '\n';
+  let verilog = L.join('\n') + '\n';
+
+  // Quelltexte der verwendeten eigenen Makros anhängen (ohne default_nettype none)
+  if (usedUserTypes.size) {
+    verilog += '\n`default_nettype wire\n\n// ==== Eigene Makros ====\n';
+    usedUserTypes.forEach((t) => {
+      const d = Blocks.getDef(t);
+      if (d && d.verilog) verilog += '\n' + d.verilog.trim() + '\n';
+    });
+  }
 
   // ---- Constraints (.cst) ----
   const C = [];

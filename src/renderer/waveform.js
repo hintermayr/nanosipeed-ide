@@ -100,11 +100,13 @@ function renderWaves(container, parsed, options) {
   options = options || {};
   container.innerHTML = '';
   const { signals, changes, endTime } = parsed;
+  const zoom = options.zoom || 1;
   const labelW = 150;
   const laneH = 30;
   const padTop = 24;
-  const width = Math.max(container.clientWidth || 800, 400);
-  const plotW = width - labelW - 20;
+  const basePlotW = Math.max((container.clientWidth || 800) - labelW - 40, 300);
+  const plotW = basePlotW * zoom;
+  const width = labelW + plotW + 20;
   const height = padTop + signals.length * laneH + 20;
   const scaleX = (tm) => labelW + (tm / endTime) * plotW;
 

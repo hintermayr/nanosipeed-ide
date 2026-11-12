@@ -179,6 +179,26 @@ ipcMain.handle('project:open', async () => {
   }
 });
 
+let lastVCD = '';
+ipcMain.handle('sim:store', (_e, vcd) => { lastVCD = vcd || ''; return true; });
+ipcMain.handle('sim:getVCD', () => lastVCD);
+ipcMain.handle('sim:detach', () => {
+  const win = new BrowserWindow({
+    width: 1040,
+    height: 620,
+    title: 'Wellenform – NanoSipeed IDE',
+    backgroundColor: '#141922',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  win.setMenuBarVisibility(false);
+  win.loadFile(path.join(__dirname, '..', 'renderer', 'wave.html'));
+  return true;
+});
+
 ipcMain.handle('sim:run', async (_e, { verilog, testbench }) => {
   try {
     const vcd = await toolchain.simulate(

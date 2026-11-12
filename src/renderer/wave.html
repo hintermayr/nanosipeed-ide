@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Wellenform</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="wavewin">
+  <div class="row" id="wavewin-bar">
+    <strong>Wellenform</strong>
+    <span class="zoomgrp">Zoom <button id="zo">−</button><button id="zi">+</button><button id="zf">Fit</button></span>
+    <span class="hint">Klick setzt Cursor · Strg+Mausrad zoomt</span>
+  </div>
+  <div id="wavewin-split">
+    <div id="wave" class="wave"></div>
+    <div id="wave-values"><h4>Werte am Cursor</h4><table id="val-table"></table></div>
+  </div>
+  <script src="waveform.js"></script>
+  <script src="wave-win.js"></script>
+</body>
+</html>

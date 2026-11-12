@@ -105,6 +105,84 @@ const BLOCK_DEFS = {
     props: [],
     make: () => ({}),
   },
+  nand2: {
+    label: 'NAND',
+    category: 'Logik',
+    color: '#7a4fd0',
+    ports: [{ name: 'a', dir: 'in' }, { name: 'b', dir: 'in' }, { name: 'y', dir: 'out' }],
+    props: [],
+    make: () => ({}),
+  },
+  nor2: {
+    label: 'NOR',
+    category: 'Logik',
+    color: '#7a4fd0',
+    ports: [{ name: 'a', dir: 'in' }, { name: 'b', dir: 'in' }, { name: 'y', dir: 'out' }],
+    props: [],
+    make: () => ({}),
+  },
+  xnor2: {
+    label: 'XNOR',
+    category: 'Logik',
+    color: '#7a4fd0',
+    ports: [{ name: 'a', dir: 'in' }, { name: 'b', dir: 'in' }, { name: 'y', dir: 'out' }],
+    props: [],
+    make: () => ({}),
+  },
+
+  // ---------------- Logische Makros ----------------
+  mux2: {
+    label: 'MUX 2:1',
+    category: 'Makros',
+    color: '#c77d2e',
+    ports: [
+      { name: 'a', dir: 'in' }, { name: 'b', dir: 'in' }, { name: 'sel', dir: 'in' },
+      { name: 'y', dir: 'out' },
+    ],
+    props: [],
+    make: () => ({}),
+  },
+  cmpeq: {
+    label: 'Vergleicher =',
+    category: 'Makros',
+    color: '#c77d2e',
+    ports: [{ name: 'a', dir: 'in' }, { name: 'b', dir: 'in' }, { name: 'y', dir: 'out' }],
+    props: [],
+    make: () => ({}),
+  },
+  hadd: {
+    label: 'Halbaddierer',
+    category: 'Makros',
+    color: '#c77d2e',
+    ports: [
+      { name: 'a', dir: 'in' }, { name: 'b', dir: 'in' },
+      { name: 's', dir: 'out' }, { name: 'c', dir: 'out' },
+    ],
+    props: [],
+    make: () => ({}),
+  },
+  fadd: {
+    label: 'Volladdierer',
+    category: 'Makros',
+    color: '#c77d2e',
+    ports: [
+      { name: 'a', dir: 'in' }, { name: 'b', dir: 'in' }, { name: 'cin', dir: 'in' },
+      { name: 's', dir: 'out' }, { name: 'cout', dir: 'out' },
+    ],
+    props: [],
+    make: () => ({}),
+  },
+  tff: {
+    label: 'T-Flipflop',
+    category: 'Makros',
+    color: '#c77d2e',
+    ports: [
+      { name: 'clk', dir: 'in' }, { name: 't', dir: 'in' },
+      { name: 'q', dir: 'out' },
+    ],
+    props: [],
+    make: () => ({}),
+  },
 
   // ---------------- Sequentiell ----------------
   dff: {
@@ -134,7 +212,7 @@ const BLOCK_DEFS = {
   },
 };
 
-const CATEGORIES = ['Board', 'Logik', 'Sequentiell'];
+const CATEGORIES = ['Board', 'Logik', 'Makros', 'Sequentiell'];
 
 function getDef(type) {
   return BLOCK_DEFS[type];

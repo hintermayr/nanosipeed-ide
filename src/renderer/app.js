@@ -165,13 +165,30 @@ async function doSim() {
   logLine('\n──────── Simulation gestartet ────────\n');
   const res = await api.simulate({ verilog: lastGen.verilog, testbench: tb });
   if (res.ok) {
-    const parsed = Waveform.parseVCD(res.vcd);
+    lastParsed = Waveform.parseVCD(res.vcd);
+    if (api.storeVCD) api.storeVCD(res.vcd); // für „Ablösen"
     showTab('sim');
-    Waveform.renderWaves($('#wave'), parsed, { onCursor: updateValTable });
+    drawWaves();
   } else {
     logLine(`\nSimulation fehlgeschlagen: ${res.error}\n`);
   }
 }
+
+let lastParsed = null;
+let simZoom = 1;
+function drawWaves() {
+  if (lastParsed) Waveform.renderWaves($('#wave'), lastParsed, { zoom: simZoom, onCursor: updateValTable });
+}
+function setZoom(z) { simZoom = Math.max(0.25, Math.min(z, 64)); drawWaves(); }
+$('#sim-zoom-in').onclick = () => setZoom(simZoom * 1.6);
+$('#sim-zoom-out').onclick = () => setZoom(simZoom / 1.6);
+$('#sim-zoom-fit').onclick = () => setZoom(1);
+$('#wave').addEventListener('wheel', (e) => {
+  if (!e.ctrlKey) return;
+  e.preventDefault();
+  setZoom(e.deltaY < 0 ? simZoom * 1.2 : simZoom / 1.2);
+}, { passive: false });
+$('#sim-detach').onclick = () => { if (api.detachSim) api.detachSim(); };
 function updateValTable(time, vals) {
   const rows = Object.keys(vals).map((name) => {
     let v = vals[name].value;
@@ -319,7 +336,56 @@ $('#board-info').innerHTML =
   });
 })();
 
+// ---------------------------------------------------------------- Eigene Makros
+function renderMacroList() {
+  const el = $('#macro-list');
+  const items = Macros.getList();
+  if (!items.length) { el.innerHTML = '<p class="muted">Noch keine eigenen Makros.</p>'; return; }
+  el.innerHTML = '';
+  items.forEach((m) => {
+    const row = document.createElement('div');
+    row.className = 'macro-item';
+    const ports = m.ports.map((p) => p.name + (p.dir === 'out' ? '→' : '')).join(', ');
+    const span = document.createElement('span');
+    span.innerHTML = `<b>${m.name}</b> <span class="muted">(${ports})</span>`;
+    const del = document.createElement('button');
+    del.textContent = '×';
+    del.title = 'Makro löschen';
+    del.onclick = () => {
+      const type = Macros.typeOf(m.name);
+      Macros.remove(m.name);
+      const st = editor.getState();
+      st.blocks = st.blocks.filter((b) => b.type !== type);
+      st.wires = st.wires.filter((wr) =>
+        st.blocks.find((b) => b.id === wr.from.block) && st.blocks.find((b) => b.id === wr.to.block));
+      editor.setState(st);
+      buildPalette();
+      renderMacroList();
+    };
+    row.appendChild(span);
+    row.appendChild(del);
+    el.appendChild(row);
+  });
+}
+$('#macro-template').onclick = () => { $('#macro-src').value = Macros.template(); };
+$('#macro-save').onclick = () => {
+  const res = Macros.add($('#macro-src').value);
+  const st = $('#macro-status');
+  if (res.ok) {
+    st.textContent = `✓ „${res.name}“ gespeichert – Ports: ${res.ports.map((p) => p.name + '(' + p.dir + ')').join(', ')}`;
+    buildPalette();
+    renderMacroList();
+  } else {
+    st.textContent = '✗ ' + res.error;
+  }
+};
+
+// ---------------------------------------------------------------- Board / Pinout
+Pinout.renderPinout($('#pinout'));
+
 // ---------------------------------------------------------------- Start
+Macros.loadAll();      // eigene Makros registrieren, bevor die Palette gebaut wird
+renderMacroList();
 buildPalette();
 editor.setState(Project.exampleBlinky());
 refreshSerial();

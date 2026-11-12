@@ -49,6 +49,8 @@
           <button data-tab="console" class="active">Konsole</button>
           <button data-tab="verilog">Verilog</button>
           <button data-tab="cst">Constraints</button>
+          <button data-tab="board">Board / Pinout</button>
+          <button data-tab="macros">Eigene Makros</button>
           <button data-tab="sim">Simulator / Debugger</button>
           <button data-tab="riscv">RISC-V</button>
           <button data-tab="prog">Programmer</button>
@@ -59,12 +61,27 @@
           <div class="tabpane active" data-pane="console"><pre id="console"></pre></div>
           <div class="tabpane" data-pane="verilog"><pre id="verilog-out"></pre></div>
           <div class="tabpane" data-pane="cst"><pre id="cst-out"></pre></div>
+          <div class="tabpane" data-pane="board"><div id="pinout"></div></div>
+
+          <div class="tabpane" data-pane="macros">
+            <div class="row">
+              <button id="macro-save" class="accent">Als Baustein speichern</button>
+              <button id="macro-template">Vorlage einfügen</button>
+              <span id="macro-status" class="hint">Verilog-Modul mit 1-Bit-Ports; Ports werden automatisch erkannt.</span>
+            </div>
+            <div id="macro-split">
+              <div class="rv-col"><div class="collabel">Verilog-Modul</div><textarea id="macro-src" spellcheck="false" placeholder="module mein_makro(input a, input b, output y); ... endmodule"></textarea></div>
+              <div id="macro-list-wrap"><div class="collabel">Gespeicherte Makros (in der Palette unter „Eigene Makros“)</div><div id="macro-list"></div></div>
+            </div>
+          </div>
 
           <div class="tabpane" data-pane="sim">
             <div class="row">
               <label>Zyklen <input id="sim-cycles" type="number" value="200" min="1" style="width:70px" /></label>
               <button id="btn-sim2" class="accent">▶ Simulieren</button>
-              <span class="hint">Nutzt Icarus Verilog. Klick in die Wellenform setzt den Cursor.</span>
+              <span class="zoomgrp">Zoom <button id="sim-zoom-out">−</button><button id="sim-zoom-in">+</button><button id="sim-zoom-fit">Fit</button></span>
+              <button id="sim-detach" title="Wellenform in eigenem Fenster öffnen">⤢ Ablösen</button>
+              <span class="hint">Klick setzt Cursor · Strg+Mausrad zoomt</span>
             </div>
             <div id="wave-split">
               <div id="wave" class="wave"></div>
@@ -126,6 +143,8 @@
   <script src="editor.js"></script>
   <script src="waveform.js"></script>
   <script src="project.js"></script>
+  <script src="pinout.js"></script>
+  <script src="macros.js"></script>
   <script src="soc.js"></script>
   <script src="app.js"></script>
 </body>

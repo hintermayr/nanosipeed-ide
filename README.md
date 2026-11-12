@@ -76,8 +76,20 @@ sudo usermod -aG dialout $USER   # danach neu anmelden
 ## Bausteine
 
 - **Board:** 27-MHz-Takt, LED (Pin 15–20, aktiv LOW), Taster (Pin 88/87, aktiv LOW)
-- **Logik:** Konstante 0/1, NOT, AND, OR, XOR
+- **Logik:** Konstante 0/1, NOT, AND, OR, XOR, NAND, NOR, XNOR
+- **Makros:** MUX 2:1, Vergleicher (=), Halbaddierer, Volladdierer, T-Flipflop
 - **Sequentiell:** D-Flipflop, Blinker (Taktteiler, Bit-Breite einstellbar)
+
+- **Eigene Makros:** Im Tab **Eigene Makros** ein Verilog-Modul (1-Bit-Ports)
+  einfügen → die Ports werden automatisch erkannt und das Modul erscheint als
+  Baustein unter „Eigene Makros“ in der Palette. Beim Bauen/Simulieren wird es
+  als Modul-Instanz eingebunden; der Modul-Quelltext wird mitgeneriert. Eigene
+  Makros werden lokal gespeichert (localStorage).
+
+Der Tab **Board / Pinout** zeigt grafisch, welcher Gowin-Pin wo am Board sitzt
+(LEDs, Taster, Takt, UART, HDMI, TF-Karte) plus eine Pin-Tabelle. Der Tab
+**Simulator / Debugger** ist zoombar (Strg+Mausrad oder −/+/Fit) und per
+**„⤢ Ablösen“** in ein eigenes Fenster lösbar.
 
 Draht ziehen: an einem **Ausgang** (rechts, blau) drücken und auf einem
 **Eingang** (links, grün) loslassen. Baustein/Draht auswählen und **Entf** löscht.

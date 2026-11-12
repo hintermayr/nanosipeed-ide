@@ -81,6 +81,15 @@ input, select {
   border-radius: 5px; padding: 5px 7px; font-size: 12.5px;
 }
 
+/* Zoom-Steuerung */
+.zoomgrp { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: #9aa6b7; }
+.zoomgrp button { padding: 3px 9px; }
+
+/* Abgelöstes Wellenform-Fenster */
+body.wavewin { height: 100vh; display: flex; flex-direction: column; padding: 10px; overflow: hidden; }
+#wavewin-bar { flex: 0 0 auto; }
+#wavewin-split { flex: 1; display: flex; gap: 10px; min-height: 0; margin-top: 8px; }
+
 /* Simulator */
 #wave-split { display: flex; gap: 10px; height: calc(100% - 46px); }
 .wave { flex: 1; overflow: auto; background: #0f141c; border: 1px solid #262e3b; border-radius: 6px; }
@@ -100,6 +109,25 @@ input, select {
 .muted { color: #6f7b8d; font-size: 12px; }
 .hr { height: 1px; background: #262e3b; margin: 14px 0; }
 #serial-out { height: calc(100% - 46px); overflow: auto; background: #0f141c; padding: 8px; border-radius: 6px; color: #9fd0e8; }
+
+/* Board / Pinout */
+#pinout { display: flex; gap: 18px; align-items: flex-start; }
+.pin-board { flex: 0 0 auto; }
+.pin-list { flex: 1; min-width: 0; }
+.pin-grp { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; color: #cfd6e2; margin: 10px 0 3px; }
+.pin-grp .dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.pin-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.pin-table td { padding: 2px 6px; border-bottom: 1px solid #222b38; }
+.pin-table td.pin { font-family: monospace; color: #8fb7ff; text-align: right; width: 70px; }
+.pin-table td.u { width: 40px; text-align: right; }
+.pin-table .used { background: #143a2b; color: #58d39b; font-size: 10px; padding: 1px 5px; border-radius: 4px; }
+.pin-note { font-size: 11px; color: #7c899a; margin-top: 12px; }
+
+/* Eigene Makros */
+#macro-split { display: flex; gap: 10px; height: calc(100% - 46px); }
+#macro-list-wrap { width: 300px; flex: 0 0 300px; display: flex; flex-direction: column; overflow: auto; }
+.macro-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 8px; border: 1px solid #262e3b; border-radius: 6px; margin-bottom: 6px; font-size: 12px; }
+.macro-item button { padding: 1px 9px; }
 
 /* RISC-V */
 #riscv-split { display: flex; gap: 10px; height: calc(100% - 92px); }
