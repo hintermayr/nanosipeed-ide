@@ -18,7 +18,7 @@ Technik: **Electron** (Desktop, Linux), reiner Vanilla-JS, keine nativen Abhäng
 | Entwurf | Schaltplan-Editor | Blöcke (Takt, LED, Taster, Gatter, Flipflop, Blinker …) verdrahten |
 | Codegen | — | erzeugt `top.v` + `top.cst` live aus dem Schaltplan |
 | Synthese | `yosys` | `synth_gowin` |
-| P&R | `nextpnr-gowin` | Device `GW2AR-LV18QN88C8/I7`, Family `GW2A-18C` |
+| P&R | `nextpnr-himbaechel` | Device `GW2AR-LV18QN88C8/I7`, Family `GW2A-18C` |
 | Bitstream | `gowin_pack` (apicula) | erzeugt `top.fs` |
 | Programmer | `openFPGALoader` | `-b tangnano20k`, SRAM (flüchtig) oder SPI-Flash (dauerhaft) |
 | Simulator | `iverilog` + `vvp` | automatische Testbench → `sim.vcd` |
@@ -37,7 +37,7 @@ npm start
 ```
 
 ### 2. FPGA-Toolchain (empfohlen: oss-cad-suite)
-Die **oss-cad-suite** bündelt yosys, nextpnr-gowin, apicula (`gowin_pack`),
+Die **oss-cad-suite** bündelt yosys, nextpnr-himbaechel, apicula (`gowin_pack`),
 `openFPGALoader`, `iverilog`/`vvp` in einem Download:
 
 1. Release laden von <https://github.com/YosysHQ/oss-cad-suite-build/releases>
@@ -114,7 +114,7 @@ Die RISC-V-GCC bekommst du z. B. über die Distribution
 (`src/cores/picorv32.v`, ISC-Lizenz) ist mitgeliefert.
 
 > ⚠ Der RISC-V-Fluss ist experimentell: Er setzt voraus, dass der offene
-> Gowin-Flow (yosys/nextpnr-gowin/apicula) die BSRAM-Initialisierung aus
+> Gowin-Flow (yosys/nextpnr-himbaechel/apicula) die BSRAM-Initialisierung aus
 > `firmware.hex` übernimmt.
 
 ---

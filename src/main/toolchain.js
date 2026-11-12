@@ -5,12 +5,13 @@ const fs = require('fs');
 const path = require('path');
 
 // ---- Tang Nano 20K / GW2AR-18C device parameters ----------------------------
-const DEVICE = 'GW2AR-LV18QN88C8/I7'; // nextpnr-gowin --device
-const FAMILY = 'GW2A-18C';            // nextpnr --family, gowin_pack -d
+const DEVICE = 'GW2AR-LV18QN88C8/I7'; // nextpnr-himbaechel --device
+const FAMILY = 'GW2A-18C';            // nextpnr --vopt family=, gowin_pack -d
 const BOARD = 'tangnano20k';          // openFPGALoader -b
 
 // The tools the IDE needs, in pipeline order.
-const TOOLS = ['yosys', 'nextpnr-gowin', 'gowin_pack', 'openFPGALoader'];
+// (Aktuelle Apicula nutzt das Himbächel-Backend statt des alten nextpnr-gowin.)
+const TOOLS = ['yosys', 'nextpnr-himbaechel', 'gowin_pack', 'openFPGALoader'];
 // Optional tools for simulation.
 const SIM_TOOLS = ['iverilog', 'vvp'];
 
@@ -111,14 +112,14 @@ function run(cmd, args, opts, log) {
 
 /**
  * Full synthesis pipeline. Writes the Verilog sources + top.cst into `dir`,
- * then runs yosys -> nextpnr-gowin -> gowin_pack.
+ * then runs yosys -> nextpnr-himbaechel -> gowin_pack.
  *
  * files : [{ name, content }]  Verilog-Quellen (werden synthetisiert)
  * extra : [{ name, content }]  Zusatzdateien (z. B. firmware.hex, nur geschrieben)
  * top   : Name des Top-Moduls
  * Returns the path to the .fs bitstream.
  */
-async function build({ dir, files, extra = [], top = 'top', cst, toolchainPath, freq = 27 }, log) {
+async function build({ dir, files, extra = [], top = 'top', cst, toolchainPath }, log) {
   fs.mkdirSync(dir, { recursive: true });
   const srcNames = [];
   files.forEach((f) => {
@@ -147,21 +148,20 @@ async function build({ dir, files, extra = [], top = 'top', cst, toolchainPath, 
   );
   if (code !== 0) throw new Error(`yosys endete mit Code ${code}`);
 
-  log('\n=== 2/3  Place & Route (nextpnr-gowin) ===\n');
+  log('\n=== 2/3  Place & Route (nextpnr-himbaechel) ===\n');
   code = await run(
-    'nextpnr-gowin',
+    'nextpnr-himbaechel',
     [
       '--json', jsonFile,
       '--write', pnrFile,
       '--device', DEVICE,
-      '--family', FAMILY,
-      '--cst', cstFile,
-      '--freq', String(freq),
+      '--vopt', `family=${FAMILY}`,
+      '--vopt', `cst=${cstFile}`,
     ],
     opts,
     log
   );
-  if (code !== 0) throw new Error(`nextpnr-gowin endete mit Code ${code}`);
+  if (code !== 0) throw new Error(`nextpnr-himbaechel endete mit Code ${code}`);
 
   log('\n=== 3/3  Bitstream packen (gowin_pack) ===\n');
   code = await run(
