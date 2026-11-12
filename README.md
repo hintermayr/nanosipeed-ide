@@ -96,7 +96,9 @@ Draht ziehen: an einem **Ausgang** (rechts, blau) drücken und auf einem
 **Eingang** (links, grün) loslassen. Baustein/Draht auswählen und **Entf** löscht.
 Die Fläche ist **zoombar** (Toolbar −/+/⟲ oder Strg+Mausrad) und mit der
 **mittleren Maustaste** schwenkbar. **Rückgängig/Wiederholen** über die Toolbar
-(↶ ↷) oder **Strg+Z / Strg+Y** (bzw. Strg+Umschalt+Z). Projekte (`.nsproj`)
+(↶ ↷) oder **Strg+Z / Strg+Y** (bzw. Strg+Umschalt+Z). Ausgewählten Baustein
+**kopieren/einfügen/duplizieren** mit **Strg+C / Strg+V / Strg+D** und mit den
+**Pfeiltasten** verschieben (Umschalt = 1 px fein). Projekte (`.nsproj`)
 speichern verwendete eigene Makros mit und sind damit portabel.
 
 ### Mitgelieferte Beispiele (Menü „Beispiel ▾“)

@@ -93,7 +93,8 @@ function createEditor(svg, hooks) {
       def.make ? def.make(idx) : {}
     );
     state.blocks.push(b);
-    render(); emitChange();
+    selection = { kind: 'block', id: b.id };
+    render(); emitChange(); emitSelect();
     return b;
   }
 
@@ -135,6 +136,37 @@ function createEditor(svg, hooks) {
     if (!selection || selection.kind !== 'block') return;
     const b = byId(selection.id);
     if (b && b[key] !== value) { snapshotProp(b.id, key); b[key] = value; render(); emitChange(); }
+  }
+
+  // ---------- Kopieren / Einfügen / Duplizieren / Verschieben ----------
+  let clipboard = null;
+  function copySelection() {
+    if (selection && selection.kind === 'block') {
+      const b = byId(selection.id);
+      if (b) clipboard = JSON.parse(JSON.stringify(b));
+    }
+  }
+  function pasteClipboard() {
+    if (!clipboard) return;
+    snapshot();
+    const nb = Object.assign(JSON.parse(JSON.stringify(clipboard)), {
+      id: 'b' + counter++,
+      x: (clipboard.x || 100) + 30,
+      y: (clipboard.y || 100) + 30,
+    });
+    state.blocks.push(nb);
+    selection = { kind: 'block', id: nb.id };
+    render(); emitChange(); emitSelect();
+  }
+  function duplicateSelection() {
+    if (selection && selection.kind === 'block') { copySelection(); pasteClipboard(); }
+  }
+  function nudge(dx, dy) {
+    if (!selection || selection.kind !== 'block') return;
+    const b = byId(selection.id);
+    if (!b) return;
+    snapshotProp(b.id, 'nudge');
+    b.x += dx; b.y += dy; render(); emitChange();
   }
 
   // ---------- Rendering ----------
@@ -280,14 +312,25 @@ function createEditor(svg, hooks) {
     const key = e.key.toLowerCase();
     if (ctrl && key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
     else if (ctrl && (key === 'y' || (key === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
+    else if (ctrl && key === 'c') { e.preventDefault(); copySelection(); }
+    else if (ctrl && key === 'v') { e.preventDefault(); pasteClipboard(); }
+    else if (ctrl && key === 'd') { e.preventDefault(); duplicateSelection(); }
     else if ((e.key === 'Delete' || e.key === 'Backspace') && selection) { e.preventDefault(); deleteSelection(); }
+    else if (key.startsWith('arrow') && selection && selection.kind === 'block') {
+      e.preventDefault();
+      const s = e.shiftKey ? 1 : 10;
+      if (key === 'arrowup') nudge(0, -s);
+      else if (key === 'arrowdown') nudge(0, s);
+      else if (key === 'arrowleft') nudge(-s, 0);
+      else if (key === 'arrowright') nudge(s, 0);
+    }
   });
 
   render();
   return { getState, setState, addBlock, deleteSelection, updateSelectedProp,
     getSelected: () => (selection && selection.kind === 'block' ? byId(selection.id) : null),
     setZoom, getZoom: () => zoom, zoomBy: (f) => setZoom(zoom * f),
-    undo, redo };
+    undo, redo, duplicate: duplicateSelection };
 }
 
 window.createEditor = createEditor;
