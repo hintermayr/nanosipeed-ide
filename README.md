@@ -93,6 +93,9 @@ Der Tab **Board / Pinout** zeigt grafisch, welcher Gowin-Pin wo am Board sitzt
 
 Draht ziehen: an einem **Ausgang** (rechts, blau) drücken und auf einem
 **Eingang** (links, grün) loslassen. Baustein/Draht auswählen und **Entf** löscht.
+Die Fläche ist **zoombar** (Toolbar −/+/⟲ oder Strg+Mausrad) und mit der
+**mittleren Maustaste** schwenkbar. Projekte (`.nsproj`) speichern verwendete
+eigene Makros mit und sind damit portabel.
 
 ### Mitgelieferte Beispiele (Menü „Beispiel ▾“)
 

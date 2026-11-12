@@ -124,12 +124,24 @@ exSel.onchange = () => {
 $('#btn-gen').onclick = () => { regen(); showTab('verilog'); };
 
 $('#btn-save').onclick = async () => {
-  const res = await api.saveProject(editor.getState());
+  const proj = editor.getState();
+  // verwendete eigene Makros mitspeichern, damit das Projekt portabel ist
+  const usedTypes = new Set(proj.blocks.map((b) => b.type));
+  proj.macros = Macros.getList().filter((m) => usedTypes.has(Macros.typeOf(m.name)));
+  const res = await api.saveProject(proj);
   if (res && res.ok) logLine(`\nGespeichert: ${res.filePath}\n`);
 };
 $('#btn-open').onclick = async () => {
   const res = await api.openProject();
-  if (res && res.ok) { editor.setState(res.data); }
+  if (res && res.ok) {
+    const data = res.data;
+    if (Array.isArray(data.macros) && data.macros.length) {
+      data.macros.forEach((m) => { if (m && m.verilog) Macros.add(m.verilog); });
+      buildPalette();
+      renderMacroList();
+    }
+    editor.setState(data);
+  }
 };
 
 $('#btn-build').onclick = doBuild;
@@ -408,6 +420,39 @@ $('#macro-save').onclick = () => {
 
 // ---------------------------------------------------------------- Board / Pinout
 Pinout.renderPinout($('#pinout'));
+
+// ---------------------------------------------------------------- Canvas-Zoom & Schwenken
+const canvasWrap = $('#canvas-wrap');
+function updateZoomLabel() { $('#cz-label').textContent = Math.round(editor.getZoom() * 100) + ' %'; }
+$('#cz-in').onclick = () => { editor.zoomBy(1.2); updateZoomLabel(); };
+$('#cz-out').onclick = () => { editor.zoomBy(1 / 1.2); updateZoomLabel(); };
+$('#cz-fit').onclick = () => { editor.setZoom(1); updateZoomLabel(); canvasWrap.scrollTo(0, 0); };
+canvasWrap.addEventListener('wheel', (e) => {
+  if (!e.ctrlKey) return;              // nur mit Strg zoomen, sonst normal scrollen
+  e.preventDefault();
+  const rect = canvasWrap.getBoundingClientRect();
+  const px = e.clientX - rect.left, py = e.clientY - rect.top;
+  const cx = canvasWrap.scrollLeft + px, cy = canvasWrap.scrollTop + py;
+  const old = editor.getZoom();
+  const nz = editor.zoomBy(e.deltaY < 0 ? 1.1 : 1 / 1.1);
+  const k = nz / old;
+  canvasWrap.scrollLeft = cx * k - px;
+  canvasWrap.scrollTop = cy * k - py;
+  updateZoomLabel();
+}, { passive: false });
+// Schwenken mit mittlerer Maustaste
+let panning = null;
+canvasWrap.addEventListener('mousedown', (e) => {
+  if (e.button !== 1) return;
+  e.preventDefault();
+  panning = { x: e.clientX, y: e.clientY, sl: canvasWrap.scrollLeft, st: canvasWrap.scrollTop };
+});
+window.addEventListener('mousemove', (e) => {
+  if (!panning) return;
+  canvasWrap.scrollLeft = panning.sl - (e.clientX - panning.x);
+  canvasWrap.scrollTop = panning.st - (e.clientY - panning.y);
+});
+window.addEventListener('mouseup', () => { panning = null; });
 
 // ---------------------------------------------------------------- Start
 Macros.loadAll();      // eigene Makros registrieren, bevor die Palette gebaut wird

@@ -17,11 +17,22 @@ function el(tag, attrs, children) {
   return e;
 }
 
+const LOGICAL_W = 2400, LOGICAL_H = 1500;
+
 function createEditor(svg, hooks) {
   let state = { blocks: [], wires: [] };
   let counter = 1;
   let selection = null; // {kind:'block'|'wire', id}
   let drag = null;      // {mode, ...}
+  let zoom = 1;
+
+  svg.setAttribute('viewBox', `0 0 ${LOGICAL_W} ${LOGICAL_H}`);
+  function applyZoom() {
+    svg.setAttribute('width', LOGICAL_W * zoom);
+    svg.setAttribute('height', LOGICAL_H * zoom);
+  }
+  function setZoom(z) { zoom = Math.max(0.2, Math.min(z, 4)); applyZoom(); return zoom; }
+  applyZoom();
 
   function emitChange() { hooks.onChange && hooks.onChange(getState()); }
   function emitSelect() { hooks.onSelect && hooks.onSelect(selection ? byId(selection.id) : null, selection); }
@@ -69,7 +80,7 @@ function createEditor(svg, hooks) {
 
   function clientToSvg(e) {
     const r = svg.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
+    return { x: (e.clientX - r.left) / zoom, y: (e.clientY - r.top) / zoom };
   }
 
   function deleteSelection() {
@@ -231,7 +242,8 @@ function createEditor(svg, hooks) {
 
   render();
   return { getState, setState, addBlock, deleteSelection, updateSelectedProp,
-    getSelected: () => (selection && selection.kind === 'block' ? byId(selection.id) : null) };
+    getSelected: () => (selection && selection.kind === 'block' ? byId(selection.id) : null),
+    setZoom, getZoom: () => zoom, zoomBy: (f) => setZoom(zoom * f) };
 }
 
 window.createEditor = createEditor;
