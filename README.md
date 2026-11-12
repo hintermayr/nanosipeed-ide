@@ -98,8 +98,17 @@ Die Fläche ist **zoombar** (Toolbar −/+/⟲ oder Strg+Mausrad) und mit der
 **mittleren Maustaste** schwenkbar. **Rückgängig/Wiederholen** über die Toolbar
 (↶ ↷) oder **Strg+Z / Strg+Y** (bzw. Strg+Umschalt+Z). Ausgewählten Baustein
 **kopieren/einfügen/duplizieren** mit **Strg+C / Strg+V / Strg+D** und mit den
-**Pfeiltasten** verschieben (Umschalt = 1 px fein). Projekte (`.nsproj`)
-speichern verwendete eigene Makros mit und sind damit portabel.
+**Pfeiltasten** verschieben (Umschalt = 1 px fein).
+
+**Mehrfachauswahl**: Rahmen auf leerer Fläche ziehen oder **Umschalt+Klick**;
+**Strg+A** wählt alles, **Esc** hebt auf. Ausgewählte Bausteine lassen sich
+gemeinsam verschieben, löschen und duplizieren. **Rechtsklick** öffnet ein
+Kontextmenü (Duplizieren / Nach vorn / Löschen bzw. Einfügen).
+
+Der Tab **Prüfung** sammelt alle Probleme (nicht verbundene Eingänge, doppelt
+belegte Pins, doppelte Signalnamen); Klick auf einen Eintrag springt zum
+Baustein. Dock-Höhe, Zoom und Fenstergröße werden sitzungsübergreifend gemerkt.
+Projekte (`.nsproj`) speichern verwendete eigene Makros mit und sind portabel.
 
 ### Mitgelieferte Beispiele (Menü „Beispiel ▾“)
 

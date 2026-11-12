@@ -32,7 +32,23 @@ button.accent:hover { background: #3b78ea; }
   background: #3a331a; color: #f0d58b; padding: 6px 12px; font-size: 12px;
   border-bottom: 1px solid #4a421f;
 }
+#warn-bar.bar-error { background: #3a1f23; color: #ec8a8a; border-bottom-color: #4a2a2f; }
 .hidden { display: none; }
+
+/* Kontextmenü */
+.ctxmenu { position: fixed; z-index: 1000; background: #222b38; border: 1px solid #3a4557; border-radius: 6px; padding: 4px; min-width: 150px; box-shadow: 0 6px 20px rgba(0,0,0,.45); }
+.ctxitem { padding: 6px 12px; font-size: 12.5px; color: #dbe3ef; border-radius: 4px; cursor: pointer; }
+.ctxitem:hover { background: #2d6cdf; color: #fff; }
+
+/* Design-Check */
+#check-list { padding: 2px; }
+.check-item { display: flex; gap: 8px; align-items: flex-start; padding: 6px 8px; border-bottom: 1px solid #222b38; font-size: 12.5px; }
+.check-item .ci-icon { width: 16px; text-align: center; flex: 0 0 16px; }
+.check-item.error { color: #ec8a8a; }
+.check-item.warn { color: #f0d58b; }
+.check-item.info { color: #9aa6b7; }
+.check-item.clickable { cursor: pointer; }
+.check-item.clickable:hover { background: #1b212c; }
 
 /* Layout */
 main { flex: 1; display: flex; min-height: 0; }

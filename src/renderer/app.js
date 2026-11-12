@@ -10,6 +10,7 @@ let serialConnected = false;
 const editor = createEditor(svg, {
   onChange: () => regen(),
   onSelect: (block) => renderProps(block),
+  onContextMenu: (x, y, onBlock) => showContextMenu(x, y, onBlock),
 });
 
 function regen() {
@@ -18,14 +19,57 @@ function regen() {
   lastGen = r;
   $('#verilog-out').textContent = r.verilog;
   $('#cst-out').textContent = r.cst;
-  const wb = $('#warn-bar');
-  if (r.warnings.length) {
-    wb.textContent = '⚠ ' + r.warnings.join('   •   ');
-    wb.classList.remove('hidden');
-  } else {
-    wb.classList.add('hidden');
-  }
+  renderCheck(st);
 }
+
+function renderCheck(st) {
+  const issues = Check.analyze(st);
+  const errs = issues.filter((i) => i.level === 'error').length;
+  const warns = issues.filter((i) => i.level === 'warn').length;
+
+  const wb = $('#warn-bar');
+  if (errs) { wb.textContent = `✗ ${errs} Fehler, ${warns} Hinweis(e) – Tab „Prüfung“`; wb.className = 'bar-error'; }
+  else if (warns) { wb.textContent = `⚠ ${warns} Hinweis(e) – Tab „Prüfung“`; wb.className = 'bar-warn'; }
+  else { wb.className = 'hidden'; }
+
+  const el = $('#check-list');
+  if (!issues.length) { el.innerHTML = '<p class="muted">Keine Probleme gefunden. ✓</p>'; return; }
+  el.innerHTML = '';
+  issues.forEach((iss) => {
+    const row = document.createElement('div');
+    row.className = 'check-item ' + iss.level;
+    const icon = iss.level === 'error' ? '✗' : iss.level === 'warn' ? '⚠' : 'ℹ';
+    row.innerHTML = `<span class="ci-icon">${icon}</span><span>${iss.message}</span>`;
+    if (iss.blockId) {
+      row.classList.add('clickable');
+      row.title = 'Zum Baustein springen';
+      row.onclick = () => editor.selectBlock(iss.blockId);
+    }
+    el.appendChild(row);
+  });
+}
+
+// ---------------------------------------------------------------- Kontextmenü
+function showContextMenu(x, y, onBlock) {
+  const m = $('#ctxmenu');
+  m.innerHTML = '';
+  const items = onBlock
+    ? [['Duplizieren', () => editor.duplicate()], ['Nach vorn', () => editor.bringToFront()], ['Löschen', () => editor.deleteSelection()]]
+    : [['Einfügen', () => editor.paste()]];
+  items.forEach(([label, fn]) => {
+    const it = document.createElement('div');
+    it.className = 'ctxitem';
+    it.textContent = label;
+    it.onclick = () => { fn(); hideCtx(); };
+    m.appendChild(it);
+  });
+  m.style.left = x + 'px';
+  m.style.top = y + 'px';
+  m.classList.remove('hidden');
+}
+function hideCtx() { $('#ctxmenu').classList.add('hidden'); }
+window.addEventListener('mousedown', (e) => { if (!e.target.closest('#ctxmenu')) hideCtx(); });
+window.addEventListener('scroll', hideCtx, true);
 
 // ---------------------------------------------------------------- Palette
 function buildPalette() {
@@ -393,8 +437,26 @@ $('#board-info').innerHTML =
     dragging = false;
     resizer.classList.remove('active');
     document.body.style.userSelect = '';
+    saveUI();
   });
 })();
+
+// ---------------------------------------------------------------- UI-Zustand merken
+function saveUI() {
+  try {
+    localStorage.setItem('nanosipeed_ui', JSON.stringify({
+      dockHeight: $('#dock').offsetHeight,
+      zoom: editor.getZoom(),
+    }));
+  } catch (_) { /* egal */ }
+}
+function loadUI() {
+  try {
+    const ui = JSON.parse(localStorage.getItem('nanosipeed_ui') || '{}');
+    if (ui.dockHeight) $('#dock').style.height = ui.dockHeight + 'px';
+    if (ui.zoom) { editor.setZoom(ui.zoom); updateZoomLabel(); }
+  } catch (_) { /* egal */ }
+}
 
 // ---------------------------------------------------------------- Eigene Makros
 function renderMacroList() {
@@ -445,7 +507,7 @@ Pinout.renderPinout($('#pinout'));
 
 // ---------------------------------------------------------------- Canvas-Zoom & Schwenken
 const canvasWrap = $('#canvas-wrap');
-function updateZoomLabel() { $('#cz-label').textContent = Math.round(editor.getZoom() * 100) + ' %'; }
+function updateZoomLabel() { $('#cz-label').textContent = Math.round(editor.getZoom() * 100) + ' %'; saveUI(); }
 $('#cz-in').onclick = () => { editor.zoomBy(1.2); updateZoomLabel(); };
 $('#cz-out').onclick = () => { editor.zoomBy(1 / 1.2); updateZoomLabel(); };
 $('#cz-fit').onclick = () => { editor.setZoom(1); updateZoomLabel(); canvasWrap.scrollTo(0, 0); };
@@ -481,5 +543,6 @@ Macros.loadAll();      // eigene Makros registrieren, bevor die Palette gebaut w
 renderMacroList();
 buildPalette();
 editor.setState(Project.exampleBlinky());
+loadUI();               // Dock-Höhe & Zoom aus letzter Sitzung wiederherstellen
 refreshSerial();
 detectToolchain();

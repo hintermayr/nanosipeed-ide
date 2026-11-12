@@ -53,6 +53,7 @@
           <button data-tab="console" class="active">Konsole</button>
           <button data-tab="verilog">Verilog</button>
           <button data-tab="cst">Constraints</button>
+          <button data-tab="check">Prüfung</button>
           <button data-tab="board">Board / Pinout</button>
           <button data-tab="macros">Eigene Makros</button>
           <button data-tab="sim">Simulator / Debugger</button>
@@ -65,6 +66,7 @@
           <div class="tabpane active" data-pane="console"><pre id="console"></pre></div>
           <div class="tabpane" data-pane="verilog"><pre id="verilog-out"></pre></div>
           <div class="tabpane" data-pane="cst"><pre id="cst-out"></pre></div>
+          <div class="tabpane" data-pane="check"><div id="check-list"></div></div>
           <div class="tabpane" data-pane="board"><div id="pinout"></div></div>
 
           <div class="tabpane" data-pane="macros">
@@ -144,8 +146,11 @@
     </aside>
   </main>
 
+  <div id="ctxmenu" class="ctxmenu hidden"></div>
+
   <script src="blocks.js"></script>
   <script src="codegen.js"></script>
+  <script src="check.js"></script>
   <script src="editor.js"></script>
   <script src="waveform.js"></script>
   <script src="project.js"></script>

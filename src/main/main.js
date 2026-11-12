@@ -32,9 +32,12 @@ function buildDir() {
 }
 
 function createWindow() {
+  const b = config.bounds || {};
   mainWindow = new BrowserWindow({
-    width: 1360,
-    height: 860,
+    width: b.width || 1360,
+    height: b.height || 860,
+    x: b.x,
+    y: b.y,
     minWidth: 900,
     minHeight: 600,
     title: 'NanoSipeed IDE – Tang Nano 20K',
@@ -47,6 +50,15 @@ function createWindow() {
   });
   mainWindow.setMenuBarVisibility(false);
   mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+  // Fenstergröße/-position beim Schließen merken
+  mainWindow.on('close', () => {
+    try {
+      if (!mainWindow.isMaximized() && !mainWindow.isMinimized()) {
+        config.bounds = mainWindow.getBounds();
+        saveConfig(config);
+      }
+    } catch (_) { /* egal */ }
+  });
 }
 
 app.whenReady().then(() => {
