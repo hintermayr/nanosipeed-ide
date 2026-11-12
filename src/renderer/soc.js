@@ -258,7 +258,32 @@ function socCst() {
   return C.join('\n') + '\n';
 }
 
+/* Testbench für die SoC-Simulation (Icarus Verilog). Taktet die CPU und gibt
+ * die Top-Signale + SoC-internen Signale (gpio_out, mem_*, uart) als VCD aus. */
+function socTestbench(cycles) {
+  cycles = Math.max(100, parseInt(cycles || 20000, 10));
+  return [
+    '`timescale 1ns/1ps',
+    'module tb;',
+    '  reg clk27 = 0;',
+    "  reg [1:0] btn = 2'b11;   // Taster losgelassen (aktiv LOW)",
+    '  wire [5:0] led;',
+    '  wire uart_tx;',
+    '  soc_top dut (.clk27(clk27), .led(led), .btn(btn), .uart_tx(uart_tx));',
+    '  always #18.5 clk27 = ~clk27;   // ~27 MHz',
+    '  initial begin',
+    '    $dumpfile("sim.vcd");',
+    '    $dumpvars(1, tb);',
+    '    $dumpvars(1, dut);',
+    `    repeat (${cycles}) @(posedge clk27);`,
+    '    $finish;',
+    '  end',
+    'endmodule',
+    '',
+  ].join('\n');
+}
+
 window.Soc = {
   DEFAULT_WORDS, CLK_FREQ, BAUD,
-  exampleC, startS, linker, socVerilog, socCst,
+  exampleC, startS, linker, socVerilog, socCst, socTestbench,
 };

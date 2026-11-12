@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('api', {
   build: (payload) => ipcRenderer.invoke('build:run', payload),
   buildFirmware: (payload) => ipcRenderer.invoke('firmware:build', payload),
   buildSoc: (payload) => ipcRenderer.invoke('soc:build', payload),
+  simulateSoc: (payload) => ipcRenderer.invoke('soc:sim', payload),
   flash: (payload) => ipcRenderer.invoke('flash:run', payload),
   saveProject: (data) => ipcRenderer.invoke('project:save', data),
   openProject: () => ipcRenderer.invoke('project:open'),

@@ -212,6 +212,31 @@ ipcMain.handle('sim:run', async (_e, { verilog, testbench }) => {
   }
 });
 
+ipcMain.handle('soc:sim', async (_e, { socVerilog, testbench, firmwareHex }) => {
+  try {
+    const corePath = path.join(__dirname, '..', 'cores', 'picorv32.v');
+    const core = fs.readFileSync(corePath, 'utf8');
+    const vcd = await toolchain.simulateFiles(
+      {
+        dir: buildDir(),
+        sources: [
+          { name: 'picorv32.v', content: core },
+          { name: 'soc.v', content: socVerilog },
+          { name: 'tb.v', content: testbench },
+        ],
+        extra: [{ name: 'firmware.hex', content: firmwareHex || '' }],
+        toolchainPath: config.toolchainPath,
+      },
+      log
+    );
+    lastVCD = vcd;
+    return { ok: true, vcd };
+  } catch (err) {
+    log(`\n✗ Fehler: ${err.message}\n`);
+    return { ok: false, error: err.message };
+  }
+});
+
 ipcMain.handle('prog:detect', async () => {
   try {
     const found = await toolchain.detectBoard({ toolchainPath: config.toolchainPath }, log);

@@ -228,6 +228,32 @@ $('#btn-fw-build').onclick = async () => {
   }
 };
 
+$('#btn-soc-sim').onclick = async () => {
+  const hex = $('#soc-hex').value.trim();
+  if (!hex) {
+    showTab('riscv');
+    alert('Kein firmware.hex vorhanden. Erst „Firmware compilieren“ klicken oder Hex einfügen.');
+    return;
+  }
+  const words = Number($('#soc-words').value) || Soc.DEFAULT_WORDS;
+  const cycles = Number($('#soc-sim-cycles').value) || 20000;
+  showTab('console');
+  logLine('\n──────── SoC-Simulation gestartet ────────\n');
+  const res = await api.simulateSoc({
+    socVerilog: Soc.socVerilog(words),
+    testbench: Soc.socTestbench(cycles),
+    firmwareHex: hex,
+  });
+  if (res.ok) {
+    lastParsed = Waveform.parseVCD(res.vcd);
+    if (api.storeVCD) api.storeVCD(res.vcd);
+    showTab('sim');
+    drawWaves();
+  } else {
+    logLine(`\nSoC-Simulation fehlgeschlagen: ${res.error}\n`);
+  }
+};
+
 $('#btn-soc-build').onclick = async () => {
   const words = Number($('#soc-words').value) || Soc.DEFAULT_WORDS;
   const hex = $('#soc-hex').value.trim();

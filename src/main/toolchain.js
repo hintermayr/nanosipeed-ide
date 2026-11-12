@@ -271,6 +271,34 @@ async function buildFirmware({ dir, cSource, startS, linker, toolchainPath }, lo
   return hex;
 }
 
+/**
+ * Simulation mehrerer Verilog-Quellen (z. B. SoC = picorv32.v + soc.v + tb.v).
+ * sources/extra: [{name, content}]. Liefert den VCD-Inhalt zurück.
+ */
+async function simulateFiles({ dir, sources, extra = [], toolchainPath }, log) {
+  fs.mkdirSync(dir, { recursive: true });
+  const names = [];
+  sources.forEach((f) => { fs.writeFileSync(path.join(dir, f.name), f.content); names.push(f.name); });
+  extra.forEach((f) => fs.writeFileSync(path.join(dir, f.name), f.content));
+  const vcdFile = path.join(dir, 'sim.vcd');
+  try { fs.unlinkSync(vcdFile); } catch (_) {}
+
+  const env = buildEnv(toolchainPath);
+  const opts = { cwd: dir, env };
+
+  log('=== SoC-Simulation: compilieren (iverilog) ===\n');
+  let code = await run('iverilog', ['-g2012', '-o', 'sim.out'].concat(names), opts, log);
+  if (code !== 0) throw new Error(`iverilog endete mit Code ${code}`);
+
+  log('\n=== SoC-Simulation: ausführen (vvp) ===\n');
+  code = await run('vvp', ['sim.out'], opts, log);
+  if (code !== 0) throw new Error(`vvp endete mit Code ${code}`);
+
+  if (!fs.existsSync(vcdFile)) throw new Error('Keine sim.vcd erzeugt.');
+  log('\n✓ SoC-Simulation fertig.\n');
+  return fs.readFileSync(vcdFile, 'utf8');
+}
+
 /** Board über openFPGALoader erkennen. */
 async function detectBoard({ toolchainPath }, log) {
   const env = buildEnv(toolchainPath);
@@ -315,7 +343,7 @@ function stopSerial() {
 }
 
 module.exports = {
-  detect, detectRiscv, build, buildFirmware, flash, simulate, detectBoard,
+  detect, detectRiscv, build, buildFirmware, flash, simulate, simulateFiles, detectBoard,
   listSerial, startSerial, stopSerial,
   DEVICE, FAMILY, BOARD, TOOLS, SIM_TOOLS,
 };
