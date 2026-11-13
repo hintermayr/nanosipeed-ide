@@ -17,7 +17,7 @@ const OPCODES = {
 };
 const NO_OPERAND = new Set(['NOP', 'RET', 'CLRW', 'HALT']);
 const BIT_OPS = new Set(['BSF', 'BCF', 'BTFSS', 'BTFSC']); // zwei Operanden: f, bit
-const SYMBOLS = { GPIO_OUT: 0x10, GPIO_IN: 0x11 };
+const SYMBOLS = { GPIO_OUT: 0x10, GPIO_IN: 0x11, TMR: 0x12 };
 
 /** Assembliert Quelltext -> { ok, hex, words, error }. 2-Pass mit Labels. */
 function assemble(src) {
@@ -199,6 +199,19 @@ loop:   BTFSS GPIO_IN, 0   ; überspringt GOTO, wenn S1 gedrückt
         MOVWF GPIO_OUT
         GOTO  loop
 off:    CLRW
+        MOVWF GPIO_OUT
+        GOTO  loop
+`,
+  },
+  {
+    id: 'timer', name: 'Timer-Blinker (TMR)',
+    code: `; Blinken über den Hardware-Timer TMR (@0x12)
+loop:   BTFSS TMR, 7       ; oberstes Timer-Bit gesetzt?
+        GOTO  off
+        MOVLW 0x3f         ; alle LEDs an
+        MOVWF GPIO_OUT
+        GOTO  loop
+off:    CLRW               ; LEDs aus
         MOVWF GPIO_OUT
         GOTO  loop
 `,

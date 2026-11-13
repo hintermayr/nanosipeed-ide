@@ -18,7 +18,7 @@ module pic8_top (
         CLRW=8'h14, CLRF=8'h15, HALT=8'h16,
         BSF=8'h17, BCF=8'h18, BTFSS=8'h19, BTFSC=8'h1A, RLF=8'h1B, RRF=8'h1C;
 
-    localparam [7:0] GPIO_OUT = 8'h10, GPIO_IN = 8'h11;
+    localparam [7:0] GPIO_OUT = 8'h10, GPIO_IN = 8'h11, TMR = 8'h12;
 
     // ---- Speicher ----
     reg [15:0] rom [0:255];
@@ -39,19 +39,23 @@ module pic8_top (
     reg        Zf = 0, Cf = 0;
     reg [5:0]  leds_r = 0;
     reg [2:0]  sp = 0;
+    reg [23:0] tmr_cnt = 0;          // frei laufender Timer
 
     assign led = ~leds_r;                 // LEDs aktiv-LOW
     wire [1:0] btn_lvl = ~btn;            // Taster aktiv-LOW -> gedrückt = 1
 
     wire [7:0] op   = ir[15:8];
     wire [7:0] arg  = ir[7:0];
-    wire [7:0] rdval = (arg == GPIO_IN) ? {6'b0, btn_lvl} : dmem[arg[3:0]];
+    wire [7:0] rdval = (arg == GPIO_IN) ? {6'b0, btn_lvl}
+                     : (arg == TMR)     ? tmr_cnt[20:13]
+                     : dmem[arg[3:0]];
 
     // Bit-Befehle: Operand = {bit[2:0], file[4:0]}
     wire [2:0] bitn  = arg[7:5];
     wire [4:0] file5 = arg[4:0];
     wire [7:0] rmw   = (file5 == 5'h10) ? {2'b0, leds_r}
                      : (file5 == 5'h11) ? {6'b0, btn_lvl}
+                     : (file5 == 5'h12) ? tmr_cnt[20:13]
                      : dmem[file5[3:0]];
     wire [7:0] rlf_res = {rmw[6:0], Cf};
     wire [7:0] rrf_res = {Cf, rmw[7:1]};
@@ -62,6 +66,7 @@ module pic8_top (
     wire [8:0] sub_wf = {1'b0, rdval} - {1'b0, W};   // f - W
 
     always @(posedge clk27) begin
+        tmr_cnt <= tmr_cnt + 24'd1;        // Timer läuft frei
         case (state)
         1'b0: begin                       // FETCH
             ir <= rom[pc];
@@ -72,7 +77,7 @@ module pic8_top (
             pc <= pc + 8'd1;              // Vorgabe
             case (op)
                 MOVLW: W <= arg;
-                MOVWF: if (arg == GPIO_OUT) leds_r <= W[5:0]; else dmem[arg[3:0]] <= W;
+                MOVWF: if (arg == GPIO_OUT) leds_r <= W[5:0]; else if (arg == TMR) tmr_cnt <= 24'd0; else dmem[arg[3:0]] <= W;
                 MOVF:  begin W <= rdval; Zf <= (rdval == 8'h00); end
                 ADDLW: begin W <= sum_lw[7:0]; Cf <= sum_lw[8]; Zf <= (sum_lw[7:0] == 8'h00); end
                 ADDWF: begin W <= sum_wf[7:0]; Cf <= sum_wf[8]; Zf <= (sum_wf[7:0] == 8'h00); end
