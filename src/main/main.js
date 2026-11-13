@@ -228,10 +228,11 @@ ipcMain.handle('pic16:build', async (_e, { cst, programHex }) => {
   try {
     const core = fs.readFileSync(path.join(__dirname, '..', 'cores', 'pic16.v'), 'utf8');
     const can = fs.readFileSync(path.join(__dirname, '..', 'cores', 'can_tx.v'), 'utf8');
+    const canr = fs.readFileSync(path.join(__dirname, '..', 'cores', 'can_rx.v'), 'utf8');
     const fsFile = await toolchain.build(
       {
         dir: buildDir(),
-        files: [{ name: 'pic16.v', content: core }, { name: 'can_tx.v', content: can }],
+        files: [{ name: 'pic16.v', content: core }, { name: 'can_tx.v', content: can }, { name: 'can_rx.v', content: canr }],
         extra: [{ name: 'program.hex', content: programHex || '' }],
         top: 'pic16_top',
         cst,
@@ -250,10 +251,11 @@ ipcMain.handle('pic16:sim', async (_e, { testbench, programHex }) => {
   try {
     const core = fs.readFileSync(path.join(__dirname, '..', 'cores', 'pic16.v'), 'utf8');
     const can = fs.readFileSync(path.join(__dirname, '..', 'cores', 'can_tx.v'), 'utf8');
+    const canr = fs.readFileSync(path.join(__dirname, '..', 'cores', 'can_rx.v'), 'utf8');
     const vcd = await toolchain.simulateFiles(
       {
         dir: buildDir(),
-        sources: [{ name: 'pic16.v', content: core }, { name: 'can_tx.v', content: can }, { name: 'tb.v', content: testbench }],
+        sources: [{ name: 'pic16.v', content: core }, { name: 'can_tx.v', content: can }, { name: 'can_rx.v', content: canr }, { name: 'tb.v', content: testbench }],
         extra: [{ name: 'program.hex', content: programHex || '' }],
         toolchainPath: config.toolchainPath,
       },

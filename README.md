@@ -25,7 +25,7 @@ Technik: **Electron** (Desktop, Linux), reiner Vanilla-JS, keine nativen Abhäng
 | Debugger | eingebaut | Waveform-Viewer mit Zeit-Cursor + Signalwerte, Seriell-Monitor |
 | RISC-V | PicoRV32 + `riscv-gcc` | kompletten RV32I-SoC bauen, Firmware in C schreiben & flashen |
 | MCU | PIC8 (eigener Core) | 8-Bit-Mikrocontroller im PIC-Stil, **eingebauter Assembler** – kein externes Tool nötig |
-| MCU16 | PIC16 + CAN | 16-Bit-MCU mit Peripherie (GPIO/Timer/UART) und **CAN-2.0A-Sender** |
+| MCU16 | PIC16 + CAN | 16-Bit-MCU mit Peripherie (GPIO/Timer/UART) und **CAN-2.0A-Sender + -Empfänger** |
 
 ---
 
@@ -205,21 +205,29 @@ Assembler frei schreiben → **Assemblieren** (erzeugt `program.hex`) →
 ## 16-Bit-Mikrocontroller mit CAN (PIC16)
 
 Der Tab **MCU16 (CAN)** erzeugt einen 16-Bit-PIC-Core mit Peripherie und einer
-CAN-Sendeschnittstelle. Gleicher Assembler-Stil wie beim PIC8, aber 16-bit.
+CAN-Schnittstelle (Senden **und** Empfangen). Gleicher Assembler-Stil wie beim
+PIC8, aber 16-bit.
 
 - **Peripherie (memory-mapped):** `GPIO_OUT` 0x10, `GPIO_IN` 0x11, `TMR` 0x12
-  (16-bit), `UART_TX` 0x13 / `UART_ST` 0x14, sowie die CAN-Register
-  `CAN_ID` 0x18, `CAN_DLC` 0x19, `CAN_D0`–`CAN_D3` 0x1A–0x1D (je 2 Bytes),
-  `CAN_CTRL` 0x1E (Schreiben von 1 startet das Senden, Lesen = busy).
-- **CAN:** `can_tx.v` erzeugt ein vollständiges CAN-2.0A-Datenframe (SOF,
+  (16-bit), `UART_TX` 0x13 / `UART_ST` 0x14.
+- **CAN senden:** `CAN_ID` 0x18, `CAN_DLC` 0x19, `CAN_D0`–`CAN_D3` 0x1A–0x1D
+  (je 2 Bytes), `CAN_CTRL` 0x1E (Schreiben von 1 startet das Senden, Lesen =
+  busy). `can_tx.v` erzeugt ein vollständiges CAN-2.0A-Datenframe (SOF,
   11-Bit-ID, DLC, Daten, **CRC-15**, **Bit-Stuffing**, CRC-Delimiter, ACK, EOF)
-  auf einem Pin, Bitrate per Takt-Teiler. **Reine Sendeschnittstelle** (ein
-  Sender; keine Arbitrierung, keine Fehler-Frames, kein Empfänger). Für einen
-  realen Bus ist extern ein CAN-Transceiver nötig.
+  auf dem Pin `can`, Bitrate per Takt-Teiler.
+- **CAN empfangen:** `can_rx.v` lauscht am Pin `canrx`, erkennt das SOF, tastet
+  jedes Bit in der Bitmitte ab, entfernt Stuff-Bits und prüft die CRC-15. Die
+  CPU liest `CAN_RSTAT` 0x20 (Bit0 = neues Frame, Bit1 = CRC ok; Schreiben
+  löscht das Flag), `CAN_RID` 0x21, `CAN_RDLC` 0x22 und `CAN_RD0`–`CAN_RD3`
+  0x23–0x26.
+- **Grenzen:** ein Sender + ein Empfänger, keine Arbitrierung, keine
+  Fehler-Frames. Für einen realen Bus ist extern ein CAN-Transceiver nötig
+  (`can`/`canrx` sind die TX-/RX-Leitungen zum Transceiver).
 
 > ✓ End-to-End verifiziert: Programm schreibt CAN-Register → `can_tx` sendet →
 > die abgetasteten Bits de-stuffen zu ID 0x123 / DLC 2 / Daten 0xAB 0xCD mit
-> gültiger CRC-15. PIC16+CAN besteht Synthese + P&R (≈977 LUT4).
+> gültiger CRC-15. Im Loopback (`can`→`canrx`) empfängt `can_rx` dasselbe Frame
+> wieder (ID/DLC/Daten + CRC ok). PIC16+CAN besteht Synthese + P&R (≈2000 LUT4).
 
 ---
 
@@ -233,6 +241,7 @@ src/
     pic8.v          eigener 8-Bit-Mikrocontroller im PIC-Stil
     pic16.v         16-Bit-PIC-MCU mit Peripherie (GPIO/Timer/UART/CAN)
     can_tx.v        CAN-2.0A-Frame-Sender (CRC-15, Bit-Stuffing)
+    can_rx.v        CAN-2.0A-Frame-Empfänger (De-Stuffing, CRC-15-Prüfung)
   renderer/  Oberfläche
     index.html, styles.css, app.js   UI & Verdrahtung
     editor.js       SVG-Schaltplan-Editor

@@ -3,8 +3,10 @@
 // Peripherie (memory-mapped, Dateiadresse):
 //   0x10 GPIO_OUT (6 LEDs)   0x11 GPIO_IN (2 Taster)   0x12 TMR (16-bit Timer)
 //   0x13 UART_TX  0x14 UART_ST(busy)
-//   0x18 CAN_ID  0x19 CAN_DLC  0x1A..0x1D CAN_D0..D3 (je 2 Bytes)  0x1E CAN_CTRL
-// Benötigt program.hex ($readmemh, 8 Hex-Ziffern pro Wort) und can_tx.v.
+//   CAN senden: 0x18 CAN_ID  0x19 CAN_DLC  0x1A..0x1D CAN_D0..D3 (je 2 Bytes)  0x1E CAN_CTRL
+//   CAN empfangen: 0x20 CAN_RSTAT (bit0=neu, bit1=CRCok; schreiben löscht)
+//                  0x21 CAN_RID  0x22 CAN_RDLC  0x23..0x26 CAN_RD0..RD3
+// Benötigt program.hex ($readmemh, 8 Hex-Ziffern pro Wort), can_tx.v und can_rx.v.
 `default_nettype none
 
 module pic16_top (
@@ -12,7 +14,8 @@ module pic16_top (
     output wire [5:0] led,
     input  wire [1:0] btn,
     output wire       uart,
-    output wire       can
+    output wire       can,
+    input  wire       canrx
 );
     localparam [7:0]
         NOP=8'h00, MOVLW=8'h01, MOVWF=8'h02, MOVF=8'h03, ADDLW=8'h04,
@@ -24,7 +27,9 @@ module pic16_top (
 
     localparam [7:0] GPIO_OUT=8'h10, GPIO_IN=8'h11, TMR=8'h12, UART_TX=8'h13,
         UART_ST=8'h14, CAN_ID=8'h18, CAN_DLC=8'h19, CAN_D0=8'h1A, CAN_D1=8'h1B,
-        CAN_D2=8'h1C, CAN_D3=8'h1D, CAN_CTRL=8'h1E;
+        CAN_D2=8'h1C, CAN_D3=8'h1D, CAN_CTRL=8'h1E,
+        CAN_RSTAT=8'h20, CAN_RID=8'h21, CAN_RDLC=8'h22, CAN_RD0=8'h23,
+        CAN_RD1=8'h24, CAN_RD2=8'h25, CAN_RD3=8'h26;
 
     reg [31:0] rom [0:255];
     reg [15:0] dmem [0:15];
@@ -48,6 +53,10 @@ module pic16_top (
     // Peripherie-Register
     reg [7:0]  uart_byte;  reg uart_start;
     reg [10:0] can_id;     reg [3:0] can_dlc;  reg [63:0] can_data;  reg can_start;
+    // CAN-Empfang
+    reg        rx_newframe = 1'b0, rx_crcok = 1'b0;
+    wire [10:0] rx_id;   wire [3:0] rx_dlc;  wire [63:0] rx_data;
+    wire        rx_valid, rx_crcok_w, rx_busy;
 
     assign led = ~leds_r;
     wire [1:0] btn_lvl = ~btn;
@@ -62,6 +71,13 @@ module pic16_top (
                       : (file8 == TMR)     ? tmr_cnt[23:8]
                       : (file8 == UART_ST) ? {15'b0, uart_busy}
                       : (file8 == CAN_CTRL)? {15'b0, can_busy}
+                      : (file8 == CAN_RSTAT)? {14'b0, rx_crcok, rx_newframe}
+                      : (file8 == CAN_RID) ? {5'b0, rx_id}
+                      : (file8 == CAN_RDLC)? {12'b0, rx_dlc}
+                      : (file8 == CAN_RD0) ? rx_data[15:0]
+                      : (file8 == CAN_RD1) ? rx_data[31:16]
+                      : (file8 == CAN_RD2) ? rx_data[47:32]
+                      : (file8 == CAN_RD3) ? rx_data[63:48]
                       : dmem[file8[3:0]];
     wire [15:0] rmw = (file8 == GPIO_OUT) ? {10'b0, leds_r} : rdval;
 
@@ -76,6 +92,9 @@ module pic16_top (
     uart_tx #(.DIVISOR(234)) u_uart (.clk(clk27), .start(uart_start), .data(uart_byte), .tx(uart), .busy(uart_busy));
     can_tx  #(.DIV(54))      u_can  (.clk(clk27), .rst(1'b0), .start(can_start), .id(can_id),
                                      .dlc(can_dlc), .data(can_data), .can(can), .busy(can_busy), .done(), .bitstb());
+    can_rx  #(.DIV(54))      u_canr (.clk(clk27), .rst(1'b0), .canrx(canrx), .rid(rx_id),
+                                     .rdlc(rx_dlc), .rdata(rx_data), .valid(rx_valid),
+                                     .crcok(rx_crcok_w), .busy(rx_busy));
 
     task wmem(input [7:0] f, input [15:0] v);
         begin
@@ -89,8 +108,9 @@ module pic16_top (
                 CAN_D1:   can_data[31:16] <= v;
                 CAN_D2:   can_data[47:32] <= v;
                 CAN_D3:   can_data[63:48] <= v;
-                CAN_CTRL: if (v[0]) can_start <= 1'b1;
-                default:  dmem[f[3:0]] <= v;
+                CAN_CTRL:  if (v[0]) can_start <= 1'b1;
+                CAN_RSTAT: rx_newframe <= 1'b0;   // Empfangs-Flag löschen
+                default:   dmem[f[3:0]] <= v;
             endcase
         end
     endtask
@@ -137,6 +157,8 @@ module pic16_top (
             endcase
         end
         endcase
+        // Empfangenes Frame übernehmen (hat Vorrang vor dem Löschen durch die CPU)
+        if (rx_valid) begin rx_newframe <= 1'b1; rx_crcok <= rx_crcok_w; end
     end
 endmodule
 

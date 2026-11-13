@@ -19,6 +19,8 @@ const SYMBOLS = {
   GPIO_OUT: 0x10, GPIO_IN: 0x11, TMR: 0x12, UART_TX: 0x13, UART_ST: 0x14,
   CAN_ID: 0x18, CAN_DLC: 0x19, CAN_D0: 0x1A, CAN_D1: 0x1B, CAN_D2: 0x1C,
   CAN_D3: 0x1D, CAN_CTRL: 0x1E,
+  CAN_RSTAT: 0x20, CAN_RID: 0x21, CAN_RDLC: 0x22, CAN_RD0: 0x23,
+  CAN_RD1: 0x24, CAN_RD2: 0x25, CAN_RD3: 0x26,
 };
 
 function assemble(src) {
@@ -98,6 +100,7 @@ function cst() {
   C.push('IO_LOC  "btn[1]" 87;\nIO_PORT "btn[1]" IO_TYPE=LVCMOS33;');
   C.push('IO_LOC  "uart" 69;\nIO_PORT "uart" IO_TYPE=LVCMOS33;');
   C.push('IO_LOC  "can" 70;\nIO_PORT "can" IO_TYPE=LVCMOS33;');
+  C.push('IO_LOC  "canrx" 71;\nIO_PORT "canrx" IO_TYPE=LVCMOS33 PULL_MODE=UP;');
   return C.join('\n') + '\n';
 }
 
@@ -109,7 +112,8 @@ function testbench(cycles) {
     '  reg clk27 = 0;',
     "  reg [1:0] btn = 2'b11;",
     '  wire [5:0] led; wire uart; wire can;',
-    '  pic16_top dut (.clk27(clk27), .led(led), .btn(btn), .uart(uart), .can(can));',
+    '  // CAN-Loopback: Sendeleitung zurück auf den Empfänger (externer Transceiver)',
+    '  pic16_top dut (.clk27(clk27), .led(led), .btn(btn), .uart(uart), .can(can), .canrx(can));',
     '  always #18.5 clk27 = ~clk27;',
     '  initial begin',
     '    $dumpfile("sim.vcd");',
@@ -173,6 +177,30 @@ w:      DECF  1
         BNZ   w
         INCF  0
         GOTO  loop
+`,
+  },
+  {
+    id: 'canrecv', name: 'CAN empfangen (Loopback)',
+    code: `; Sendet ein Frame (ID 0x123, Byte0=0x2A) und zeigt das per Loopback
+; empfangene Byte0 auf den LEDs. LED5 leuchtet, wenn die CRC stimmt.
+        MOVLW 0x123
+        MOVWF CAN_ID
+        MOVLW 1
+        MOVWF CAN_DLC
+        MOVLW 0x0A
+        MOVWF CAN_D0
+        MOVLW 1
+        MOVWF CAN_CTRL      ; senden
+wait:   MOVF  CAN_RSTAT
+        ANDLW 1
+        BZ    wait          ; auf Empfang warten
+        MOVF  CAN_RD0
+        MOVWF GPIO_OUT      ; empfangenes Byte0 auf die LEDs (0x0A)
+        BTFSC CAN_RSTAT, 1  ; CRC ok?
+        BSF   GPIO_OUT, 5   ; ja -> LED5 an
+        MOVLW 0
+        MOVWF CAN_RSTAT     ; Flag löschen
+done:   GOTO  done
 `,
   },
 ];
