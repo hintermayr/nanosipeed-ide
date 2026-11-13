@@ -25,7 +25,7 @@ Technik: **Electron** (Desktop, Linux), reiner Vanilla-JS, keine nativen Abhäng
 | Debugger | eingebaut | Waveform-Viewer mit Zeit-Cursor + Signalwerte, Seriell-Monitor |
 | RISC-V | PicoRV32 + `riscv-gcc` | kompletten RV32I-SoC bauen, Firmware in C schreiben & flashen |
 | MCU | PIC8 (eigener Core) | 8-Bit-Mikrocontroller im PIC-Stil, **eingebauter Assembler** – kein externes Tool nötig |
-| MCU16 | PIC16 + CAN | 16-Bit-MCU mit Peripherie (GPIO/Timer/**UART TX+RX**/**SPI**) und **CAN-2.0A-Sender + -Empfänger** |
+| MCU16 | PIC16 + CAN | 16-Bit-MCU mit Peripherie (GPIO/Timer/**UART TX+RX**/**SPI**/**I²C**/**PWM**) und **CAN-2.0A-Sender + -Empfänger** |
 
 ---
 
@@ -217,6 +217,13 @@ PIC8, aber 16-bit.
   `miso`. `SPI_DATA` 0x28 (Schreiben startet einen 8-Bit-Transfer, Lesen liefert
   das empfangene Byte), `SPI_ST` 0x29 Bit0 = busy, `SPI_CS` 0x2A Bit0 steuert den
   Chip-Select-Pin `spics`.
+- **I²C-Master:** `i2c_master.v` an `i2c_scl`/`i2c_sda` (SDA Open-Drain). Byte-
+  orientiert: `I2C_ADDR` 0x30 (7-Bit-Adresse), `I2C_DATA` 0x31 (Schreiben = zu
+  sendendes Byte, Lesen = empfangenes Byte), `I2C_CMD` 0x32 (Bit0 = schreiben:
+  START+Adr+Byte+STOP, Bit1 = lesen: START+Adr+Byte+NACK+STOP), `I2C_ST` 0x33
+  (Bit0 = busy, Bit1 = ackerr, wenn ein ACK fehlt). Kein Clock-Stretching.
+- **PWM:** `pwm.v` am Pin `pwm_out`. `PWM_DUTY` 0x34 (0..255) stellt den Tastgrad
+  (Tastgrad/256) ein; PWM-Frequenz = Takt/256.
 - **CAN senden:** `CAN_ID` 0x18, `CAN_DLC` 0x19, `CAN_D0`–`CAN_D3` 0x1A–0x1D
   (je 2 Bytes), `CAN_CTRL` 0x1E (Schreiben von 1 startet das Senden, Lesen =
   busy). `can_tx.v` erzeugt ein vollständiges CAN-2.0A-Datenframe (SOF,
@@ -234,8 +241,10 @@ PIC8, aber 16-bit.
 > ✓ End-to-End verifiziert: Programm schreibt CAN-Register → `can_tx` sendet →
 > die abgetasteten Bits de-stuffen zu ID 0x123 / DLC 2 / Daten 0xAB 0xCD mit
 > gültiger CRC-15. Im Loopback (`can`→`canrx`) empfängt `can_rx` dasselbe Frame
-> wieder (ID/DLC/Daten + CRC ok). UART-Loopback (`uart`→`uartrx`) und SPI-Loopback
-> (`mosi`→`miso`) ebenfalls verifiziert. PIC16 besteht Synthese + P&R (≈1240 LUT4).
+> wieder (ID/DLC/Daten + CRC ok). UART-Loopback (`uart`→`uartrx`), SPI-Loopback
+> (`mosi`→`miso`), I²C gegen ein Slave-Modell (Schreiben 0x3C/ACK, Lesen 0x5C) und
+> PWM (50,3 % bei duty=128) ebenfalls verifiziert. PIC16 besteht Synthese + P&R
+> (≈2100 LUT4, ~60 MHz).
 
 ---
 
@@ -252,6 +261,8 @@ src/
     can_rx.v        CAN-2.0A-Frame-Empfänger (De-Stuffing, CRC-15-Prüfung)
     uart_rx.v       UART-Empfänger (8N1, Abtastung in Bitmitte)
     spi_master.v    SPI-Master (Mode 0, 8 Bit, MSB zuerst)
+    i2c_master.v    I²C-Master (byte-orientiert, Open-Drain-SDA, ACK-Prüfung)
+    pwm.v           8-Bit-PWM-Generator
   renderer/  Oberfläche
     index.html, styles.css, app.js   UI & Verdrahtung
     editor.js       SVG-Schaltplan-Editor

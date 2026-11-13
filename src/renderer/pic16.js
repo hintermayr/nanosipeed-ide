@@ -19,6 +19,7 @@ const SYMBOLS = {
   GPIO_OUT: 0x10, GPIO_IN: 0x11, TMR: 0x12, UART_TX: 0x13, UART_ST: 0x14,
   UART_RX: 0x15, UART_RST: 0x16,
   SPI_DATA: 0x28, SPI_ST: 0x29, SPI_CS: 0x2A,
+  I2C_ADDR: 0x30, I2C_DATA: 0x31, I2C_CMD: 0x32, I2C_ST: 0x33, PWM_DUTY: 0x34,
   CAN_ID: 0x18, CAN_DLC: 0x19, CAN_D0: 0x1A, CAN_D1: 0x1B, CAN_D2: 0x1C,
   CAN_D3: 0x1D, CAN_CTRL: 0x1E,
   CAN_RSTAT: 0x20, CAN_RID: 0x21, CAN_RDLC: 0x22, CAN_RD0: 0x23,
@@ -108,6 +109,9 @@ function cst() {
   C.push('IO_LOC  "mosi" 74;\nIO_PORT "mosi" IO_TYPE=LVCMOS33;');
   C.push('IO_LOC  "miso" 75;\nIO_PORT "miso" IO_TYPE=LVCMOS33 PULL_MODE=UP;');
   C.push('IO_LOC  "spics" 76;\nIO_PORT "spics" IO_TYPE=LVCMOS33;');
+  C.push('IO_LOC  "i2c_scl" 77;\nIO_PORT "i2c_scl" IO_TYPE=LVCMOS33 PULL_MODE=UP;');
+  C.push('IO_LOC  "i2c_sda" 79;\nIO_PORT "i2c_sda" IO_TYPE=LVCMOS33 PULL_MODE=UP OPEN_DRAIN=ON;');
+  C.push('IO_LOC  "pwm_out" 80;\nIO_PORT "pwm_out" IO_TYPE=LVCMOS33 DRIVE=8;');
   return C.join('\n') + '\n';
 }
 
@@ -119,10 +123,14 @@ function testbench(cycles) {
     '  reg clk27 = 0;',
     "  reg [1:0] btn = 2'b11;",
     '  wire [5:0] led; wire uart; wire can; wire sck; wire mosi; wire spics;',
-    '  // Loopback: CAN und UART auf sich selbst, SPI MISO=MOSI (Echo-Slave)',
+    '  wire i2c_scl; wire pwm_out; wire [7:0] i2c_cap;',
+    '  wire i2c_sda; pullup(i2c_sda);   // I2C Open-Drain mit Pull-Up',
+    '  // Loopback: CAN und UART auf sich selbst, SPI MISO=MOSI, I2C-Slave 0x50',
     '  pic16_top dut (.clk27(clk27), .led(led), .btn(btn),',
     '    .uart(uart), .uartrx(uart), .can(can), .canrx(can),',
-    '    .sck(sck), .mosi(mosi), .miso(mosi), .spics(spics));',
+    '    .sck(sck), .mosi(mosi), .miso(mosi), .spics(spics),',
+    '    .i2c_scl(i2c_scl), .i2c_sda(i2c_sda), .pwm_out(pwm_out));',
+    '  i2c_slave_sim #(.ADDR(7\'h50), .RDATA(8\'h5C)) i2cs (.scl(i2c_scl), .sda(i2c_sda), .wr_capture(i2c_cap));',
     '  always #18.5 clk27 = ~clk27;',
     '  initial begin',
     '    $dumpfile("sim.vcd");',
@@ -131,6 +139,28 @@ function testbench(cycles) {
     `    repeat (${cycles}) @(posedge clk27);`,
     '    $finish;',
     '  end',
+    'endmodule',
+    '',
+    '// I2C-Slave-Modell (nur Simulation): ACKt Adresse 0x50, liefert RDATA beim Lesen',
+    'module i2c_slave_sim #(parameter [6:0] ADDR = 7\'h50, parameter [7:0] RDATA = 8\'h5C)',
+    '   (input wire scl, inout wire sda, output reg [7:0] wr_capture);',
+    '  reg drive0 = 1\'b0; assign sda = drive0 ? 1\'b0 : 1\'bz;',
+    '  reg [3:0] bitc = 0; reg [7:0] sh = 0; reg [2:0] st = 0; reg [7:0] rsh = 0;',
+    '  initial wr_capture = 8\'h00;',
+    '  always @(negedge sda) if (scl) begin st<=1; bitc<=0; drive0<=0; end',
+    '  always @(posedge sda) if (scl) begin st<=0; drive0<=0; end',
+    '  always @(posedge scl) if (st==1 || st==3) begin sh<={sh[6:0], (sda===1\'b1)}; bitc<=bitc+1; end',
+    '  always @(negedge scl) case (st)',
+    '    1: if (bitc==8) begin if (sh[7:1]==ADDR) begin drive0<=1; st<=2; end else st<=0; end',
+    '    2: begin drive0<=0;',
+    '         if (sh[0]) begin rsh<={RDATA[6:0],1\'b0}; drive0<=~RDATA[7]; bitc<=1; st<=5; end',
+    '         else begin bitc<=0; st<=3; end end',
+    '    3: if (bitc==8) begin wr_capture<=sh; drive0<=1; st<=4; end',
+    '    4: begin drive0<=0; bitc<=0; st<=3; end',
+    '    5: if (bitc==8) begin drive0<=0; st<=6; end',
+    '       else begin drive0<=~rsh[7]; rsh<={rsh[6:0],1\'b0}; bitc<=bitc+1; end',
+    '    6: begin drive0<=0; st<=0; end',
+    '  endcase',
     'endmodule',
     '',
   ].join('\n');
@@ -245,6 +275,51 @@ rwait:  MOVF  UART_RST
         MOVLW 0
         MOVWF UART_RST      ; Flag löschen
 done:   GOTO  done
+`,
+  },
+  {
+    id: 'i2c', name: 'I²C: schreiben + lesen (Slave 0x50)',
+    code: `; I2C: Byte 0x3C an Gerät 0x50 schreiben, danach 1 Byte lesen.
+; Das Sim-Slave-Modell liefert 0x5C -> LEDs zeigen 0x5C & 0x3F = 0x1C.
+        MOVLW 0x50
+        MOVWF I2C_ADDR
+        MOVLW 0x3C
+        MOVWF I2C_DATA
+        MOVLW 1
+        MOVWF I2C_CMD       ; Schreiben starten
+        NOP
+        NOP
+w1:     MOVF  I2C_ST
+        ANDLW 1
+        BNZ   w1            ; warten bis busy = 0
+        MOVLW 2
+        MOVWF I2C_CMD       ; Lesen starten
+        NOP
+        NOP
+w2:     MOVF  I2C_ST
+        ANDLW 1
+        BNZ   w2
+        MOVF  I2C_DATA      ; gelesenes Byte
+        MOVWF GPIO_OUT      ; auf die LEDs
+done:   GOTO  done
+`,
+  },
+  {
+    id: 'pwm', name: 'PWM: Tastgrad einstellen',
+    code: `; PWM-Ausgang mit ~50% Tastgrad (128/256). Taster erhöht/senkt den Wert.
+        MOVLW 128
+        MOVWF 0            ; aktueller Tastgrad in Register 0
+loop:   MOVF  0
+        MOVWF PWM_DUTY     ; Tastgrad ausgeben
+        BTFSC GPIO_IN, 0   ; Taster 0 gedrückt?
+        INCF  0            ; ja -> heller
+        BTFSC GPIO_IN, 1   ; Taster 1 gedrückt?
+        DECF  0            ; ja -> dunkler
+        MOVLW 60
+        MOVWF 1
+d:      DECF  1
+        BNZ   d            ; kleine Entprell-/Schrittpause
+        GOTO  loop
 `,
   },
 ];

@@ -231,10 +231,12 @@ ipcMain.handle('pic16:build', async (_e, { cst, programHex }) => {
     const canr = fs.readFileSync(path.join(__dirname, '..', 'cores', 'can_rx.v'), 'utf8');
     const urx = fs.readFileSync(path.join(__dirname, '..', 'cores', 'uart_rx.v'), 'utf8');
     const spi = fs.readFileSync(path.join(__dirname, '..', 'cores', 'spi_master.v'), 'utf8');
+    const i2c = fs.readFileSync(path.join(__dirname, '..', 'cores', 'i2c_master.v'), 'utf8');
+    const pwmc = fs.readFileSync(path.join(__dirname, '..', 'cores', 'pwm.v'), 'utf8');
     const fsFile = await toolchain.build(
       {
         dir: buildDir(),
-        files: [{ name: 'pic16.v', content: core }, { name: 'can_tx.v', content: can }, { name: 'can_rx.v', content: canr }, { name: 'uart_rx.v', content: urx }, { name: 'spi_master.v', content: spi }],
+        files: [{ name: 'pic16.v', content: core }, { name: 'can_tx.v', content: can }, { name: 'can_rx.v', content: canr }, { name: 'uart_rx.v', content: urx }, { name: 'spi_master.v', content: spi }, { name: 'i2c_master.v', content: i2c }, { name: 'pwm.v', content: pwmc }],
         extra: [{ name: 'program.hex', content: programHex || '' }],
         top: 'pic16_top',
         cst,
@@ -256,10 +258,12 @@ ipcMain.handle('pic16:sim', async (_e, { testbench, programHex }) => {
     const canr = fs.readFileSync(path.join(__dirname, '..', 'cores', 'can_rx.v'), 'utf8');
     const urx = fs.readFileSync(path.join(__dirname, '..', 'cores', 'uart_rx.v'), 'utf8');
     const spi = fs.readFileSync(path.join(__dirname, '..', 'cores', 'spi_master.v'), 'utf8');
+    const i2c = fs.readFileSync(path.join(__dirname, '..', 'cores', 'i2c_master.v'), 'utf8');
+    const pwmc = fs.readFileSync(path.join(__dirname, '..', 'cores', 'pwm.v'), 'utf8');
     const vcd = await toolchain.simulateFiles(
       {
         dir: buildDir(),
-        sources: [{ name: 'pic16.v', content: core }, { name: 'can_tx.v', content: can }, { name: 'can_rx.v', content: canr }, { name: 'uart_rx.v', content: urx }, { name: 'spi_master.v', content: spi }, { name: 'tb.v', content: testbench }],
+        sources: [{ name: 'pic16.v', content: core }, { name: 'can_tx.v', content: can }, { name: 'can_rx.v', content: canr }, { name: 'uart_rx.v', content: urx }, { name: 'spi_master.v', content: spi }, { name: 'i2c_master.v', content: i2c }, { name: 'pwm.v', content: pwmc }, { name: 'tb.v', content: testbench }],
         extra: [{ name: 'program.hex', content: programHex || '' }],
         toolchainPath: config.toolchainPath,
       },

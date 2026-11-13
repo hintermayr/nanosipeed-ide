@@ -6,10 +6,13 @@
 //   Seriell empfangen:0x15 UART_RX   0x16 UART_RST (bit0=neu; schreiben löscht)
 //   SPI-Master:       0x28 SPI_DATA(schreiben=senden, lesen=empfangen)
 //                     0x29 SPI_ST(bit0=busy)  0x2A SPI_CS (bit0 -> CS-Pin)
+//   I2C-Master:       0x30 I2C_ADDR(7-bit)  0x31 I2C_DATA  0x32 I2C_CMD
+//                     (bit0=schreiben, bit1=lesen)  0x33 I2C_ST(bit0=busy,bit1=ackerr)
+//   PWM:              0x34 PWM_DUTY (0..255)
 //   CAN senden: 0x18 CAN_ID  0x19 CAN_DLC  0x1A..0x1D CAN_D0..D3 (je 2 Bytes)  0x1E CAN_CTRL
 //   CAN empfangen: 0x20 CAN_RSTAT (bit0=neu, bit1=CRCok; schreiben löscht)
 //                  0x21 CAN_RID  0x22 CAN_RDLC  0x23..0x26 CAN_RD0..RD3
-// Benötigt program.hex, can_tx.v, can_rx.v, uart_rx.v und spi_master.v.
+// Benötigt program.hex, can_tx.v, can_rx.v, uart_rx.v, spi_master.v, i2c_master.v, pwm.v.
 `default_nettype none
 
 module pic16_top (
@@ -23,7 +26,10 @@ module pic16_top (
     output wire       sck,        // SPI-Takt
     output wire       mosi,       // SPI Master->Slave
     input  wire       miso,       // SPI Slave->Master
-    output wire       spics       // SPI Chip-Select (CPU-gesteuert)
+    output wire       spics,      // SPI Chip-Select (CPU-gesteuert)
+    output wire       i2c_scl,    // I2C-Takt
+    inout  wire       i2c_sda,    // I2C-Daten (Open-Drain)
+    output wire       pwm_out     // PWM-Ausgang
 );
     localparam [7:0]
         NOP=8'h00, MOVLW=8'h01, MOVWF=8'h02, MOVF=8'h03, ADDLW=8'h04,
@@ -36,6 +42,7 @@ module pic16_top (
     localparam [7:0] GPIO_OUT=8'h10, GPIO_IN=8'h11, TMR=8'h12, UART_TX=8'h13,
         UART_ST=8'h14, UART_RX=8'h15, UART_RST=8'h16,
         SPI_DATA=8'h28, SPI_ST=8'h29, SPI_CS=8'h2A,
+        I2C_ADDR=8'h30, I2C_DATA=8'h31, I2C_CMD=8'h32, I2C_ST=8'h33, PWM_DUTY=8'h34,
         CAN_ID=8'h18, CAN_DLC=8'h19, CAN_D0=8'h1A, CAN_D1=8'h1B,
         CAN_D2=8'h1C, CAN_D3=8'h1D, CAN_CTRL=8'h1E,
         CAN_RSTAT=8'h20, CAN_RID=8'h21, CAN_RDLC=8'h22, CAN_RD0=8'h23,
@@ -73,6 +80,11 @@ module pic16_top (
     // SPI-Master
     reg  [7:0] spi_byte;   reg spi_start;   reg spics_r = 1'b1;
     wire [7:0] spi_rx_w;   wire spi_busy;
+    // I2C-Master
+    reg  [6:0] i2c_addr_r;  reg [7:0] i2c_wbyte;  reg i2c_start_wr, i2c_start_rd;
+    wire [7:0] i2c_rbyte;   wire i2c_busy, i2c_ackerr;
+    // PWM
+    reg  [7:0] pwm_duty = 0;
 
     assign led = ~leds_r;
     assign spics = spics_r;
@@ -91,6 +103,8 @@ module pic16_top (
                       : (file8 == UART_RST)? {15'b0, uart_rnew}
                       : (file8 == SPI_DATA)? {8'b0, spi_rx_w}
                       : (file8 == SPI_ST)  ? {15'b0, spi_busy}
+                      : (file8 == I2C_DATA)? {8'b0, i2c_rbyte}
+                      : (file8 == I2C_ST)  ? {14'b0, i2c_ackerr, i2c_busy}
                       : (file8 == CAN_CTRL)? {15'b0, can_busy}
                       : (file8 == CAN_RSTAT)? {14'b0, rx_crcok, rx_newframe}
                       : (file8 == CAN_RID) ? {5'b0, rx_id}
@@ -119,6 +133,10 @@ module pic16_top (
     uart_rx #(.DIVISOR(234)) u_urx  (.clk(clk27), .rx(uartrx), .data(uart_rx_w), .ready(uart_ready_w));
     spi_master #(.DIV(8))    u_spi  (.clk(clk27), .start(spi_start), .tx(spi_byte), .rx(spi_rx_w),
                                      .busy(spi_busy), .sck(sck), .mosi(mosi), .miso(miso));
+    i2c_master #(.DIV(68))   u_i2c  (.clk(clk27), .start_wr(i2c_start_wr), .start_rd(i2c_start_rd),
+                                     .addr(i2c_addr_r), .wdata(i2c_wbyte), .rdata(i2c_rbyte),
+                                     .busy(i2c_busy), .ackerr(i2c_ackerr), .scl(i2c_scl), .sda(i2c_sda));
+    pwm #(.BITS(8))          u_pwm  (.clk(clk27), .duty(pwm_duty), .out(pwm_out));
 
     task wmem(input [7:0] f, input [15:0] v);
         begin
@@ -129,6 +147,10 @@ module pic16_top (
                 UART_RST: uart_rnew <= 1'b0;          // Empfangs-Flag löschen
                 SPI_DATA: begin spi_byte <= v[7:0]; spi_start <= 1'b1; end
                 SPI_CS:   spics_r <= v[0];            // Chip-Select setzen
+                I2C_ADDR: i2c_addr_r <= v[6:0];
+                I2C_DATA: i2c_wbyte  <= v[7:0];
+                I2C_CMD:  begin if (v[0]) i2c_start_wr <= 1'b1; if (v[1]) i2c_start_rd <= 1'b1; end
+                PWM_DUTY: pwm_duty <= v[7:0];
                 CAN_ID:   can_id  <= v[10:0];
                 CAN_DLC:  can_dlc <= v[3:0];
                 CAN_D0:   can_data[15:0]  <= v;
@@ -147,6 +169,8 @@ module pic16_top (
         uart_start <= 1'b0;
         can_start  <= 1'b0;
         spi_start  <= 1'b0;
+        i2c_start_wr <= 1'b0;
+        i2c_start_rd <= 1'b0;
         case (state)
         1'b0: begin ir <= rom[pc]; state <= 1'b1; end
         1'b1: begin
