@@ -56,7 +56,12 @@ function generate(state) {
       case 'mux2':
       case 'mux4':
       case 'cmpeq':
-      case 'bitsel': return 'w_' + b.id;
+      case 'bitsel':
+      case 'busand':
+      case 'busor':
+      case 'busxor':
+      case 'busmux2':
+      case 'buscmpeq': return 'w_' + b.id;
       case 'hadd':
       case 'fadd':
       case 'demux2':
@@ -181,6 +186,34 @@ function generate(state) {
         const W = Math.max(1, parseInt(b.bits || 6, 10));
         const v = Math.max(0, parseInt(b.value || 0, 10));
         decls.push(`wire [${W - 1}:0] k_${b.id} = ${W}'d${v};`);
+        break;
+      }
+      case 'busand':
+      case 'busor':
+      case 'busxor': {
+        const W = Math.max(1, parseInt(b.bits || 6, 10));
+        const op = b.type === 'busand' ? '&' : b.type === 'busor' ? '|' : '^';
+        decls.push(`wire [${W - 1}:0] aa_${b.id} = ${srcOrDefault(b.id, 'a', label)};`);
+        decls.push(`wire [${W - 1}:0] bb_${b.id} = ${srcOrDefault(b.id, 'b', label)};`);
+        decls.push(`wire [${W - 1}:0] w_${b.id};`);
+        logic.push(`assign w_${b.id} = aa_${b.id} ${op} bb_${b.id};`);
+        break;
+      }
+      case 'busmux2': {
+        const W = Math.max(1, parseInt(b.bits || 6, 10));
+        const sel = srcOrDefault(b.id, 'sel', label);
+        decls.push(`wire [${W - 1}:0] aa_${b.id} = ${srcOrDefault(b.id, 'a', label)};`);
+        decls.push(`wire [${W - 1}:0] bb_${b.id} = ${srcOrDefault(b.id, 'b', label)};`);
+        decls.push(`wire [${W - 1}:0] w_${b.id};`);
+        logic.push(`assign w_${b.id} = (${sel}) ? bb_${b.id} : aa_${b.id};`);
+        break;
+      }
+      case 'buscmpeq': {
+        const W = Math.max(1, parseInt(b.bits || 6, 10));
+        decls.push(`wire [${W - 1}:0] aa_${b.id} = ${srcOrDefault(b.id, 'a', label)};`);
+        decls.push(`wire [${W - 1}:0] bb_${b.id} = ${srcOrDefault(b.id, 'b', label)};`);
+        decls.push(`wire w_${b.id};`);
+        logic.push(`assign w_${b.id} = (aa_${b.id} == bb_${b.id});`);
         break;
       }
       case 'not':

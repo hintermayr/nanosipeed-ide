@@ -299,6 +299,39 @@ const BLOCK_DEFS = {
     ],
     make: () => ({ bits: 6, value: 1 }),
   },
+  busand: {
+    label: 'Bus-AND', category: 'Bus', color: '#1a9b8a',
+    ports: [{ name: 'a', dir: 'in', bus: true }, { name: 'b', dir: 'in', bus: true }, { name: 'y', dir: 'out', bus: true }],
+    props: [{ key: 'bits', label: 'Breite (Bits)', type: 'number' }],
+    make: () => ({ bits: 6 }),
+  },
+  busor: {
+    label: 'Bus-OR', category: 'Bus', color: '#1a9b8a',
+    ports: [{ name: 'a', dir: 'in', bus: true }, { name: 'b', dir: 'in', bus: true }, { name: 'y', dir: 'out', bus: true }],
+    props: [{ key: 'bits', label: 'Breite (Bits)', type: 'number' }],
+    make: () => ({ bits: 6 }),
+  },
+  busxor: {
+    label: 'Bus-XOR', category: 'Bus', color: '#1a9b8a',
+    ports: [{ name: 'a', dir: 'in', bus: true }, { name: 'b', dir: 'in', bus: true }, { name: 'y', dir: 'out', bus: true }],
+    props: [{ key: 'bits', label: 'Breite (Bits)', type: 'number' }],
+    make: () => ({ bits: 6 }),
+  },
+  busmux2: {
+    label: 'Bus-MUX 2:1', category: 'Bus', color: '#1a9b8a',
+    ports: [
+      { name: 'a', dir: 'in', bus: true }, { name: 'b', dir: 'in', bus: true },
+      { name: 'sel', dir: 'in' }, { name: 'y', dir: 'out', bus: true },
+    ],
+    props: [{ key: 'bits', label: 'Breite (Bits)', type: 'number' }],
+    make: () => ({ bits: 6 }),
+  },
+  buscmpeq: {
+    label: 'Bus-Vergleicher =', category: 'Bus', color: '#1a9b8a',
+    ports: [{ name: 'a', dir: 'in', bus: true }, { name: 'b', dir: 'in', bus: true }, { name: 'eq', dir: 'out' }],
+    props: [{ key: 'bits', label: 'Breite (Bits)', type: 'number' }],
+    make: () => ({ bits: 6 }),
+  },
 
   // ---------------- Sequentiell ----------------
   dff: {

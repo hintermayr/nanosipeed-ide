@@ -81,7 +81,8 @@ sudo usermod -aG dialout $USER   # danach neu anmelden
   Halbaddierer, Volladdierer, T-Flipflop
 - **Bus (Mehrbit):** Zähler (N-Bit, mit Vorteiler), LED-Bank (6-Bit → alle LEDs),
   Bit-Auswahl (Bus → 1 Bit), Bus-Register (N-Bit DFF), Addierer (N-Bit, mit
-  Carry-Ausgang), Bus-Konstante. Bus-Ports sind als Quadrate dargestellt.
+  Carry-Ausgang), Bus-Konstante, Bus-AND/OR/XOR, Bus-MUX 2:1, Bus-Vergleicher (=).
+  Bus-Ports sind als Quadrate dargestellt.
 - **Sequentiell:** D-Flipflop, Blinker (Taktteiler, Bit-Breite einstellbar)
 
 Das Beispiel **„Binärzähler auf LEDs"** zeigt einen 6-Bit-Zähler direkt auf den
