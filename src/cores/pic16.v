@@ -2,20 +2,28 @@
 // 16-bit W/ALU/Register, Harvard (256x32 ROM + 16 Register), 8-stufiger Stack.
 // Peripherie (memory-mapped, Dateiadresse):
 //   0x10 GPIO_OUT (6 LEDs)   0x11 GPIO_IN (2 Taster)   0x12 TMR (16-bit Timer)
-//   0x13 UART_TX  0x14 UART_ST(busy)
+//   Seriell senden:   0x13 UART_TX  0x14 UART_ST(busy)
+//   Seriell empfangen:0x15 UART_RX   0x16 UART_RST (bit0=neu; schreiben löscht)
+//   SPI-Master:       0x28 SPI_DATA(schreiben=senden, lesen=empfangen)
+//                     0x29 SPI_ST(bit0=busy)  0x2A SPI_CS (bit0 -> CS-Pin)
 //   CAN senden: 0x18 CAN_ID  0x19 CAN_DLC  0x1A..0x1D CAN_D0..D3 (je 2 Bytes)  0x1E CAN_CTRL
 //   CAN empfangen: 0x20 CAN_RSTAT (bit0=neu, bit1=CRCok; schreiben löscht)
 //                  0x21 CAN_RID  0x22 CAN_RDLC  0x23..0x26 CAN_RD0..RD3
-// Benötigt program.hex ($readmemh, 8 Hex-Ziffern pro Wort), can_tx.v und can_rx.v.
+// Benötigt program.hex, can_tx.v, can_rx.v, uart_rx.v und spi_master.v.
 `default_nettype none
 
 module pic16_top (
     input  wire       clk27,
     output wire [5:0] led,
     input  wire [1:0] btn,
-    output wire       uart,
+    output wire       uart,       // serielle Sendeleitung (TX)
+    input  wire       uartrx,     // serielle Empfangsleitung (RX)
     output wire       can,
-    input  wire       canrx
+    input  wire       canrx,
+    output wire       sck,        // SPI-Takt
+    output wire       mosi,       // SPI Master->Slave
+    input  wire       miso,       // SPI Slave->Master
+    output wire       spics       // SPI Chip-Select (CPU-gesteuert)
 );
     localparam [7:0]
         NOP=8'h00, MOVLW=8'h01, MOVWF=8'h02, MOVF=8'h03, ADDLW=8'h04,
@@ -26,7 +34,9 @@ module pic16_top (
         BSF=8'h17, BCF=8'h18, BTFSS=8'h19, BTFSC=8'h1A, RLF=8'h1B, RRF=8'h1C;
 
     localparam [7:0] GPIO_OUT=8'h10, GPIO_IN=8'h11, TMR=8'h12, UART_TX=8'h13,
-        UART_ST=8'h14, CAN_ID=8'h18, CAN_DLC=8'h19, CAN_D0=8'h1A, CAN_D1=8'h1B,
+        UART_ST=8'h14, UART_RX=8'h15, UART_RST=8'h16,
+        SPI_DATA=8'h28, SPI_ST=8'h29, SPI_CS=8'h2A,
+        CAN_ID=8'h18, CAN_DLC=8'h19, CAN_D0=8'h1A, CAN_D1=8'h1B,
         CAN_D2=8'h1C, CAN_D3=8'h1D, CAN_CTRL=8'h1E,
         CAN_RSTAT=8'h20, CAN_RID=8'h21, CAN_RDLC=8'h22, CAN_RD0=8'h23,
         CAN_RD1=8'h24, CAN_RD2=8'h25, CAN_RD3=8'h26;
@@ -57,8 +67,15 @@ module pic16_top (
     reg        rx_newframe = 1'b0, rx_crcok = 1'b0;
     wire [10:0] rx_id;   wire [3:0] rx_dlc;  wire [63:0] rx_data;
     wire        rx_valid, rx_crcok_w, rx_busy;
+    // UART-Empfang
+    reg  [7:0] uart_rbyte = 0;  reg uart_rnew = 1'b0;
+    wire [7:0] uart_rx_w;       wire uart_ready_w;
+    // SPI-Master
+    reg  [7:0] spi_byte;   reg spi_start;   reg spics_r = 1'b1;
+    wire [7:0] spi_rx_w;   wire spi_busy;
 
     assign led = ~leds_r;
+    assign spics = spics_r;
     wire [1:0] btn_lvl = ~btn;
     wire uart_busy, can_busy;
 
@@ -70,6 +87,10 @@ module pic16_top (
     wire [15:0] rdval = (file8 == GPIO_IN) ? {14'b0, btn_lvl}
                       : (file8 == TMR)     ? tmr_cnt[23:8]
                       : (file8 == UART_ST) ? {15'b0, uart_busy}
+                      : (file8 == UART_RX) ? {8'b0, uart_rbyte}
+                      : (file8 == UART_RST)? {15'b0, uart_rnew}
+                      : (file8 == SPI_DATA)? {8'b0, spi_rx_w}
+                      : (file8 == SPI_ST)  ? {15'b0, spi_busy}
                       : (file8 == CAN_CTRL)? {15'b0, can_busy}
                       : (file8 == CAN_RSTAT)? {14'b0, rx_crcok, rx_newframe}
                       : (file8 == CAN_RID) ? {5'b0, rx_id}
@@ -95,6 +116,9 @@ module pic16_top (
     can_rx  #(.DIV(54))      u_canr (.clk(clk27), .rst(1'b0), .canrx(canrx), .rid(rx_id),
                                      .rdlc(rx_dlc), .rdata(rx_data), .valid(rx_valid),
                                      .crcok(rx_crcok_w), .busy(rx_busy));
+    uart_rx #(.DIVISOR(234)) u_urx  (.clk(clk27), .rx(uartrx), .data(uart_rx_w), .ready(uart_ready_w));
+    spi_master #(.DIV(8))    u_spi  (.clk(clk27), .start(spi_start), .tx(spi_byte), .rx(spi_rx_w),
+                                     .busy(spi_busy), .sck(sck), .mosi(mosi), .miso(miso));
 
     task wmem(input [7:0] f, input [15:0] v);
         begin
@@ -102,6 +126,9 @@ module pic16_top (
                 GPIO_OUT: leds_r <= v[5:0];
                 TMR:      tmr_cnt <= 24'd0;
                 UART_TX:  begin uart_byte <= v[7:0]; uart_start <= 1'b1; end
+                UART_RST: uart_rnew <= 1'b0;          // Empfangs-Flag löschen
+                SPI_DATA: begin spi_byte <= v[7:0]; spi_start <= 1'b1; end
+                SPI_CS:   spics_r <= v[0];            // Chip-Select setzen
                 CAN_ID:   can_id  <= v[10:0];
                 CAN_DLC:  can_dlc <= v[3:0];
                 CAN_D0:   can_data[15:0]  <= v;
@@ -119,6 +146,7 @@ module pic16_top (
         tmr_cnt    <= tmr_cnt + 24'd1;
         uart_start <= 1'b0;
         can_start  <= 1'b0;
+        spi_start  <= 1'b0;
         case (state)
         1'b0: begin ir <= rom[pc]; state <= 1'b1; end
         1'b1: begin
@@ -159,6 +187,8 @@ module pic16_top (
         endcase
         // Empfangenes Frame übernehmen (hat Vorrang vor dem Löschen durch die CPU)
         if (rx_valid) begin rx_newframe <= 1'b1; rx_crcok <= rx_crcok_w; end
+        // Empfangenes UART-Byte übernehmen
+        if (uart_ready_w) begin uart_rbyte <= uart_rx_w; uart_rnew <= 1'b1; end
     end
 endmodule
 

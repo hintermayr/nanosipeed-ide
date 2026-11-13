@@ -25,7 +25,7 @@ Technik: **Electron** (Desktop, Linux), reiner Vanilla-JS, keine nativen Abhäng
 | Debugger | eingebaut | Waveform-Viewer mit Zeit-Cursor + Signalwerte, Seriell-Monitor |
 | RISC-V | PicoRV32 + `riscv-gcc` | kompletten RV32I-SoC bauen, Firmware in C schreiben & flashen |
 | MCU | PIC8 (eigener Core) | 8-Bit-Mikrocontroller im PIC-Stil, **eingebauter Assembler** – kein externes Tool nötig |
-| MCU16 | PIC16 + CAN | 16-Bit-MCU mit Peripherie (GPIO/Timer/UART) und **CAN-2.0A-Sender + -Empfänger** |
+| MCU16 | PIC16 + CAN | 16-Bit-MCU mit Peripherie (GPIO/Timer/**UART TX+RX**/**SPI**) und **CAN-2.0A-Sender + -Empfänger** |
 
 ---
 
@@ -209,7 +209,14 @@ CAN-Schnittstelle (Senden **und** Empfangen). Gleicher Assembler-Stil wie beim
 PIC8, aber 16-bit.
 
 - **Peripherie (memory-mapped):** `GPIO_OUT` 0x10, `GPIO_IN` 0x11, `TMR` 0x12
-  (16-bit), `UART_TX` 0x13 / `UART_ST` 0x14.
+  (16-bit).
+- **Serielle Schnittstelle (UART, 8N1):** Senden über `UART_TX` 0x13 / `UART_ST`
+  0x14 (busy). Empfangen über `uart_rx.v` am Pin `uartrx`: `UART_RX` 0x15 liefert
+  das Byte, `UART_RST` 0x16 Bit0 = neues Byte vorhanden (Schreiben löscht).
+- **SPI-Master (Mode 0, MSB zuerst):** `spi_master.v` an den Pins `sck`/`mosi`/
+  `miso`. `SPI_DATA` 0x28 (Schreiben startet einen 8-Bit-Transfer, Lesen liefert
+  das empfangene Byte), `SPI_ST` 0x29 Bit0 = busy, `SPI_CS` 0x2A Bit0 steuert den
+  Chip-Select-Pin `spics`.
 - **CAN senden:** `CAN_ID` 0x18, `CAN_DLC` 0x19, `CAN_D0`–`CAN_D3` 0x1A–0x1D
   (je 2 Bytes), `CAN_CTRL` 0x1E (Schreiben von 1 startet das Senden, Lesen =
   busy). `can_tx.v` erzeugt ein vollständiges CAN-2.0A-Datenframe (SOF,
@@ -227,7 +234,8 @@ PIC8, aber 16-bit.
 > ✓ End-to-End verifiziert: Programm schreibt CAN-Register → `can_tx` sendet →
 > die abgetasteten Bits de-stuffen zu ID 0x123 / DLC 2 / Daten 0xAB 0xCD mit
 > gültiger CRC-15. Im Loopback (`can`→`canrx`) empfängt `can_rx` dasselbe Frame
-> wieder (ID/DLC/Daten + CRC ok). PIC16+CAN besteht Synthese + P&R (≈2000 LUT4).
+> wieder (ID/DLC/Daten + CRC ok). UART-Loopback (`uart`→`uartrx`) und SPI-Loopback
+> (`mosi`→`miso`) ebenfalls verifiziert. PIC16 besteht Synthese + P&R (≈1240 LUT4).
 
 ---
 
@@ -242,6 +250,8 @@ src/
     pic16.v         16-Bit-PIC-MCU mit Peripherie (GPIO/Timer/UART/CAN)
     can_tx.v        CAN-2.0A-Frame-Sender (CRC-15, Bit-Stuffing)
     can_rx.v        CAN-2.0A-Frame-Empfänger (De-Stuffing, CRC-15-Prüfung)
+    uart_rx.v       UART-Empfänger (8N1, Abtastung in Bitmitte)
+    spi_master.v    SPI-Master (Mode 0, 8 Bit, MSB zuerst)
   renderer/  Oberfläche
     index.html, styles.css, app.js   UI & Verdrahtung
     editor.js       SVG-Schaltplan-Editor

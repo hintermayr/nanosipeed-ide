@@ -17,6 +17,8 @@ const NO_OPERAND = new Set(['NOP', 'RET', 'CLRW', 'HALT']);
 const BIT_OPS = new Set(['BSF', 'BCF', 'BTFSS', 'BTFSC']);
 const SYMBOLS = {
   GPIO_OUT: 0x10, GPIO_IN: 0x11, TMR: 0x12, UART_TX: 0x13, UART_ST: 0x14,
+  UART_RX: 0x15, UART_RST: 0x16,
+  SPI_DATA: 0x28, SPI_ST: 0x29, SPI_CS: 0x2A,
   CAN_ID: 0x18, CAN_DLC: 0x19, CAN_D0: 0x1A, CAN_D1: 0x1B, CAN_D2: 0x1C,
   CAN_D3: 0x1D, CAN_CTRL: 0x1E,
   CAN_RSTAT: 0x20, CAN_RID: 0x21, CAN_RDLC: 0x22, CAN_RD0: 0x23,
@@ -99,8 +101,13 @@ function cst() {
   C.push('IO_LOC  "btn[0]" 88;\nIO_PORT "btn[0]" IO_TYPE=LVCMOS33;');
   C.push('IO_LOC  "btn[1]" 87;\nIO_PORT "btn[1]" IO_TYPE=LVCMOS33;');
   C.push('IO_LOC  "uart" 69;\nIO_PORT "uart" IO_TYPE=LVCMOS33;');
+  C.push('IO_LOC  "uartrx" 72;\nIO_PORT "uartrx" IO_TYPE=LVCMOS33 PULL_MODE=UP;');
   C.push('IO_LOC  "can" 70;\nIO_PORT "can" IO_TYPE=LVCMOS33;');
   C.push('IO_LOC  "canrx" 71;\nIO_PORT "canrx" IO_TYPE=LVCMOS33 PULL_MODE=UP;');
+  C.push('IO_LOC  "sck" 73;\nIO_PORT "sck" IO_TYPE=LVCMOS33;');
+  C.push('IO_LOC  "mosi" 74;\nIO_PORT "mosi" IO_TYPE=LVCMOS33;');
+  C.push('IO_LOC  "miso" 75;\nIO_PORT "miso" IO_TYPE=LVCMOS33 PULL_MODE=UP;');
+  C.push('IO_LOC  "spics" 76;\nIO_PORT "spics" IO_TYPE=LVCMOS33;');
   return C.join('\n') + '\n';
 }
 
@@ -111,9 +118,11 @@ function testbench(cycles) {
     'module tb;',
     '  reg clk27 = 0;',
     "  reg [1:0] btn = 2'b11;",
-    '  wire [5:0] led; wire uart; wire can;',
-    '  // CAN-Loopback: Sendeleitung zurück auf den Empfänger (externer Transceiver)',
-    '  pic16_top dut (.clk27(clk27), .led(led), .btn(btn), .uart(uart), .can(can), .canrx(can));',
+    '  wire [5:0] led; wire uart; wire can; wire sck; wire mosi; wire spics;',
+    '  // Loopback: CAN und UART auf sich selbst, SPI MISO=MOSI (Echo-Slave)',
+    '  pic16_top dut (.clk27(clk27), .led(led), .btn(btn),',
+    '    .uart(uart), .uartrx(uart), .can(can), .canrx(can),',
+    '    .sck(sck), .mosi(mosi), .miso(mosi), .spics(spics));',
     '  always #18.5 clk27 = ~clk27;',
     '  initial begin',
     '    $dumpfile("sim.vcd");',
@@ -200,6 +209,41 @@ wait:   MOVF  CAN_RSTAT
         BSF   GPIO_OUT, 5   ; ja -> LED5 an
         MOVLW 0
         MOVWF CAN_RSTAT     ; Flag löschen
+done:   GOTO  done
+`,
+  },
+  {
+    id: 'spi', name: 'SPI: Byte senden (Loopback)',
+    code: `; SPI-Transfer: 0xA5 senden; im Loopback (MISO=MOSI) kommt 0xA5 zurück.
+        MOVLW 0
+        MOVWF SPI_CS        ; Chip-Select aktiv (low)
+        MOVLW 0xA5
+        MOVWF SPI_DATA      ; Transfer starten
+        NOP
+        NOP
+wait:   MOVF  SPI_ST
+        ANDLW 1
+        BNZ   wait          ; warten bis busy = 0
+        MOVLW 1
+        MOVWF SPI_CS        ; Chip-Select inaktiv (high)
+        MOVF  SPI_DATA      ; empfangenes Byte (0xA5)
+        MOVWF GPIO_OUT      ; untere 6 Bit auf die LEDs (0x25)
+done:   GOTO  done
+`,
+  },
+  {
+    id: 'serial', name: 'Seriell senden + empfangen (Loopback)',
+    code: `; UART: 'A' (0x41) senden; per Loopback (uartrx=uart) wieder empfangen
+; und das empfangene Byte auf die LEDs legen.
+        MOVLW 0x41
+        MOVWF UART_TX       ; senden
+rwait:  MOVF  UART_RST
+        ANDLW 1
+        BZ    rwait          ; auf Empfang warten
+        MOVF  UART_RX
+        MOVWF GPIO_OUT      ; empfangenes Byte auf die LEDs (0x41 -> 0x01)
+        MOVLW 0
+        MOVWF UART_RST      ; Flag löschen
 done:   GOTO  done
 `,
   },
