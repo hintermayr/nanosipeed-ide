@@ -38,6 +38,16 @@ npm install
 npm start
 ```
 
+**Desktop-Icon unter Ubuntu/Linux einrichten** (Menü- und Schreibtisch-Starter,
+ohne root):
+```bash
+./install.sh      # legt Starter + Icons in ~/.local an
+./uninstall.sh    # entfernt sie wieder
+```
+Danach ist „NanoSipeed IDE“ im Anwendungsmenü und auf dem Schreibtisch zu finden
+und startet die App aus diesem Projektordner. Das Icon liegt als SVG in
+`assets/` und wird von `assets/make-icon.py` als PNG erzeugt.
+
 ### 2. FPGA-Toolchain (empfohlen: oss-cad-suite)
 Die **oss-cad-suite** bündelt yosys, nextpnr-himbaechel, apicula (`gowin_pack`),
 `openFPGALoader`, `iverilog`/`vvp` in einem Download:
@@ -279,9 +289,14 @@ Projekte werden als `.nsproj` (JSON) gespeichert. Build-Dateien liegen im
 `userData/build`-Ordner der App.
 
 ## Paketieren
+Installierbares Paket (AppImage + .deb) mit electron-builder bauen:
 ```bash
-npm run dist   # erzeugt eine AppImage (electron-builder)
+npm install -D electron-builder   # einmalig
+npm run dist                      # erzeugt dist/ mit AppImage und .deb
 ```
+Das Paket bringt Icon und Desktop-Eintrag (`assets/icon.png`, Konfiguration unter
+`build.linux` in `package.json`) selbst mit. Für einen Starter ohne Paketbau
+genügt `./install.sh` (siehe Installation).
 
 ## Grenzen / geplant
 - On-Chip-Debug (eingebetteter Logic-Analyzer wie Gowin GAO) ist mit der offenen

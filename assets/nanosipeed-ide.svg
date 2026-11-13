@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>NanoSipeed IDE</title>
+  <g fill="#8b97a8">
+    <!-- Pins oben -->
+    <rect x="70.7" y="28.2" width="11.5" height="16.6" rx="4.6"/>
+    <rect x="105.1" y="28.2" width="11.5" height="16.6" rx="4.6"/>
+    <rect x="139.4" y="28.2" width="11.5" height="16.6" rx="4.6"/>
+    <rect x="173.7" y="28.2" width="11.5" height="16.6" rx="4.6"/>
+    <!-- Pins unten -->
+    <rect x="70.7" y="211.2" width="11.5" height="16.6" rx="4.6"/>
+    <rect x="105.1" y="211.2" width="11.5" height="16.6" rx="4.6"/>
+    <rect x="139.4" y="211.2" width="11.5" height="16.6" rx="4.6"/>
+    <rect x="173.7" y="211.2" width="11.5" height="16.6" rx="4.6"/>
+    <!-- Pins links -->
+    <rect x="28.2" y="70.7" width="16.6" height="11.5" rx="4.6"/>
+    <rect x="28.2" y="105.1" width="16.6" height="11.5" rx="4.6"/>
+    <rect x="28.2" y="139.4" width="16.6" height="11.5" rx="4.6"/>
+    <rect x="28.2" y="173.7" width="16.6" height="11.5" rx="4.6"/>
+    <!-- Pins rechts -->
+    <rect x="211.2" y="70.7" width="16.6" height="11.5" rx="4.6"/>
+    <rect x="211.2" y="105.1" width="16.6" height="11.5" rx="4.6"/>
+    <rect x="211.2" y="139.4" width="16.6" height="11.5" rx="4.6"/>
+    <rect x="211.2" y="173.7" width="16.6" height="11.5" rx="4.6"/>
+  </g>
+
+  <!-- Chip-Körper -->
+  <rect x="42.2" y="42.2" width="171.5" height="171.5" rx="28.2"
+        fill="#1b2330" stroke="#2d6cdf" stroke-width="3.3"/>
+  <!-- Pin-1-Markierung -->
+  <circle cx="61.4" cy="61.4" r="7.2" fill="#2d6cdf"/>
+
+  <!-- Die -->
+  <rect x="83.2" y="83.2" width="89.6" height="89.6" rx="7.7"
+        fill="#10141b" stroke="#2d6cdf" stroke-width="2.3"/>
+  <!-- Logikzellen-Raster -->
+  <g stroke="#2d6cdf" stroke-opacity="0.5" stroke-width="1.1">
+    <line x1="112.1" y1="83.2" x2="112.1" y2="172.8"/>
+    <line x1="140.9" y1="83.2" x2="140.9" y2="172.8"/>
+    <line x1="83.2" y1="112.1" x2="172.8" y2="112.1"/>
+    <line x1="83.2" y1="140.9" x2="172.8" y2="140.9"/>
+  </g>
+  <!-- aktive Zellen -->
+  <g fill="#58d39b">
+    <rect x="91.0" y="91.0" width="14.4" height="14.4" rx="4.2"/>
+    <rect x="120.8" y="150.7" width="14.4" height="14.4" rx="4.2"/>
+    <rect x="150.7" y="120.8" width="14.4" height="14.4" rx="4.2"/>
+  </g>
+</svg>

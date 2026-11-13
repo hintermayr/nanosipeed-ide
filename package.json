@@ -21,9 +21,18 @@
     ],
     "linux": {
       "target": [
-        "AppImage"
+        "AppImage",
+        "deb"
       ],
-      "category": "Development"
+      "category": "Development",
+      "icon": "assets/icon.png",
+      "synopsis": "FPGA-Schaltplan-IDE für das Sipeed Tang Nano 20K",
+      "desktop": {
+        "Name": "NanoSipeed IDE",
+        "GenericName": "FPGA-Schaltplan-IDE",
+        "Categories": "Development;Electronics;IDE;",
+        "Keywords": "FPGA;Verilog;Tang Nano;Sipeed;Gowin;RISC-V;"
+      }
     }
   }
 }
