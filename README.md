@@ -186,7 +186,10 @@ mit **eingebautem Assembler** (kein externes Tool nötig, anders als beim RISC-V
   `0x00–0x0F`), 8-stufiger Call-Stack, 2 Takte pro Befehl.
 - **IO:** `GPIO_OUT` = `0x10` (6 LEDs), `GPIO_IN` = `0x11` (2 Taster, gedrückt = 1).
 - **Befehle:** MOVLW/MOVWF/MOVF, ADDLW/ADDWF/SUBLW/SUBWF, ANDLW/IORLW/XORLW,
-  INCF/DECF, GOTO, BZ/BNZ/BC/BNC, CALL/RET, CLRW/CLRF, NOP, HALT. Labels & `;`-Kommentare.
+  INCF/DECF, GOTO, BZ/BNZ/BC/BNC, CALL/RET, CLRW/CLRF, NOP, HALT sowie die
+  PIC-typischen Bit-Befehle **BSF/BCF** (Bit setzen/löschen), **BTFSS/BTFSC**
+  (überspringen, wenn Bit gesetzt/gelöscht) und **RLF/RRF** (Rotation durch Carry).
+  Labels & `;`-Kommentare.
 
 **Ablauf:** Tab **MCU** öffnen → Beispiel wählen (Zähler, Lauflicht, Taster) oder
 Assembler frei schreiben → **Assemblieren** (erzeugt `program.hex`) →

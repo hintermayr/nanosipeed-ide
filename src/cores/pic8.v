@@ -15,7 +15,8 @@ module pic8_top (
         ADDWF=8'h05, SUBLW=8'h06, SUBWF=8'h07, ANDLW=8'h08, IORLW=8'h09,
         XORLW=8'h0A, INCF=8'h0B, DECF=8'h0C, GOTO=8'h0D, BZ=8'h0E,
         BNZ=8'h0F, BC=8'h10, BNC=8'h11, CALL=8'h12, RET=8'h13,
-        CLRW=8'h14, CLRF=8'h15, HALT=8'h16;
+        CLRW=8'h14, CLRF=8'h15, HALT=8'h16,
+        BSF=8'h17, BCF=8'h18, BTFSS=8'h19, BTFSC=8'h1A, RLF=8'h1B, RRF=8'h1C;
 
     localparam [7:0] GPIO_OUT = 8'h10, GPIO_IN = 8'h11;
 
@@ -45,6 +46,15 @@ module pic8_top (
     wire [7:0] op   = ir[15:8];
     wire [7:0] arg  = ir[7:0];
     wire [7:0] rdval = (arg == GPIO_IN) ? {6'b0, btn_lvl} : dmem[arg[3:0]];
+
+    // Bit-Befehle: Operand = {bit[2:0], file[4:0]}
+    wire [2:0] bitn  = arg[7:5];
+    wire [4:0] file5 = arg[4:0];
+    wire [7:0] rmw   = (file5 == 5'h10) ? {2'b0, leds_r}
+                     : (file5 == 5'h11) ? {6'b0, btn_lvl}
+                     : dmem[file5[3:0]];
+    wire [7:0] rlf_res = {rmw[6:0], Cf};
+    wire [7:0] rrf_res = {Cf, rmw[7:1]};
 
     wire [8:0] sum_lw = {1'b0, W} + {1'b0, arg};
     wire [8:0] sum_wf = {1'b0, W} + {1'b0, rdval};
@@ -82,6 +92,12 @@ module pic8_top (
                 RET:   begin sp <= sp - 3'd1; pc <= stackmem[sp - 3'd1]; end
                 CLRW:  begin W <= 8'h00; Zf <= 1'b1; end
                 CLRF:  begin if (arg == GPIO_OUT) leds_r <= 6'd0; else dmem[arg[3:0]] <= 8'h00; Zf <= 1'b1; end
+                BSF:   if (file5 == 5'h10) leds_r <= rmw[5:0] | (6'd1 << bitn); else dmem[file5[3:0]] <= rmw | (8'd1 << bitn);
+                BCF:   if (file5 == 5'h10) leds_r <= rmw[5:0] & ~(6'd1 << bitn); else dmem[file5[3:0]] <= rmw & ~(8'd1 << bitn);
+                BTFSS: if (rmw[bitn])  pc <= pc + 8'd2;   // überspringe nächsten Befehl, wenn Bit gesetzt
+                BTFSC: if (!rmw[bitn]) pc <= pc + 8'd2;   // ... wenn Bit gelöscht
+                RLF:   begin if (file5 == 5'h10) leds_r <= rlf_res[5:0]; else dmem[file5[3:0]] <= rlf_res; Cf <= rmw[7]; end
+                RRF:   begin if (file5 == 5'h10) leds_r <= rrf_res[5:0]; else dmem[file5[3:0]] <= rrf_res; Cf <= rmw[0]; end
                 HALT:  pc <= pc;          // anhalten
                 default: ;
             endcase

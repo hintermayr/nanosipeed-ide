@@ -13,8 +13,10 @@ const OPCODES = {
   XORLW: 0x0A, INCF: 0x0B, DECF: 0x0C, GOTO: 0x0D, BZ: 0x0E,
   BNZ: 0x0F, BC: 0x10, BNC: 0x11, CALL: 0x12, RET: 0x13,
   CLRW: 0x14, CLRF: 0x15, HALT: 0x16,
+  BSF: 0x17, BCF: 0x18, BTFSS: 0x19, BTFSC: 0x1A, RLF: 0x1B, RRF: 0x1C,
 };
 const NO_OPERAND = new Set(['NOP', 'RET', 'CLRW', 'HALT']);
+const BIT_OPS = new Set(['BSF', 'BCF', 'BTFSS', 'BTFSC']); // zwei Operanden: f, bit
 const SYMBOLS = { GPIO_OUT: 0x10, GPIO_IN: 0x11 };
 
 /** Assembliert Quelltext -> { ok, hex, words, error }. 2-Pass mit Labels. */
@@ -40,7 +42,9 @@ function assemble(src) {
     const parts = line.split(/\s+/);
     const mnem = parts[0].toUpperCase();
     if (OPCODES[mnem] == null) return { ok: false, error: `Unbekannter Befehl „${parts[0]}“ (Zeile ${n + 1})` };
-    insns.push({ mnem, operand: parts[1], line: n + 1 });
+    const rest = line.slice(parts[0].length).trim();
+    const args = rest ? rest.split(/[\s,]+/).filter(Boolean) : [];
+    insns.push({ mnem, args, line: n + 1 });
     addr++;
     if (addr > 256) return { ok: false, error: 'Programm zu groß (max. 256 Befehle).' };
   }
@@ -49,8 +53,17 @@ function assemble(src) {
   const words = [];
   for (const ins of insns) {
     let operand = 0;
-    if (!NO_OPERAND.has(ins.mnem)) {
-      const r = resolve(ins.operand, labels);
+    if (NO_OPERAND.has(ins.mnem)) {
+      operand = 0;
+    } else if (BIT_OPS.has(ins.mnem)) {
+      if (ins.args.length < 2) return { ok: false, error: `${ins.mnem} erwartet „f, bit“ (Zeile ${ins.line})` };
+      const rf = resolve(ins.args[0], labels);
+      const rb = resolve(ins.args[1], labels);
+      if (rf.error) return { ok: false, error: `${rf.error} (Zeile ${ins.line})` };
+      if (rb.error) return { ok: false, error: `${rb.error} (Zeile ${ins.line})` };
+      operand = (((rb.value & 7) << 5) | (rf.value & 0x1f)) & 0xff;
+    } else {
+      const r = resolve(ins.args[0], labels);
       if (r.error) return { ok: false, error: `${r.error} (Zeile ${ins.line})` };
       operand = r.value;
     }
@@ -161,6 +174,28 @@ loop:   MOVF  GPIO_IN    ; W = Taster (Bit0=S1, Bit1=S2)
         ANDLW 1
         BZ    off
         MOVLW 0x3f       ; alle LEDs an
+        MOVWF GPIO_OUT
+        GOTO  loop
+off:    CLRW
+        MOVWF GPIO_OUT
+        GOTO  loop
+`,
+  },
+  {
+    id: 'bitled', name: 'Einzelne LEDs (BSF/BCF)',
+    code: `; Nur LED0 und LED2 einschalten
+        CLRF  GPIO_OUT
+        BSF   GPIO_OUT, 0
+        BSF   GPIO_OUT, 2
+stop:   GOTO  stop
+`,
+  },
+  {
+    id: 'btfss', name: 'Taster-Bit abfragen (BTFSS)',
+    code: `; S1 gedrückt -> alle LEDs an, sonst aus
+loop:   BTFSS GPIO_IN, 0   ; überspringt GOTO, wenn S1 gedrückt
+        GOTO  off
+        MOVLW 0x3f
         MOVWF GPIO_OUT
         GOTO  loop
 off:    CLRW
