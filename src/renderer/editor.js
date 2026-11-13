@@ -271,7 +271,8 @@ function createEditor(svg, hooks) {
 
   function subtitle(b, def) {
     if (b.type === 'led' || b.type === 'button' || b.type === 'ledbank') return `${def.label} ${b.signal || ''}`.trim();
-    if (b.type === 'counter') return `${def.label} [${b.bits || 4}]`;
+    if (b.type === 'counter' || b.type === 'busreg' || b.type === 'busadd') return `${def.label} [${b.bits || 6}]`;
+    if (b.type === 'busconst') return `${def.label} ${b.value != null ? b.value : 0}`;
     return def.label;
   }
 

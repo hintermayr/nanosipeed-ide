@@ -266,6 +266,39 @@ const BLOCK_DEFS = {
     props: [{ key: 'index', label: 'Bit-Index', type: 'number' }],
     make: () => ({ index: 0 }),
   },
+  busreg: {
+    label: 'Bus-Register',
+    category: 'Bus',
+    color: '#1a9b8a',
+    ports: [
+      { name: 'clk', dir: 'in' }, { name: 'd', dir: 'in', bus: true },
+      { name: 'q', dir: 'out', bus: true },
+    ],
+    props: [{ key: 'bits', label: 'Breite (Bits)', type: 'number' }],
+    make: () => ({ bits: 6 }),
+  },
+  busadd: {
+    label: 'Addierer',
+    category: 'Bus',
+    color: '#1a9b8a',
+    ports: [
+      { name: 'a', dir: 'in', bus: true }, { name: 'b', dir: 'in', bus: true },
+      { name: 's', dir: 'out', bus: true }, { name: 'cout', dir: 'out' },
+    ],
+    props: [{ key: 'bits', label: 'Breite (Bits)', type: 'number' }],
+    make: () => ({ bits: 6 }),
+  },
+  busconst: {
+    label: 'Bus-Konstante',
+    category: 'Bus',
+    color: '#1a9b8a',
+    ports: [{ name: 'out', dir: 'out', bus: true }],
+    props: [
+      { key: 'bits', label: 'Breite (Bits)', type: 'number' },
+      { key: 'value', label: 'Wert (dezimal)', type: 'number' },
+    ],
+    make: () => ({ bits: 6, value: 1 }),
+  },
 
   // ---------------- Sequentiell ----------------
   dff: {

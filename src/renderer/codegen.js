@@ -60,11 +60,14 @@ function generate(state) {
       case 'hadd':
       case 'fadd':
       case 'demux2':
-      case 'dec2': return 'w_' + b.id + '_' + port;
+      case 'dec2':
+      case 'busadd': return 'w_' + b.id + '_' + port;
       case 'dff':
       case 'blink':
       case 'tff':
-      case 'counter': return 'q_' + b.id;
+      case 'counter':
+      case 'busreg': return 'q_' + b.id;
+      case 'busconst': return 'k_' + b.id;
       default: return "1'b0";
     }
   };
@@ -150,6 +153,34 @@ function generate(state) {
         decls.push(`wire [31:0] bsin_${b.id} = ${src};`);
         decls.push(`wire w_${b.id};`);
         logic.push(`assign w_${b.id} = bsin_${b.id}[${idx}];`);
+        break;
+      }
+      case 'busreg': {
+        const clk = srcOrDefault(b.id, 'clk', label);
+        const d = srcOrDefault(b.id, 'd', label);
+        const W = Math.max(1, parseInt(b.bits || 6, 10));
+        decls.push(`wire [${W - 1}:0] rin_${b.id} = ${d};`);
+        decls.push(`reg [${W - 1}:0] q_${b.id} = 0;`);
+        logic.push(`always @(posedge ${clk}) q_${b.id} <= rin_${b.id};`);
+        break;
+      }
+      case 'busadd': {
+        const W = Math.max(1, parseInt(b.bits || 6, 10));
+        const a = srcOrDefault(b.id, 'a', label);
+        const bb = srcOrDefault(b.id, 'b', label);
+        decls.push(`wire [${W - 1}:0] aa_${b.id} = ${a};`);
+        decls.push(`wire [${W - 1}:0] bb_${b.id} = ${bb};`);
+        decls.push(`wire [${W}:0] sum_${b.id} = aa_${b.id} + bb_${b.id};`);
+        decls.push(`wire [${W - 1}:0] w_${b.id}_s;`);
+        decls.push(`wire w_${b.id}_cout;`);
+        logic.push(`assign w_${b.id}_s = sum_${b.id}[${W - 1}:0];`);
+        logic.push(`assign w_${b.id}_cout = sum_${b.id}[${W}];`);
+        break;
+      }
+      case 'busconst': {
+        const W = Math.max(1, parseInt(b.bits || 6, 10));
+        const v = Math.max(0, parseInt(b.value || 0, 10));
+        decls.push(`wire [${W - 1}:0] k_${b.id} = ${W}'d${v};`);
         break;
       }
       case 'not':
