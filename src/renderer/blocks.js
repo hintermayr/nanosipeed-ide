@@ -351,6 +351,16 @@ const BLOCK_DEFS = {
     ],
     make: () => ({ bits: 6, amount: 1, left: false }),
   },
+  lut: {
+    label: 'LUT / ROM', category: 'Bus', color: '#1a9b8a',
+    ports: [{ name: 'addr', dir: 'in', bus: true }, { name: 'y', dir: 'out', bus: true }],
+    props: [
+      { key: 'inbits', label: 'Adressbits', type: 'number' },
+      { key: 'outbits', label: 'Datenbits', type: 'number' },
+      { key: 'table', label: 'Werte (Komma/Space)', type: 'text' },
+    ],
+    make: () => ({ inbits: 3, outbits: 6, table: '0,1,4,9,16,25,36,49' }),
+  },
 
   // ---------------- Sequentiell ----------------
   dff: {

@@ -75,6 +75,7 @@ function generate(state) {
       case 'counter':
       case 'busreg': return 'q_' + b.id;
       case 'busconst': return 'k_' + b.id;
+      case 'lut': return 'luty_' + b.id;
       default: return "1'b0";
     }
   };
@@ -236,6 +237,20 @@ function generate(state) {
         decls.push(`wire [${W - 1}:0] sin_${b.id} = ${srcOrDefault(b.id, 'in', label)};`);
         decls.push(`wire [${W - 1}:0] w_${b.id};`);
         logic.push(`assign w_${b.id} = sin_${b.id} ${op} ${amt};`);
+        break;
+      }
+      case 'lut': {
+        const inb = Math.max(1, Math.min(parseInt(b.inbits || 4, 10), 8));
+        const outb = Math.max(1, Math.min(parseInt(b.outbits || 6, 10), 32));
+        const vals = String(b.table || '').split(/[\s,]+/).filter((x) => x.length).map((x) => Math.max(0, parseInt(x, 10) || 0));
+        const addr = srcOrDefault(b.id, 'addr', label);
+        decls.push(`wire [${inb - 1}:0] lutad_${b.id} = ${addr};`);
+        decls.push(`reg [${outb - 1}:0] luty_${b.id};`);
+        const n = Math.min(vals.length, 1 << inb);
+        logic.push(`always @(*) case (lutad_${b.id})`);
+        for (let i = 0; i < n; i++) logic.push(`  ${inb}'d${i}: luty_${b.id} = ${outb}'d${vals[i]};`);
+        logic.push(`  default: luty_${b.id} = ${outb}'d0;`);
+        logic.push('endcase');
         break;
       }
       case 'not':

@@ -83,7 +83,8 @@ sudo usermod -aG dialout $USER   # danach neu anmelden
 - **Bus (Mehrbit):** Zähler (N-Bit, mit Vorteiler), LED-Bank (6-Bit → alle LEDs),
   Bit-Auswahl (Bus → 1 Bit), Bus-Register (N-Bit DFF), Addierer & Subtrahierer
   (N-Bit, mit Carry/Borrow), Shifter (links/rechts), Bus-Konstante,
-  Bus-AND/OR/XOR, Bus-MUX 2:1, Bus-Vergleicher (=). Bus-Ports als Quadrate.
+  Bus-AND/OR/XOR, Bus-MUX 2:1, Bus-Vergleicher (=), LUT/ROM (freie Wertetabelle:
+  Adresse → Datenwort, z. B. für 7-Segment-Dekoder oder Muster). Bus-Ports als Quadrate.
 
 Der Button **?** oben rechts (oder **F1**) öffnet eine Übersicht aller
 Tastenkürzel und Maus-Gesten.

@@ -273,6 +273,7 @@ function createEditor(svg, hooks) {
     if (b.type === 'led' || b.type === 'button' || b.type === 'ledbank') return `${def.label} ${b.signal || ''}`.trim();
     if (['counter', 'busreg', 'busadd', 'bussub', 'busand', 'busor', 'busxor', 'busmux2', 'buscmpeq', 'busshift'].includes(b.type)) return `${def.label} [${b.bits || 6}]`;
     if (b.type === 'busconst') return `${def.label} ${b.value != null ? b.value : 0}`;
+    if (b.type === 'lut') return `${def.label} ${b.inbits || 3}→${b.outbits || 6}`;
     return def.label;
   }
 
