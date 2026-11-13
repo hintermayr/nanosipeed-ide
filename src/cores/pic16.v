@@ -1,0 +1,164 @@
+// PIC16 – 16-Bit-Mikrocontroller im PIC-Stil mit Peripherie (NanoSipeed IDE)
+// 16-bit W/ALU/Register, Harvard (256x32 ROM + 16 Register), 8-stufiger Stack.
+// Peripherie (memory-mapped, Dateiadresse):
+//   0x10 GPIO_OUT (6 LEDs)   0x11 GPIO_IN (2 Taster)   0x12 TMR (16-bit Timer)
+//   0x13 UART_TX  0x14 UART_ST(busy)
+//   0x18 CAN_ID  0x19 CAN_DLC  0x1A..0x1D CAN_D0..D3 (je 2 Bytes)  0x1E CAN_CTRL
+// Benötigt program.hex ($readmemh, 8 Hex-Ziffern pro Wort) und can_tx.v.
+`default_nettype none
+
+module pic16_top (
+    input  wire       clk27,
+    output wire [5:0] led,
+    input  wire [1:0] btn,
+    output wire       uart,
+    output wire       can
+);
+    localparam [7:0]
+        NOP=8'h00, MOVLW=8'h01, MOVWF=8'h02, MOVF=8'h03, ADDLW=8'h04,
+        ADDWF=8'h05, SUBLW=8'h06, SUBWF=8'h07, ANDLW=8'h08, IORLW=8'h09,
+        XORLW=8'h0A, INCF=8'h0B, DECF=8'h0C, GOTO=8'h0D, BZ=8'h0E,
+        BNZ=8'h0F, BC=8'h10, BNC=8'h11, CALL=8'h12, RET=8'h13,
+        CLRW=8'h14, CLRF=8'h15, HALT=8'h16,
+        BSF=8'h17, BCF=8'h18, BTFSS=8'h19, BTFSC=8'h1A, RLF=8'h1B, RRF=8'h1C;
+
+    localparam [7:0] GPIO_OUT=8'h10, GPIO_IN=8'h11, TMR=8'h12, UART_TX=8'h13,
+        UART_ST=8'h14, CAN_ID=8'h18, CAN_DLC=8'h19, CAN_D0=8'h1A, CAN_D1=8'h1B,
+        CAN_D2=8'h1C, CAN_D3=8'h1D, CAN_CTRL=8'h1E;
+
+    reg [31:0] rom [0:255];
+    reg [15:0] dmem [0:15];
+    reg [15:0] stackmem [0:7];
+    integer k;
+    initial begin
+        $readmemh("program.hex", rom);
+        for (k = 0; k < 16; k = k + 1) dmem[k] = 16'h0;
+        for (k = 0; k < 8;  k = k + 1) stackmem[k] = 16'h0;
+    end
+
+    reg [7:0]  pc = 0;
+    reg [31:0] ir = 0;
+    reg        state = 1'b0;
+    reg [15:0] W = 0;
+    reg        Zf = 0, Cf = 0;
+    reg [5:0]  leds_r = 0;
+    reg [2:0]  sp = 0;
+    reg [23:0] tmr_cnt = 0;
+
+    // Peripherie-Register
+    reg [7:0]  uart_byte;  reg uart_start;
+    reg [10:0] can_id;     reg [3:0] can_dlc;  reg [63:0] can_data;  reg can_start;
+
+    assign led = ~leds_r;
+    wire [1:0] btn_lvl = ~btn;
+    wire uart_busy, can_busy;
+
+    wire [7:0]  op    = ir[31:24];
+    wire [15:0] arg   = ir[15:0];
+    wire [7:0]  file8 = arg[7:0];
+    wire [3:0]  bitn  = arg[11:8];
+
+    wire [15:0] rdval = (file8 == GPIO_IN) ? {14'b0, btn_lvl}
+                      : (file8 == TMR)     ? tmr_cnt[23:8]
+                      : (file8 == UART_ST) ? {15'b0, uart_busy}
+                      : (file8 == CAN_CTRL)? {15'b0, can_busy}
+                      : dmem[file8[3:0]];
+    wire [15:0] rmw = (file8 == GPIO_OUT) ? {10'b0, leds_r} : rdval;
+
+    wire [16:0] sum_lw = {1'b0, W} + {1'b0, arg};
+    wire [16:0] sum_wf = {1'b0, W} + {1'b0, rdval};
+    wire [16:0] sub_lw = {1'b0, arg}   - {1'b0, W};
+    wire [16:0] sub_wf = {1'b0, rdval} - {1'b0, W};
+    wire [15:0] rlf_res = {rmw[14:0], Cf};
+    wire [15:0] rrf_res = {Cf, rmw[15:1]};
+
+    // --- Peripherie-Module ---
+    uart_tx #(.DIVISOR(234)) u_uart (.clk(clk27), .start(uart_start), .data(uart_byte), .tx(uart), .busy(uart_busy));
+    can_tx  #(.DIV(54))      u_can  (.clk(clk27), .rst(1'b0), .start(can_start), .id(can_id),
+                                     .dlc(can_dlc), .data(can_data), .can(can), .busy(can_busy), .done(), .bitstb());
+
+    task wmem(input [7:0] f, input [15:0] v);
+        begin
+            case (f)
+                GPIO_OUT: leds_r <= v[5:0];
+                TMR:      tmr_cnt <= 24'd0;
+                UART_TX:  begin uart_byte <= v[7:0]; uart_start <= 1'b1; end
+                CAN_ID:   can_id  <= v[10:0];
+                CAN_DLC:  can_dlc <= v[3:0];
+                CAN_D0:   can_data[15:0]  <= v;
+                CAN_D1:   can_data[31:16] <= v;
+                CAN_D2:   can_data[47:32] <= v;
+                CAN_D3:   can_data[63:48] <= v;
+                CAN_CTRL: if (v[0]) can_start <= 1'b1;
+                default:  dmem[f[3:0]] <= v;
+            endcase
+        end
+    endtask
+
+    always @(posedge clk27) begin
+        tmr_cnt    <= tmr_cnt + 24'd1;
+        uart_start <= 1'b0;
+        can_start  <= 1'b0;
+        case (state)
+        1'b0: begin ir <= rom[pc]; state <= 1'b1; end
+        1'b1: begin
+            state <= 1'b0;
+            pc <= pc + 8'd1;
+            case (op)
+                MOVLW: W <= arg;
+                MOVWF: wmem(file8, W);
+                MOVF:  begin W <= rdval; Zf <= (rdval == 16'h0); end
+                ADDLW: begin W <= sum_lw[15:0]; Cf <= sum_lw[16]; Zf <= (sum_lw[15:0] == 16'h0); end
+                ADDWF: begin W <= sum_wf[15:0]; Cf <= sum_wf[16]; Zf <= (sum_wf[15:0] == 16'h0); end
+                SUBLW: begin W <= sub_lw[15:0]; Cf <= ~sub_lw[16]; Zf <= (sub_lw[15:0] == 16'h0); end
+                SUBWF: begin W <= sub_wf[15:0]; Cf <= ~sub_wf[16]; Zf <= (sub_wf[15:0] == 16'h0); end
+                ANDLW: begin W <= W & arg; Zf <= ((W & arg) == 16'h0); end
+                IORLW: begin W <= W | arg; Zf <= ((W | arg) == 16'h0); end
+                XORLW: begin W <= W ^ arg; Zf <= ((W ^ arg) == 16'h0); end
+                INCF:  begin wmem(file8, rdval + 16'd1); Zf <= ((rdval + 16'd1) == 16'h0); end
+                DECF:  begin wmem(file8, rdval - 16'd1); Zf <= ((rdval - 16'd1) == 16'h0); end
+                GOTO:  pc <= arg[7:0];
+                BZ:    if (Zf)  pc <= arg[7:0];
+                BNZ:   if (!Zf) pc <= arg[7:0];
+                BC:    if (Cf)  pc <= arg[7:0];
+                BNC:   if (!Cf) pc <= arg[7:0];
+                CALL:  begin stackmem[sp] <= pc + 8'd1; sp <= sp + 3'd1; pc <= arg[7:0]; end
+                RET:   begin sp <= sp - 3'd1; pc <= stackmem[sp - 3'd1]; end
+                CLRW:  begin W <= 16'h0; Zf <= 1'b1; end
+                CLRF:  begin wmem(file8, 16'h0); Zf <= 1'b1; end
+                BSF:   wmem(file8, rmw | (16'd1 << bitn));
+                BCF:   wmem(file8, rmw & ~(16'd1 << bitn));
+                BTFSS: if (rmw[bitn])  pc <= pc + 8'd2;
+                BTFSC: if (!rmw[bitn]) pc <= pc + 8'd2;
+                RLF:   begin wmem(file8, rlf_res); Cf <= rmw[15]; end
+                RRF:   begin wmem(file8, rrf_res); Cf <= rmw[0]; end
+                HALT:  pc <= pc;
+                default: ;
+            endcase
+        end
+        endcase
+    end
+endmodule
+
+// -------- einfacher UART-Sender (8N1) --------
+module uart_tx #(parameter DIVISOR = 234) (
+    input  wire clk, input wire start, input wire [7:0] data,
+    output reg tx, output wire busy
+);
+    reg [31:0] clkcnt = 0; reg [3:0] bitidx = 0;
+    reg [9:0] frame = 10'h3FF; reg sending = 1'b0;
+    assign busy = sending;
+    initial tx = 1'b1;
+    always @(posedge clk) begin
+        if (!sending) begin
+            tx <= 1'b1;
+            if (start) begin frame <= {1'b1, data, 1'b0}; bitidx <= 0; clkcnt <= 0; sending <= 1'b1; end
+        end else begin
+            tx <= frame[bitidx];
+            if (clkcnt == DIVISOR - 1) begin
+                clkcnt <= 0;
+                if (bitidx == 4'd9) sending <= 1'b0; else bitidx <= bitidx + 4'd1;
+            end else clkcnt <= clkcnt + 1;
+        end
+    end
+endmodule

@@ -60,6 +60,7 @@
           <button data-tab="sim">Simulator / Debugger</button>
           <button data-tab="riscv">RISC-V</button>
           <button data-tab="mcu">MCU (PIC8)</button>
+          <button data-tab="mcu16">MCU16 (CAN)</button>
           <button data-tab="prog">Programmer</button>
           <button data-tab="serial">Seriell-Monitor</button>
         </div>
@@ -136,6 +137,25 @@
             </div>
           </div>
 
+          <div class="tabpane" data-pane="mcu16">
+            <div class="row">
+              <strong>PIC16 · 16-Bit-MCU + CAN</strong>
+              <span class="hint">GPIO 0x10/0x11 · TMR 0x12 · UART 0x13/0x14 · CAN_ID 0x18, CAN_DLC 0x19, CAN_D0–D3 0x1A–0x1D, CAN_CTRL 0x1E</span>
+            </div>
+            <div class="row">
+              Beispiel: <select id="pic16-example"></select>
+              <button id="btn-pic16-asm">Assemblieren</button>
+              <button id="btn-pic16-build" class="accent">⚙ Bauen</button>
+              <label>Sim-Zyklen <input id="pic16-cycles" type="number" value="12000" style="width:80px" /></label>
+              <button id="btn-pic16-sim">▶ Simulieren</button>
+              <span id="pic16-status" class="hint"></span>
+            </div>
+            <div id="pic16-split">
+              <div class="rv-col"><div class="collabel">Assembler (16-Bit, bearbeitbar)</div><textarea id="pic16-src" spellcheck="false"></textarea></div>
+              <div class="rv-col"><div class="collabel">program.hex</div><textarea id="pic16-hex" spellcheck="false" placeholder="aus „Assemblieren“"></textarea></div>
+            </div>
+          </div>
+
           <div class="tabpane" data-pane="prog">
             <div class="row"><button id="btn-detect">Board erkennen</button>
               <button id="btn-prog-sram" class="accent">⚡ SRAM (flüchtig)</button>
@@ -209,6 +229,7 @@
   <script src="macros.js"></script>
   <script src="soc.js"></script>
   <script src="pic8.js"></script>
+  <script src="pic16.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

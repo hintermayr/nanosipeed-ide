@@ -224,6 +224,49 @@ ipcMain.handle('sim:run', async (_e, { verilog, testbench }) => {
   }
 });
 
+ipcMain.handle('pic16:build', async (_e, { cst, programHex }) => {
+  try {
+    const core = fs.readFileSync(path.join(__dirname, '..', 'cores', 'pic16.v'), 'utf8');
+    const can = fs.readFileSync(path.join(__dirname, '..', 'cores', 'can_tx.v'), 'utf8');
+    const fsFile = await toolchain.build(
+      {
+        dir: buildDir(),
+        files: [{ name: 'pic16.v', content: core }, { name: 'can_tx.v', content: can }],
+        extra: [{ name: 'program.hex', content: programHex || '' }],
+        top: 'pic16_top',
+        cst,
+        toolchainPath: config.toolchainPath,
+      },
+      log
+    );
+    return { ok: true, fsFile };
+  } catch (err) {
+    log(`\n✗ Fehler: ${err.message}\n`);
+    return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.handle('pic16:sim', async (_e, { testbench, programHex }) => {
+  try {
+    const core = fs.readFileSync(path.join(__dirname, '..', 'cores', 'pic16.v'), 'utf8');
+    const can = fs.readFileSync(path.join(__dirname, '..', 'cores', 'can_tx.v'), 'utf8');
+    const vcd = await toolchain.simulateFiles(
+      {
+        dir: buildDir(),
+        sources: [{ name: 'pic16.v', content: core }, { name: 'can_tx.v', content: can }, { name: 'tb.v', content: testbench }],
+        extra: [{ name: 'program.hex', content: programHex || '' }],
+        toolchainPath: config.toolchainPath,
+      },
+      log
+    );
+    lastVCD = vcd;
+    return { ok: true, vcd };
+  } catch (err) {
+    log(`\n✗ Fehler: ${err.message}\n`);
+    return { ok: false, error: err.message };
+  }
+});
+
 ipcMain.handle('pic8:build', async (_e, { cst, programHex }) => {
   try {
     const core = fs.readFileSync(path.join(__dirname, '..', 'cores', 'pic8.v'), 'utf8');

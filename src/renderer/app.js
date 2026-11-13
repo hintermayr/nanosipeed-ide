@@ -417,6 +417,52 @@ $('#btn-pic8-sim').onclick = async () => {
   }
 };
 
+// ---------------------------------------------------------------- MCU16 (PIC16 + CAN)
+$('#pic16-src').value = Pic16.EXAMPLES[0].code;
+const pic16Sel = $('#pic16-example');
+Pic16.EXAMPLES.forEach((ex) => {
+  const o = document.createElement('option');
+  o.value = ex.id; o.textContent = ex.name;
+  pic16Sel.appendChild(o);
+});
+pic16Sel.onchange = () => {
+  const ex = Pic16.EXAMPLES.find((e) => e.id === pic16Sel.value);
+  if (ex) { $('#pic16-src').value = ex.code; $('#pic16-hex').value = ''; }
+};
+function pic16Assemble() {
+  const r = Pic16.assemble($('#pic16-src').value);
+  const st = $('#pic16-status');
+  if (r.ok) { $('#pic16-hex').value = r.hex; st.textContent = `✓ ${r.words} Befehle assembliert`; return r.hex; }
+  st.textContent = '✗ ' + r.error;
+  return null;
+}
+$('#btn-pic16-asm').onclick = () => { pic16Assemble(); showTab('mcu16'); };
+$('#btn-pic16-build').onclick = async () => {
+  const hex = $('#pic16-hex').value.trim() || pic16Assemble();
+  if (!hex) { showTab('mcu16'); return; }
+  showTab('console');
+  logLine('\n──────── PIC16 bauen ────────\n');
+  const res = await api.buildPic16({ cst: Pic16.cst(), programHex: hex });
+  if (res.ok) logLine('\nBitstream fertig. Jetzt „Flash (SRAM)“ oder „In Flash“.\n');
+  else logLine(`\nPIC16-Build fehlgeschlagen: ${res.error}\n`);
+};
+$('#btn-pic16-sim').onclick = async () => {
+  const hex = pic16Assemble();
+  if (!hex) { showTab('mcu16'); return; }
+  const cycles = Number($('#pic16-cycles').value) || 12000;
+  showTab('console');
+  logLine('\n──────── PIC16 simulieren ────────\n');
+  const res = await api.simulatePic16({ testbench: Pic16.testbench(cycles), programHex: hex });
+  if (res.ok) {
+    lastParsed = Waveform.parseVCD(res.vcd);
+    if (api.storeVCD) api.storeVCD(res.vcd);
+    showTab('sim');
+    drawWaves();
+  } else {
+    logLine(`\nPIC16-Simulation fehlgeschlagen: ${res.error}\n`);
+  }
+};
+
 // ---------------------------------------------------------------- Programmer
 $('#btn-detect').onclick = async () => { showTab('console'); await api.detectBoard(); };
 $('#btn-open-build').onclick = () => { if (api.openBuildFolder) api.openBuildFolder(); };

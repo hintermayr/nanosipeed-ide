@@ -25,6 +25,7 @@ Technik: **Electron** (Desktop, Linux), reiner Vanilla-JS, keine nativen Abhäng
 | Debugger | eingebaut | Waveform-Viewer mit Zeit-Cursor + Signalwerte, Seriell-Monitor |
 | RISC-V | PicoRV32 + `riscv-gcc` | kompletten RV32I-SoC bauen, Firmware in C schreiben & flashen |
 | MCU | PIC8 (eigener Core) | 8-Bit-Mikrocontroller im PIC-Stil, **eingebauter Assembler** – kein externes Tool nötig |
+| MCU16 | PIC16 + CAN | 16-Bit-MCU mit Peripherie (GPIO/Timer/UART) und **CAN-2.0A-Sender** |
 
 ---
 
@@ -201,6 +202,27 @@ Assembler frei schreiben → **Assemblieren** (erzeugt `program.hex`) →
 
 ---
 
+## 16-Bit-Mikrocontroller mit CAN (PIC16)
+
+Der Tab **MCU16 (CAN)** erzeugt einen 16-Bit-PIC-Core mit Peripherie und einer
+CAN-Sendeschnittstelle. Gleicher Assembler-Stil wie beim PIC8, aber 16-bit.
+
+- **Peripherie (memory-mapped):** `GPIO_OUT` 0x10, `GPIO_IN` 0x11, `TMR` 0x12
+  (16-bit), `UART_TX` 0x13 / `UART_ST` 0x14, sowie die CAN-Register
+  `CAN_ID` 0x18, `CAN_DLC` 0x19, `CAN_D0`–`CAN_D3` 0x1A–0x1D (je 2 Bytes),
+  `CAN_CTRL` 0x1E (Schreiben von 1 startet das Senden, Lesen = busy).
+- **CAN:** `can_tx.v` erzeugt ein vollständiges CAN-2.0A-Datenframe (SOF,
+  11-Bit-ID, DLC, Daten, **CRC-15**, **Bit-Stuffing**, CRC-Delimiter, ACK, EOF)
+  auf einem Pin, Bitrate per Takt-Teiler. **Reine Sendeschnittstelle** (ein
+  Sender; keine Arbitrierung, keine Fehler-Frames, kein Empfänger). Für einen
+  realen Bus ist extern ein CAN-Transceiver nötig.
+
+> ✓ End-to-End verifiziert: Programm schreibt CAN-Register → `can_tx` sendet →
+> die abgetasteten Bits de-stuffen zu ID 0x123 / DLC 2 / Daten 0xAB 0xCD mit
+> gültiger CRC-15. PIC16+CAN besteht Synthese + P&R (≈977 LUT4).
+
+---
+
 ## Projektstruktur
 ```
 src/
@@ -209,6 +231,8 @@ src/
   cores/
     picorv32.v      mitgelieferter RISC-V-Core (ISC-Lizenz, YosysHQ)
     pic8.v          eigener 8-Bit-Mikrocontroller im PIC-Stil
+    pic16.v         16-Bit-PIC-MCU mit Peripherie (GPIO/Timer/UART/CAN)
+    can_tx.v        CAN-2.0A-Frame-Sender (CRC-15, Bit-Stuffing)
   renderer/  Oberfläche
     index.html, styles.css, app.js   UI & Verdrahtung
     editor.js       SVG-Schaltplan-Editor
@@ -217,6 +241,7 @@ src/
     waveform.js     VCD-Parser + Waveform-Viewer
     soc.js          RISC-V-SoC-Generator (Wrapper, CST, Firmware-Vorlage)
     pic8.js         PIC8-Assembler + CST/Testbench + Beispielprogramme
+    pic16.js        PIC16-Assembler (16-bit) + CST/Testbench + CAN-Beispiele
     project.js      Projekt-Format + Beispiel
 ```
 
