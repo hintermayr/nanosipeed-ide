@@ -23,10 +23,12 @@ function analyze(state) {
   });
 
   // 2) Mehrfach belegte Pins (echter CST-Konflikt)
+  const LEDBANK_PINS = ['15', '16', '17', '18', '19', '20'];
   const byPin = {};
-  blocks.filter((b) => BOARD_TYPES.includes(b.type)).forEach((b) => {
-    if (b.pin == null) return;
-    (byPin[b.pin] = byPin[b.pin] || []).push(b);
+  const addPin = (pin, b) => { (byPin[pin] = byPin[pin] || []).push(b); };
+  blocks.forEach((b) => {
+    if (BOARD_TYPES.includes(b.type) && b.pin != null) addPin(b.pin, b);
+    else if (b.type === 'ledbank') LEDBANK_PINS.forEach((p) => addPin(p, b));
   });
   Object.keys(byPin).forEach((pin) => {
     if (byPin[pin].length > 1) {
@@ -37,7 +39,7 @@ function analyze(state) {
 
   // 3) Doppelte Signalnamen (werden automatisch umbenannt)
   const bySig = {};
-  blocks.filter((b) => BOARD_TYPES.includes(b.type)).forEach((b) => {
+  blocks.filter((b) => BOARD_TYPES.includes(b.type) || b.type === 'ledbank').forEach((b) => {
     const s = (b.signal || '').trim();
     if (!s) return;
     (bySig[s] = bySig[s] || []).push(b);

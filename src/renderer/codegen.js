@@ -33,6 +33,7 @@ function generate(state) {
     if (b.type === 'clk27') topName[b.id] = uniq(sanitize(b.signal, 'clk'));
     else if (b.type === 'button') topName[b.id] = uniq(sanitize(b.signal, 'btn'));
     else if (b.type === 'led') topName[b.id] = uniq(sanitize(b.signal, 'led'));
+    else if (b.type === 'ledbank') topName[b.id] = uniq(sanitize(b.signal, 'leds'));
   });
 
   const outExpr = (b, port) => {
@@ -54,14 +55,16 @@ function generate(state) {
       case 'or3':
       case 'mux2':
       case 'mux4':
-      case 'cmpeq': return 'w_' + b.id;
+      case 'cmpeq':
+      case 'bitsel': return 'w_' + b.id;
       case 'hadd':
       case 'fadd':
       case 'demux2':
       case 'dec2': return 'w_' + b.id + '_' + port;
       case 'dff':
       case 'blink':
-      case 'tff': return 'q_' + b.id;
+      case 'tff':
+      case 'counter': return 'q_' + b.id;
       default: return "1'b0";
     }
   };
@@ -116,10 +119,37 @@ function generate(state) {
         }
         break;
       case 'led': {
-        outputs.push(topName[b.id]);
-        leds.push(topName[b.id]);
+        outputs.push({ name: topName[b.id], width: 1 });
+        leds.push({ name: topName[b.id], width: 1 });
         const src = srcOrDefault(b.id, 'd', label);
         tail.push(`assign ${topName[b.id]} = ${b.invert ? '~(' + src + ')' : src};`);
+        break;
+      }
+      case 'ledbank': {
+        const name = topName[b.id];
+        outputs.push({ name, width: 6 });
+        leds.push({ name, width: 6 });
+        const src = srcOrDefault(b.id, 'd', label);
+        decls.push(`wire [5:0] db_${b.id} = ${src};`);
+        tail.push(`assign ${name} = ${b.invert ? '~db_' + b.id : 'db_' + b.id};`);
+        break;
+      }
+      case 'counter': {
+        const clk = srcOrDefault(b.id, 'clk', label);
+        const W = Math.max(1, parseInt(b.bits || 4, 10));
+        const P = Math.max(0, parseInt(b.prescale != null ? b.prescale : 21, 10));
+        decls.push(`reg [${P + W - 1}:0] cnt_${b.id} = 0;`);
+        decls.push(`wire [${W - 1}:0] q_${b.id};`);
+        logic.push(`always @(posedge ${clk}) cnt_${b.id} <= cnt_${b.id} + 1'b1;`);
+        logic.push(`assign q_${b.id} = cnt_${b.id}[${P + W - 1}:${P}];`);
+        break;
+      }
+      case 'bitsel': {
+        const src = srcOrDefault(b.id, 'in', label);
+        const idx = Math.max(0, Math.min(parseInt(b.index || 0, 10), 31));
+        decls.push(`wire [31:0] bsin_${b.id} = ${src};`);
+        decls.push(`wire w_${b.id};`);
+        logic.push(`assign w_${b.id} = bsin_${b.id}[${idx}];`);
         break;
       }
       case 'not':
@@ -248,7 +278,7 @@ function generate(state) {
   // ---- Verilog zusammensetzen ----
   const ports = inputs
     .map((n) => `input  ${n}`)
-    .concat(outputs.map((n) => `output ${n}`));
+    .concat(outputs.map((o) => (o.width > 1 ? `output [${o.width - 1}:0] ${o.name}` : `output ${o.name}`)));
   const header =
     ports.length > 0
       ? `module top (\n  ${ports.join(',\n  ')}\n);`
@@ -286,6 +316,12 @@ function generate(state) {
       C.push(
         `IO_PORT "${name}" IO_TYPE=${Blocks.BOARD.ioType}${b.type === 'led' ? ' DRIVE=8' : ''};`
       );
+    } else if (b.type === 'ledbank') {
+      const name = topName[b.id];
+      Blocks.BOARD.ledPins.forEach((pin, i) => {
+        C.push(`IO_LOC  "${name}[${i}]" ${pin};`);
+        C.push(`IO_PORT "${name}[${i}]" IO_TYPE=${Blocks.BOARD.ioType} DRIVE=8;`);
+      });
     }
   });
   const cst = C.join('\n') + '\n';
@@ -308,12 +344,12 @@ function generateTestbench(state, cycles) {
   L.push('module tb;');
   clocks.forEach((c) => L.push(`  reg ${c} = 0;`));
   buttons.forEach((b) => L.push(`  reg ${b} = 1;      // Taster losgelassen (aktiv LOW)`));
-  leds.forEach((l) => L.push(`  wire ${l};`));
+  leds.forEach((o) => L.push(o.width > 1 ? `  wire [${o.width - 1}:0] ${o.name};` : `  wire ${o.name};`));
 
   const conns = []
     .concat(clocks.map((c) => `.${c}(${c})`))
     .concat(buttons.map((b) => `.${b}(${b})`))
-    .concat(leds.map((l) => `.${l}(${l})`));
+    .concat(leds.map((o) => `.${o.name}(${o.name})`));
   L.push('');
   L.push(`  top dut (${conns.join(', ')});`);
   L.push('');

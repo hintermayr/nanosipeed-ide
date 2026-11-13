@@ -235,6 +235,38 @@ const BLOCK_DEFS = {
     make: () => ({}),
   },
 
+  // ---------------- Busse (Mehrbit) ----------------
+  counter: {
+    label: 'Zähler',
+    category: 'Bus',
+    color: '#1a9b8a',
+    ports: [{ name: 'clk', dir: 'in' }, { name: 'q', dir: 'out', bus: true }],
+    props: [
+      { key: 'bits', label: 'Breite (Bits)', type: 'number' },
+      { key: 'prescale', label: 'Vorteiler-Bits (Tempo)', type: 'number' },
+    ],
+    make: () => ({ bits: 6, prescale: 21 }),
+  },
+  ledbank: {
+    label: 'LED-Bank (6)',
+    category: 'Bus',
+    color: '#1a9b8a',
+    ports: [{ name: 'd', dir: 'in', bus: true }],
+    props: [
+      { key: 'signal', label: 'Signalname', type: 'text' },
+      { key: 'invert', label: 'Aktiv-LOW (1 = LED an)', type: 'bool' },
+    ],
+    make: () => ({ signal: 'leds', invert: true }),
+  },
+  bitsel: {
+    label: 'Bit-Auswahl',
+    category: 'Bus',
+    color: '#1a9b8a',
+    ports: [{ name: 'in', dir: 'in', bus: true }, { name: 'y', dir: 'out' }],
+    props: [{ key: 'index', label: 'Bit-Index', type: 'number' }],
+    make: () => ({ index: 0 }),
+  },
+
   // ---------------- Sequentiell ----------------
   dff: {
     label: 'D-Flipflop',
@@ -263,7 +295,7 @@ const BLOCK_DEFS = {
   },
 };
 
-const CATEGORIES = ['Board', 'Logik', 'Makros', 'Sequentiell'];
+const CATEGORIES = ['Board', 'Logik', 'Makros', 'Bus', 'Sequentiell'];
 
 function getDef(type) {
   return BLOCK_DEFS[type];

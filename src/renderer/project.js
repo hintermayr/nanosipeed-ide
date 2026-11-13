@@ -95,8 +95,24 @@ function exampleToggle() {
   );
 }
 
+// 9) Binärzähler auf den LEDs (Bus): 27 MHz -> Zähler(6) -> LED-Bank
+function exampleCounterLeds() {
+  return P(
+    [
+      clk('b1', 70, 170),
+      { id: 'b2', type: 'counter', x: 330, y: 150, bits: 6, prescale: 21 },
+      { id: 'b3', type: 'ledbank', x: 610, y: 160, signal: 'leds', invert: true },
+    ],
+    [
+      w('w1', 'b1', 'clk', 'b2', 'clk'),
+      w('w2', 'b2', 'q', 'b3', 'd'),
+    ]
+  );
+}
+
 const EXAMPLES = [
   { id: 'blinky', name: 'Blinky (LED blinkt)', build: exampleBlinky },
+  { id: 'counterleds', name: 'Binärzähler auf LEDs (Bus)', build: exampleCounterLeds },
   { id: 'button', name: 'Taster schaltet LED', build: exampleButton },
   { id: 'and', name: 'UND-Gatter (2 Taster)', build: exampleAnd },
   { id: 'or', name: 'ODER-Gatter (2 Taster)', build: exampleOr },

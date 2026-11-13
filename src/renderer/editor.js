@@ -250,10 +250,11 @@ function createEditor(svg, hooks) {
     def.ports.forEach((p) => {
       const pos = portPos(b, p.name);
       const lx = pos.x - b.x, ly = pos.y - b.y;
-      const c = el('circle', {
-        cx: lx, cy: ly, r: PR, fill: p.dir === 'out' ? '#8fb7ff' : '#0e9f6e',
-        stroke: '#11151c', 'stroke-width': 1.5, style: 'cursor:crosshair',
-      });
+      const fill = p.dir === 'out' ? '#8fb7ff' : '#0e9f6e';
+      // Bus-Ports als Quadrat, 1-Bit-Ports als Kreis
+      const c = p.bus
+        ? el('rect', { x: lx - PR, y: ly - PR, width: 2 * PR, height: 2 * PR, rx: 1, fill, stroke: '#11151c', 'stroke-width': 1.5, style: 'cursor:crosshair' })
+        : el('circle', { cx: lx, cy: ly, r: PR, fill, stroke: '#11151c', 'stroke-width': 1.5, style: 'cursor:crosshair' });
       c.addEventListener('mousedown', (e) => { e.stopPropagation(); if (e.button === 0) onPortDown(b, p, e); });
       c.addEventListener('mouseup', (e) => { e.stopPropagation(); onPortUp(b, p); });
       g.appendChild(c);
@@ -269,7 +270,8 @@ function createEditor(svg, hooks) {
   }
 
   function subtitle(b, def) {
-    if (b.type === 'led' || b.type === 'button') return `${def.label} ${b.signal || ''}`.trim();
+    if (b.type === 'led' || b.type === 'button' || b.type === 'ledbank') return `${def.label} ${b.signal || ''}`.trim();
+    if (b.type === 'counter') return `${def.label} [${b.bits || 4}]`;
     return def.label;
   }
 
