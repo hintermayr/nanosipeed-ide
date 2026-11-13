@@ -59,6 +59,7 @@
           <button data-tab="macros">Eigene Makros</button>
           <button data-tab="sim">Simulator / Debugger</button>
           <button data-tab="riscv">RISC-V</button>
+          <button data-tab="mcu">MCU (PIC8)</button>
           <button data-tab="prog">Programmer</button>
           <button data-tab="serial">Seriell-Monitor</button>
         </div>
@@ -113,6 +114,25 @@
             <div id="riscv-split">
               <div class="rv-col"><div class="collabel">firmware.c (bearbeitbar) &nbsp; Beispiel: <select id="fw-example"></select></div><textarea id="soc-c" spellcheck="false"></textarea></div>
               <div class="rv-col"><div class="collabel">firmware.hex (aus „Firmware compilieren“ oder eingefügt)</div><textarea id="soc-hex" spellcheck="false" placeholder="ein 32-Bit-Wort (8 Hex-Ziffern) pro Zeile"></textarea></div>
+            </div>
+          </div>
+
+          <div class="tabpane" data-pane="mcu">
+            <div class="row">
+              <strong>PIC8 · 8-Bit-Mikrocontroller</strong>
+              <span class="hint">GPIO_OUT @0x10 (LEDs) · GPIO_IN @0x11 (Taster) · Register 0x00–0x0F · eingebauter Assembler</span>
+            </div>
+            <div class="row">
+              Beispiel: <select id="pic8-example"></select>
+              <button id="btn-pic8-asm">Assemblieren</button>
+              <button id="btn-pic8-build" class="accent">⚙ Bauen</button>
+              <label>Sim-Zyklen <input id="pic8-cycles" type="number" value="8000" style="width:80px" /></label>
+              <button id="btn-pic8-sim">▶ Simulieren</button>
+              <span id="pic8-status" class="hint"></span>
+            </div>
+            <div id="pic8-split">
+              <div class="rv-col"><div class="collabel">Assembler (bearbeitbar)</div><textarea id="pic8-src" spellcheck="false"></textarea></div>
+              <div class="rv-col"><div class="collabel">program.hex</div><textarea id="pic8-hex" spellcheck="false" placeholder="aus „Assemblieren“"></textarea></div>
             </div>
           </div>
 
@@ -188,6 +208,7 @@
   <script src="pinout.js"></script>
   <script src="macros.js"></script>
   <script src="soc.js"></script>
+  <script src="pic8.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

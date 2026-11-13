@@ -24,6 +24,7 @@ Technik: **Electron** (Desktop, Linux), reiner Vanilla-JS, keine nativen Abhäng
 | Simulator | `iverilog` + `vvp` | automatische Testbench → `sim.vcd` |
 | Debugger | eingebaut | Waveform-Viewer mit Zeit-Cursor + Signalwerte, Seriell-Monitor |
 | RISC-V | PicoRV32 + `riscv-gcc` | kompletten RV32I-SoC bauen, Firmware in C schreiben & flashen |
+| MCU | PIC8 (eigener Core) | 8-Bit-Mikrocontroller im PIC-Stil, **eingebauter Assembler** – kein externes Tool nötig |
 
 ---
 
@@ -176,6 +177,26 @@ mitgeliefert.
 
 ---
 
+## 8-Bit-Mikrocontroller (PIC8)
+
+Der Tab **MCU (PIC8)** erzeugt einen kompakten 8-Bit-Mikrocontroller im PIC-Stil –
+mit **eingebautem Assembler** (kein externes Tool nötig, anders als beim RISC-V-SoC).
+
+- **Architektur:** Akku-Register `W`, Harvard (256×16 Programm-ROM + 16 Datenregister
+  `0x00–0x0F`), 8-stufiger Call-Stack, 2 Takte pro Befehl.
+- **IO:** `GPIO_OUT` = `0x10` (6 LEDs), `GPIO_IN` = `0x11` (2 Taster, gedrückt = 1).
+- **Befehle:** MOVLW/MOVWF/MOVF, ADDLW/ADDWF/SUBLW/SUBWF, ANDLW/IORLW/XORLW,
+  INCF/DECF, GOTO, BZ/BNZ/BC/BNC, CALL/RET, CLRW/CLRF, NOP, HALT. Labels & `;`-Kommentare.
+
+**Ablauf:** Tab **MCU** öffnen → Beispiel wählen (Zähler, Lauflicht, Taster) oder
+Assembler frei schreiben → **Assemblieren** (erzeugt `program.hex`) →
+**Bauen** (Bitstream) oder **Simulieren** (Wellenform) → **Flashen**.
+
+> ✓ End-to-End verifiziert: Assembler → Simulation (Zähler läuft, LEDs zählen) →
+> Synthese → P&R (≈435 LUT4, ROM in 1 BSRAM). PIC8-Core: `src/cores/pic8.v`.
+
+---
+
 ## Projektstruktur
 ```
 src/
@@ -183,6 +204,7 @@ src/
     main.js, preload.js, toolchain.js
   cores/
     picorv32.v      mitgelieferter RISC-V-Core (ISC-Lizenz, YosysHQ)
+    pic8.v          eigener 8-Bit-Mikrocontroller im PIC-Stil
   renderer/  Oberfläche
     index.html, styles.css, app.js   UI & Verdrahtung
     editor.js       SVG-Schaltplan-Editor
@@ -190,6 +212,7 @@ src/
     codegen.js      Schaltplan → Verilog + .cst + Testbench
     waveform.js     VCD-Parser + Waveform-Viewer
     soc.js          RISC-V-SoC-Generator (Wrapper, CST, Firmware-Vorlage)
+    pic8.js         PIC8-Assembler + CST/Testbench + Beispielprogramme
     project.js      Projekt-Format + Beispiel
 ```
 

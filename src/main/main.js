@@ -224,6 +224,47 @@ ipcMain.handle('sim:run', async (_e, { verilog, testbench }) => {
   }
 });
 
+ipcMain.handle('pic8:build', async (_e, { cst, programHex }) => {
+  try {
+    const core = fs.readFileSync(path.join(__dirname, '..', 'cores', 'pic8.v'), 'utf8');
+    const fsFile = await toolchain.build(
+      {
+        dir: buildDir(),
+        files: [{ name: 'pic8.v', content: core }],
+        extra: [{ name: 'program.hex', content: programHex || '' }],
+        top: 'pic8_top',
+        cst,
+        toolchainPath: config.toolchainPath,
+      },
+      log
+    );
+    return { ok: true, fsFile };
+  } catch (err) {
+    log(`\n✗ Fehler: ${err.message}\n`);
+    return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.handle('pic8:sim', async (_e, { testbench, programHex }) => {
+  try {
+    const core = fs.readFileSync(path.join(__dirname, '..', 'cores', 'pic8.v'), 'utf8');
+    const vcd = await toolchain.simulateFiles(
+      {
+        dir: buildDir(),
+        sources: [{ name: 'pic8.v', content: core }, { name: 'tb.v', content: testbench }],
+        extra: [{ name: 'program.hex', content: programHex || '' }],
+        toolchainPath: config.toolchainPath,
+      },
+      log
+    );
+    lastVCD = vcd;
+    return { ok: true, vcd };
+  } catch (err) {
+    log(`\n✗ Fehler: ${err.message}\n`);
+    return { ok: false, error: err.message };
+  }
+});
+
 ipcMain.handle('soc:sim', async (_e, { socVerilog, testbench, firmwareHex }) => {
   try {
     const corePath = path.join(__dirname, '..', 'cores', 'picorv32.v');
