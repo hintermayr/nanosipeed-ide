@@ -31,6 +31,7 @@
     <div class="spacer"></div>
     <div id="toolchain-status" class="tc" title="Toolchain-Status">Toolchain: …</div>
     <button id="btn-toolchain">Toolchain…</button>
+    <button id="btn-help" title="Tastenkürzel & Bedienung (F1)">?</button>
   </header>
 
   <div id="warn-bar" class="hidden"></div>
@@ -154,6 +155,27 @@
     <span id="sb-zoom">Zoom: 100 %</span>
     <span id="sb-tc">Toolchain: …</span>
   </footer>
+
+  <div id="help-overlay" class="hidden">
+    <div class="help-box">
+      <h3>Tastenkürzel &amp; Bedienung</h3>
+      <table>
+        <tr><td class="k">Strg&nbsp;+&nbsp;Z / Y</td><td>Rückgängig / Wiederholen</td></tr>
+        <tr><td class="k">Strg&nbsp;+&nbsp;C / V / D</td><td>Kopieren / Einfügen / Duplizieren</td></tr>
+        <tr><td class="k">Strg&nbsp;+&nbsp;A</td><td>Alles auswählen</td></tr>
+        <tr><td class="k">Entf / Rücktaste</td><td>Auswahl löschen</td></tr>
+        <tr><td class="k">Esc</td><td>Auswahl aufheben / Hilfe schließen</td></tr>
+        <tr><td class="k">Pfeiltasten</td><td>Auswahl verschieben (Umschalt = 1&nbsp;px)</td></tr>
+        <tr><td class="k">Umschalt&nbsp;+&nbsp;Klick</td><td>Mehrfachauswahl</td></tr>
+        <tr><td class="k">Ziehen (leer)</td><td>Auswahl-Rahmen aufziehen</td></tr>
+        <tr><td class="k">Strg&nbsp;+&nbsp;Mausrad</td><td>Zeichenfläche zoomen</td></tr>
+        <tr><td class="k">Mittlere Maustaste</td><td>Zeichenfläche schwenken</td></tr>
+        <tr><td class="k">Rechtsklick</td><td>Kontextmenü</td></tr>
+        <tr><td class="k">Ausgang → Eingang ziehen</td><td>Draht verbinden</td></tr>
+      </table>
+      <button id="help-close">Schließen</button>
+    </div>
+  </div>
 
   <div id="ctxmenu" class="ctxmenu hidden"></div>
 

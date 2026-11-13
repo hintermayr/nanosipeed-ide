@@ -41,6 +41,16 @@ button.accent:hover { background: #3b78ea; }
 #statusbar #sb-tc.ok { color: #58d39b; }
 #statusbar #sb-tc.bad { color: #ec8a8a; }
 
+/* Schnellhilfe-Overlay */
+#help-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 2000; display: flex; align-items: center; justify-content: center; }
+#help-overlay.hidden { display: none; }
+.help-box { background: #1b212c; border: 1px solid #3a4557; border-radius: 10px; padding: 20px 24px; max-width: 560px; width: 90%; max-height: 80vh; overflow: auto; box-shadow: 0 10px 40px rgba(0,0,0,.5); }
+.help-box h3 { margin: 0 0 12px; color: #fff; }
+.help-box table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.help-box td { padding: 5px 8px; border-bottom: 1px solid #262e3b; color: #cbd5e3; }
+.help-box td.k { color: #8fb7ff; font-family: monospace; white-space: nowrap; width: 42%; }
+.help-box button { margin-top: 14px; }
+
 /* Kontextmenü */
 .ctxmenu { position: fixed; z-index: 1000; background: #222b38; border: 1px solid #3a4557; border-radius: 6px; padding: 4px; min-width: 150px; box-shadow: 0 6px 20px rgba(0,0,0,.45); }
 .ctxitem { padding: 6px 12px; font-size: 12.5px; color: #dbe3ef; border-radius: 4px; cursor: pointer; }

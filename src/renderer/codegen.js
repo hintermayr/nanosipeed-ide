@@ -61,12 +61,14 @@ function generate(state) {
       case 'busor':
       case 'busxor':
       case 'busmux2':
-      case 'buscmpeq': return 'w_' + b.id;
+      case 'buscmpeq':
+      case 'busshift': return 'w_' + b.id;
       case 'hadd':
       case 'fadd':
       case 'demux2':
       case 'dec2':
-      case 'busadd': return 'w_' + b.id + '_' + port;
+      case 'busadd':
+      case 'bussub': return 'w_' + b.id + '_' + port;
       case 'dff':
       case 'blink':
       case 'tff':
@@ -214,6 +216,26 @@ function generate(state) {
         decls.push(`wire [${W - 1}:0] bb_${b.id} = ${srcOrDefault(b.id, 'b', label)};`);
         decls.push(`wire w_${b.id};`);
         logic.push(`assign w_${b.id} = (aa_${b.id} == bb_${b.id});`);
+        break;
+      }
+      case 'bussub': {
+        const W = Math.max(1, parseInt(b.bits || 6, 10));
+        decls.push(`wire [${W - 1}:0] aa_${b.id} = ${srcOrDefault(b.id, 'a', label)};`);
+        decls.push(`wire [${W - 1}:0] bb_${b.id} = ${srcOrDefault(b.id, 'b', label)};`);
+        decls.push(`wire [${W}:0] diff_${b.id} = {1'b0, aa_${b.id}} - {1'b0, bb_${b.id}};`);
+        decls.push(`wire [${W - 1}:0] w_${b.id}_d;`);
+        decls.push(`wire w_${b.id}_bout;`);
+        logic.push(`assign w_${b.id}_d = diff_${b.id}[${W - 1}:0];`);
+        logic.push(`assign w_${b.id}_bout = diff_${b.id}[${W}];`);
+        break;
+      }
+      case 'busshift': {
+        const W = Math.max(1, parseInt(b.bits || 6, 10));
+        const amt = Math.max(0, parseInt(b.amount != null ? b.amount : 1, 10));
+        const op = b.left ? '<<' : '>>';
+        decls.push(`wire [${W - 1}:0] sin_${b.id} = ${srcOrDefault(b.id, 'in', label)};`);
+        decls.push(`wire [${W - 1}:0] w_${b.id};`);
+        logic.push(`assign w_${b.id} = sin_${b.id} ${op} ${amt};`);
         break;
       }
       case 'not':

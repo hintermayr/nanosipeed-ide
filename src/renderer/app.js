@@ -79,6 +79,18 @@ function hideCtx() { $('#ctxmenu').classList.add('hidden'); }
 window.addEventListener('mousedown', (e) => { if (!e.target.closest('#ctxmenu')) hideCtx(); });
 window.addEventListener('scroll', hideCtx, true);
 
+// ---------------------------------------------------------------- Schnellhilfe
+const helpOverlay = $('#help-overlay');
+function toggleHelp() { helpOverlay.classList.toggle('hidden'); }
+$('#btn-help').onclick = toggleHelp;
+$('#help-close').onclick = () => helpOverlay.classList.add('hidden');
+helpOverlay.addEventListener('mousedown', (e) => { if (e.target === helpOverlay) helpOverlay.classList.add('hidden'); });
+window.addEventListener('keydown', (e) => {
+  const inField = document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
+  if (e.key === 'F1' || (e.key === '?' && !inField)) { e.preventDefault(); toggleHelp(); }
+  else if (e.key === 'Escape') helpOverlay.classList.add('hidden');
+});
+
 // ---------------------------------------------------------------- Palette
 function buildPalette() {
   const list = $('#palette-list');

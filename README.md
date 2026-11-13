@@ -80,9 +80,12 @@ sudo usermod -aG dialout $USER   # danach neu anmelden
 - **Makros:** MUX 2:1, MUX 4:1, DEMUX 1:2, Dekoder 2→4, Vergleicher (=),
   Halbaddierer, Volladdierer, T-Flipflop
 - **Bus (Mehrbit):** Zähler (N-Bit, mit Vorteiler), LED-Bank (6-Bit → alle LEDs),
-  Bit-Auswahl (Bus → 1 Bit), Bus-Register (N-Bit DFF), Addierer (N-Bit, mit
-  Carry-Ausgang), Bus-Konstante, Bus-AND/OR/XOR, Bus-MUX 2:1, Bus-Vergleicher (=).
-  Bus-Ports sind als Quadrate dargestellt.
+  Bit-Auswahl (Bus → 1 Bit), Bus-Register (N-Bit DFF), Addierer & Subtrahierer
+  (N-Bit, mit Carry/Borrow), Shifter (links/rechts), Bus-Konstante,
+  Bus-AND/OR/XOR, Bus-MUX 2:1, Bus-Vergleicher (=). Bus-Ports als Quadrate.
+
+Der Button **?** oben rechts (oder **F1**) öffnet eine Übersicht aller
+Tastenkürzel und Maus-Gesten.
 - **Sequentiell:** D-Flipflop, Blinker (Taktteiler, Bit-Breite einstellbar)
 
 Das Beispiel **„Binärzähler auf LEDs"** zeigt einen 6-Bit-Zähler direkt auf den

@@ -332,6 +332,25 @@ const BLOCK_DEFS = {
     props: [{ key: 'bits', label: 'Breite (Bits)', type: 'number' }],
     make: () => ({ bits: 6 }),
   },
+  bussub: {
+    label: 'Subtrahierer', category: 'Bus', color: '#1a9b8a',
+    ports: [
+      { name: 'a', dir: 'in', bus: true }, { name: 'b', dir: 'in', bus: true },
+      { name: 'd', dir: 'out', bus: true }, { name: 'bout', dir: 'out' },
+    ],
+    props: [{ key: 'bits', label: 'Breite (Bits)', type: 'number' }],
+    make: () => ({ bits: 6 }),
+  },
+  busshift: {
+    label: 'Shifter', category: 'Bus', color: '#1a9b8a',
+    ports: [{ name: 'in', dir: 'in', bus: true }, { name: 'out', dir: 'out', bus: true }],
+    props: [
+      { key: 'bits', label: 'Breite (Bits)', type: 'number' },
+      { key: 'amount', label: 'Verschiebung', type: 'number' },
+      { key: 'left', label: 'Nach links (sonst rechts)', type: 'bool' },
+    ],
+    make: () => ({ bits: 6, amount: 1, left: false }),
+  },
 
   // ---------------- Sequentiell ----------------
   dff: {
