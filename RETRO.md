@@ -53,6 +53,49 @@ Ein Gerüst mit:
 
 ---
 
+## HDMI-Videoausgang (`src/cores/hdmi.v` + `tmds_encoder.v`)
+
+Funktionierender HDMI/DVI-Ausgang über die **offene Toolchain** – die Grundlage
+für den Bildschirm eines Retro-Rechners.
+
+- **Auflösung:** 640×480@60 (negative Syncs). Testbild: Farbverlauf.
+- **Takte:** `rPLL` erzeugt aus 27 MHz den 5×-Serialtakt **126 MHz**
+  (×14/3: IDIV_SEL=2, FBDIV_SEL=13, ODIV_SEL=8), `CLKDIV` ÷5 → **25,2 MHz**
+  Pixeltakt.
+- **Kodierung:** `tmds_encoder.v` – DVI-1.0-8b/10b (DC-ausgeglichen, geprüft:
+  korrekte Steuercodes, Disparität auf ±8 beschränkt). Blau-Kanal trägt
+  HSYNC/VSYNC.
+- **Serialisierung:** Gowin **OSER10** (10:1) → **TLVDS_OBUF** (echte
+  differenzielle Pins). Alle Primitive werden von apicula/nextpnr-himbaechel
+  unterstützt.
+- **Pins (Tang Nano 20K, True-LVDS-Paare):** clk 33/34, data0 35/36,
+  data1 37/38, data2 39/40 (p/n).
+
+**Bauen:**
+```bash
+yosys -p "read_verilog src/cores/hdmi.v src/cores/tmds_encoder.v; synth_gowin -top hdmi -json hdmi.json"
+nextpnr-himbaechel --json hdmi.json --write hdmi_pnr.json \
+  --device "GW2AR-LV18QN88C8/I7" --vopt family=GW2A-18C --vopt cst=hdmi.cst
+gowin_pack -d GW2A-18C -o hdmi.fs hdmi_pnr.json
+openFPGALoader -b tangnano20k hdmi.fs
+```
+Mit diesem CST (`hdmi.cst`):
+```
+IO_LOC "clk27" 4;
+IO_PORT "clk27" IO_TYPE=LVCMOS33;
+IO_LOC "tmds_clk_p" 33,34;
+IO_LOC "tmds_d0_p" 35,36;
+IO_LOC "tmds_d1_p" 37,38;
+IO_LOC "tmds_d2_p" 39,40;
+IO_LOC "led[0]" 15; IO_LOC "led[1]" 16; IO_LOC "led[2]" 17;
+IO_LOC "led[3]" 18; IO_LOC "led[4]" 19; IO_LOC "led[5]" 20;
+```
+Status-LED5 = PLL eingerastet. **Nächster Schritt für einen Rechner:** statt des
+Testbilds einen **Textmodus** (Zeichen-ROM + Bildspeicher) bzw. den ZX81-/C64-
+Framebuffer an die RGB-Erzeugung anschließen.
+
+---
+
 ## C64 – Einordnung (nicht gescaffolded)
 
 Ein C64 ist deutlich größer als ein ZX81:

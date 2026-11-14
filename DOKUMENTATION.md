@@ -528,8 +528,11 @@ install.sh / uninstall.sh   Desktop-Integration
   Toolchain noch nicht integriert.
 - CAN ohne Arbitrierung/Fehler-Frames (Sender + Empfänger, kein voller MAC).
 - SD-Controller nur gegen ein Modell simuliert; realer Kartentest offen.
+- **HDMI-Videoausgang:** funktioniert (`src/cores/hdmi.v` + `tmds_encoder.v`,
+  640×480@60-Testbild über TMDS/OSER10/TLVDS, geprüft bis Bitstream). Siehe
+  **RETRO.md**. Das ist die Video-Grundlage für einen Bildschirm-Rechner; ein
+  Text-/Framebuffer-Modus ist noch zu ergänzen.
 - **Retro-Computer (ZX81/C64):** ein ZX81-Integrationsgerüst liegt in
   `src/cores/zx81.v`, die Anleitung in **RETRO.md**. Es braucht einen externen
-  Z80-Core (tv80) und einen eigenen ROM-Dump; Video/ULA sind noch zu ergänzen.
-  Der C64 ist nur eingeordnet (zu groß für einen Neubau). ROMs sind geschützt
-  und nicht enthalten.
+  Z80-Core (tv80) und einen eigenen ROM-Dump. Der C64 ist nur eingeordnet (zu
+  groß für einen Neubau). ROMs sind geschützt und nicht enthalten.
