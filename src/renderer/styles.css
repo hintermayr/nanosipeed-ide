@@ -161,6 +161,16 @@ body.wavewin { height: 100vh; display: flex; flex-direction: column; padding: 10
 .macro-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 8px; border: 1px solid #262e3b; border-radius: 6px; margin-bottom: 6px; font-size: 12px; }
 .macro-item button { padding: 1px 9px; }
 
+/* Hilfe-Tab */
+.help-doc { max-width: 820px; font-size: 13px; line-height: 1.55; color: #cbd5e3; }
+.help-doc h2 { color: #fff; margin: 2px 0 6px; font-size: 18px; }
+.help-doc h3 { color: #8fb7ff; margin: 18px 0 6px; font-size: 14px; border-bottom: 1px solid #262e3b; padding-bottom: 4px; }
+.help-doc p { margin: 6px 0; }
+.help-doc ul, .help-doc ol { margin: 6px 0 6px 20px; padding: 0; }
+.help-doc li { margin: 4px 0; }
+.help-doc code { background: #1b212c; border: 1px solid #2a3240; border-radius: 4px; padding: 0 4px; font-family: "JetBrains Mono", Consolas, monospace; font-size: 12px; color: #8fb7ff; }
+.help-doc b { color: #e4e9f1; }
+
 /* Analyse */
 #analyze-out { font-size: 12.5px; }
 .an-h { margin: 14px 2px 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: #8b97a8; }

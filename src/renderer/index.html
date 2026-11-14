@@ -52,6 +52,7 @@
 
       <div id="dock">
         <div class="tabs" id="dock-tabs">
+          <button data-tab="help">Hilfe</button>
           <button data-tab="console" class="active">Konsole</button>
           <button data-tab="verilog">Verilog</button>
           <button data-tab="cst">Constraints</button>
@@ -69,6 +70,63 @@
         </div>
 
         <div class="tab-body">
+          <div class="tabpane" data-pane="help"><div id="help-doc" class="help-doc">
+            <h2>NanoSipeed IDE – Hilfe</h2>
+            <p class="muted">Grafische IDE für das Sipeed Tang Nano 20K (Gowin GW2AR-18C) mit offener Toolchain: Yosys → nextpnr-himbaechel → apicula → openFPGALoader, Simulation mit Icarus Verilog. Die vollständige Referenz steht in <b>DOKUMENTATION.md</b> im Projektordner.</p>
+
+            <h3>1. Erste Schritte</h3>
+            <ol>
+              <li><b>Toolchain einrichten:</b> oss-cad-suite herunterladen, entpacken, oben rechts <b>„Toolchain…“</b> klicken und den Ordner wählen. Die Statusanzeige wird grün (<b>OK</b> bzw. <b>OK + Sim</b>).</li>
+              <li><b>Entwerfen:</b> Bausteine aus der linken Palette auf die Zeichenfläche ziehen und verdrahten (Ausgang → Eingang ziehen).</li>
+              <li><b>Simulieren</b> (▶) zum Testen, <b>Bauen</b> (⚙) erzeugt den Bitstream, <b>Flash (SRAM)</b> ⚡ lädt ihn flüchtig aufs Board, <b>In Flash</b> ⬇ dauerhaft.</li>
+            </ol>
+
+            <h3>2. Werkzeugleiste</h3>
+            <ul>
+              <li><b>▶ Simulieren</b> – erzeugt Testbench, ruft iverilog/vvp auf, zeigt Wellenformen im Tab „Simulator“.</li>
+              <li><b>⚙ Bauen</b> – Synthese + Place&amp;Route + Bitstream (<code>top.fs</code>).</li>
+              <li><b>📊 Analyse</b> – Logikoptimierung (Zellstatistik) und Laufzeitanalyse (max. Taktfrequenz, Ressourcen-Auslastung). Ergebnis im Tab „Analyse“.</li>
+              <li><b>⚡ Flash (SRAM) / ⬇ In Flash</b> – programmiert das Board (flüchtig bzw. dauerhaft).</li>
+              <li><b>?</b> oder <b>F1</b> – Tastenkürzel.</li>
+            </ul>
+
+            <h3>3. Schaltplan-Editor &amp; Bausteine</h3>
+            <p>Kategorien in der Palette: <b>Board</b> (Takt 27 MHz, Taster, LED), <b>Logik</b> (Gatter), <b>Makros</b> (MUX, Vergleicher, Addierer, Dekoder …), <b>Bus</b> (Zähler, LED-Bank, Register, Addierer/Subtrahierer, Bus-Logik, Schieber, LUT/ROM) und <b>Sequentiell</b> (D-Flipflop, Blinker, <b>Mikrocontroller</b>).</p>
+            <ul>
+              <li><b>Bus-Ports</b> sind quadratisch (mehrbittig), 1-Bit-Ports rund. Breite über die Eigenschaften rechts einstellen.</li>
+              <li><b>Mikrocontroller (8-Bit):</b> kleiner Demo-CPU-Block. Programm als Hex-Bytes (1 Byte = oberes Nibble Opcode, unteres Operand): <code>1</code>=LDI n, <code>2</code>=ADD n, <code>3</code>=SUB n, <code>4</code>=OUT, <code>5</code>=JMP n, <code>6</code>=JZ n, <code>7</code>=SHL, <code>8</code>=IN, <code>9</code>=AND n. <code>clk</code> takten, <code>out</code> (8-Bit) z. B. an die LED-Bank.</li>
+              <li><b>Eigene Makros:</b> Im Tab „Eigene Makros“ ein Verilog-Modul (1-Bit-Ports) einfügen – erscheint als Baustein.</li>
+              <li><b>Prüfung:</b> Design-Check meldet offene Eingänge, doppelte Pins und fehlende Ausgänge.</li>
+            </ul>
+
+            <h3>4. RISC-V-Prozessor (Tab „RISC-V“)</h3>
+            <p>Baut einen kompletten RV32I-SoC (PicoRV32) mit Firmware in C. Peripherie (memory-mapped): <code>0x02000000</code> GPIO-Out, <code>…04</code> GPIO-In, <code>…08/…0C</code> UART TX/Status, <code>…10</code> Timer, <code>0x02000020–2C</code> SD-Karte (SD_CTRL/SD_BLK/SD_DATA/SD_IDX). Firmware wählen oder C frei schreiben, bauen, flashen.</p>
+
+            <h3>5. Mikrocontroller PIC8 / PIC16</h3>
+            <p>Eigene MCU-Kerne mit <b>eingebautem Assembler</b> – kein externes Werkzeug nötig. Der <b>PIC16</b> (Tab „MCU16“) hat umfangreiche Peripherie:</p>
+            <ul>
+              <li>GPIO (0x10/0x11), Timer (0x12), <b>UART</b> TX (0x13/0x14) + RX (0x15/0x16), <b>SPI</b> (0x28–0x2A), <b>I²C</b> (0x30–0x33), <b>PWM</b> (0x34), <b>Interrupt</b> (INTCON 0x17, IRQ_PER 0x35), <b>SD-Karte</b> (0x36–0x3A), <b>CAN 2.0A</b> senden (0x18–0x1E) + empfangen (0x20–0x26).</li>
+              <li><b>UART-Bootloader:</b> Programme ohne Neusynthese laden. <b>Taster 0</b> am Board gedrückt halten (LED5 = Bootloader-Modus), im Tab „MCU16“ Gerät wählen und <b>„⬆ Upload (UART)“</b> klicken, dann Taster loslassen.</li>
+            </ul>
+
+            <h3>6. PIC-Debugger (Tab „PIC-Debugger“)</h3>
+            <p>Instruktions-Simulator für den PIC16, ganz ohne Board: <b>⟲ Laden/Reset</b> lädt den Assembler aus „MCU16“, <b>⏭ Schritt</b> führt einen Befehl aus, <b>▶ Laufen</b>/<b>⏸ Pause</b>. <b>Breakpoint</b> per Klick auf die Zeilennummer. Rechts stehen PC, W, Z/C, Stackpointer, Timer, Interrupt-Flags, der Datenspeicher (0–15), die LEDs und die (umschaltbaren) Taster; die aktuelle Quellzeile ist hervorgehoben.</p>
+
+            <h3>7. Simulator &amp; Analyse</h3>
+            <ul>
+              <li><b>Simulator:</b> Wellenform-Viewer mit Zeit-Cursor und Signalwerten; ablösbar und zoombar.</li>
+              <li><b>Analyse:</b> zeigt die maximale Taktfrequenz (erfüllt/verfehlt pro Takt), die Ressourcen-Auslastung (LUT4, DFF, ALU, IOB, BSRAM …) und die yosys-Zellstatistik.</li>
+            </ul>
+
+            <h3>8. Programmer &amp; Seriell-Monitor</h3>
+            <p><b>Programmer:</b> „Board erkennen“, „Flash (SRAM)“ (flüchtig) oder „In Flash“ (dauerhaft). <b>Seriell-Monitor:</b> Gerät + Baudrate wählen, „Verbinden“ – zeigt UART-Ausgaben des Boards (115200 Baud, Pin 69).</p>
+
+            <h3>9. Tastenkürzel</h3>
+            <p>Mit <b>F1</b> oder <b>?</b> die vollständige Kürzelliste öffnen (Undo/Redo, Kopieren/Einfügen, Mehrfachauswahl, Zoom, Schwenken …).</p>
+
+            <h3>10. Weiterführend</h3>
+            <p>Die ausführliche Referenz mit allen Registern, dem Befehlssatz, dem Bootloader-Protokoll und der Verzeichnisstruktur steht in <b>DOKUMENTATION.md</b> und <b>README.md</b> im Projektordner.</p>
+          </div></div>
           <div class="tabpane active" data-pane="console"><pre id="console"></pre></div>
           <div class="tabpane" data-pane="verilog"><pre id="verilog-out"></pre></div>
           <div class="tabpane" data-pane="cst"><pre id="cst-out"></pre></div>
@@ -250,6 +308,7 @@
         <tr><td class="k">Rechtsklick</td><td>Kontextmenü</td></tr>
         <tr><td class="k">Ausgang → Eingang ziehen</td><td>Draht verbinden</td></tr>
       </table>
+      <p class="hint" style="margin-top:12px">Ausführliche Hilfe: Tab <b>„Hilfe“</b> unten · vollständige Referenz in <b>DOKUMENTATION.md</b></p>
       <button id="help-close">Schließen</button>
     </div>
   </div>
