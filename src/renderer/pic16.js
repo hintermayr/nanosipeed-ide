@@ -22,6 +22,7 @@ const SYMBOLS = {
   SPI_DATA: 0x28, SPI_ST: 0x29, SPI_CS: 0x2A,
   I2C_ADDR: 0x30, I2C_DATA: 0x31, I2C_CMD: 0x32, I2C_ST: 0x33, PWM_DUTY: 0x34,
   IRQ_PER: 0x35,
+  SD_CTRL: 0x36, SD_BLKL: 0x37, SD_BLKH: 0x38, SD_DATA: 0x39, SD_IDX: 0x3A,
   CAN_ID: 0x18, CAN_DLC: 0x19, CAN_D0: 0x1A, CAN_D1: 0x1B, CAN_D2: 0x1C,
   CAN_D3: 0x1D, CAN_CTRL: 0x1E,
   CAN_RSTAT: 0x20, CAN_RID: 0x21, CAN_RDLC: 0x22, CAN_RD0: 0x23,
@@ -116,6 +117,11 @@ function cst() {
   C.push('IO_LOC  "i2c_scl" 77;\nIO_PORT "i2c_scl" IO_TYPE=LVCMOS33 PULL_MODE=UP;');
   C.push('IO_LOC  "i2c_sda" 79;\nIO_PORT "i2c_sda" IO_TYPE=LVCMOS33 PULL_MODE=UP OPEN_DRAIN=ON;');
   C.push('IO_LOC  "pwm_out" 80;\nIO_PORT "pwm_out" IO_TYPE=LVCMOS33 DRIVE=8;');
+  // microSD-Slot (SPI-Modus) des Tang Nano 20K
+  C.push('IO_LOC  "sd_sck" 83;\nIO_PORT "sd_sck" IO_TYPE=LVCMOS33;');
+  C.push('IO_LOC  "sd_mosi" 82;\nIO_PORT "sd_mosi" IO_TYPE=LVCMOS33;');
+  C.push('IO_LOC  "sd_miso" 84;\nIO_PORT "sd_miso" IO_TYPE=LVCMOS33 PULL_MODE=UP;');
+  C.push('IO_LOC  "sd_cs" 81;\nIO_PORT "sd_cs" IO_TYPE=LVCMOS33;');
   return C.join('\n') + '\n';
 }
 
@@ -129,12 +135,15 @@ function testbench(cycles) {
     '  wire [5:0] led; wire uart; wire can; wire sck; wire mosi; wire spics;',
     '  wire i2c_scl; wire pwm_out; wire [7:0] i2c_cap;',
     '  wire i2c_sda; pullup(i2c_sda);   // I2C Open-Drain mit Pull-Up',
-    '  // Loopback: CAN und UART auf sich selbst, SPI MISO=MOSI, I2C-Slave 0x50',
+    '  wire sd_sck, sd_mosi, sd_cs; wire sd_miso;   // SD-Karte (SPI) mit Modell',
+    '  // Loopback: CAN und UART auf sich selbst, SPI MISO=MOSI, I2C-Slave 0x50, SD-Modell',
     '  pic16_top dut (.clk27(clk27), .led(led), .btn(btn),',
     '    .uart(uart), .uartrx(uart), .can(can), .canrx(can),',
     '    .sck(sck), .mosi(mosi), .miso(mosi), .spics(spics),',
-    '    .i2c_scl(i2c_scl), .i2c_sda(i2c_sda), .pwm_out(pwm_out));',
+    '    .i2c_scl(i2c_scl), .i2c_sda(i2c_sda), .pwm_out(pwm_out),',
+    '    .sd_sck(sd_sck), .sd_mosi(sd_mosi), .sd_miso(sd_miso), .sd_cs(sd_cs));',
     '  i2c_slave_sim #(.ADDR(7\'h50), .RDATA(8\'h5C)) i2cs (.scl(i2c_scl), .sda(i2c_sda), .wr_capture(i2c_cap));',
+    '  sd_model sdcard (.clk(clk27), .cs(sd_cs), .sck(sd_sck), .mosi(sd_mosi), .miso(sd_miso));',
     '  always #18.5 clk27 = ~clk27;',
     '  initial begin',
     '    $dumpfile("sim.vcd");',
@@ -326,6 +335,53 @@ main:   CLRF  0
         BSF   INTCON, 1    ; Timer-Interrupt freigeben (T0IE)
         BSF   INTCON, 0    ; globale Interrupts an (GIE)
 spin:   GOTO  spin         ; Hauptschleife – die Arbeit macht die ISR
+`,
+  },
+  {
+    id: 'sd', name: 'SD-Karte: Block schreiben + lesen',
+    code: `; SD-Karte (SPI): initialisieren, Block 0 mit Muster (0,1,2,...) füllen und
+; schreiben, danach zurücklesen. Byte 10 landet auf den LEDs (= 0x0A).
+; LED5 leuchtet bei Fehler. Simulation braucht viele Zyklen (SD ist langsam);
+; der eigentliche Nutzen ist auf echter Hardware mit eingesteckter Karte.
+        MOVLW 1
+        MOVWF SD_CTRL       ; Init starten
+iw:     MOVF  SD_CTRL
+        ANDLW 1
+        BNZ   iw            ; warten bis busy = 0
+        ; Puffer mit Muster füllen (512 Byte: 0,1,2,...)
+        MOVLW 0
+        MOVWF SD_IDX
+        CLRF  2             ; Musterbyte
+        MOVLW 512
+        MOVWF 1             ; Zähler
+fill:   MOVF  2
+        MOVWF SD_DATA       ; buffer[ptr++] = Muster
+        INCF  2
+        DECF  1
+        BNZ   fill
+        ; Block 0 schreiben
+        CLRF  3
+        MOVF  3
+        MOVWF SD_BLKL
+        MOVWF SD_BLKH
+        MOVLW 4
+        MOVWF SD_CTRL       ; bit2 = schreiben
+ww:     MOVF  SD_CTRL
+        ANDLW 1
+        BNZ   ww
+        ; Block 0 lesen
+        MOVLW 2
+        MOVWF SD_CTRL       ; bit1 = lesen
+rw:     MOVF  SD_CTRL
+        ANDLW 1
+        BNZ   rw
+        MOVLW 10
+        MOVWF SD_IDX        ; Pufferzeiger auf Byte 10
+        MOVF  SD_DATA
+        MOVWF GPIO_OUT      ; buffer[10] (= 0x0A) auf die LEDs
+        BTFSC SD_CTRL, 2    ; Fehler?
+        BSF   GPIO_OUT, 5   ; ja -> LED5
+done:   GOTO  done
 `,
   },
   {

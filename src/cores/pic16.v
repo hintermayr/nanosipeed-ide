@@ -9,6 +9,10 @@
 //   I2C-Master:       0x30 I2C_ADDR(7-bit)  0x31 I2C_DATA  0x32 I2C_CMD
 //                     (bit0=schreiben, bit1=lesen)  0x33 I2C_ST(bit0=busy,bit1=ackerr)
 //   PWM:              0x34 PWM_DUTY (0..255)
+//   SD-Karte (SPI):   0x36 SD_CTRL (schreiben bit0=init,bit1=lesen,bit2=schreiben;
+//                     lesen bit0=busy,bit1=ready,bit2=error) 0x37/0x38 SD_BLKL/H
+//                     (Blocknummer) 0x39 SD_DATA (Pufferbyte, Zeiger auto-inkrement)
+//                     0x3A SD_IDX (Pufferzeiger setzen, 0=Anfang)
 //   Interrupt:        0x17 INTCON (bit0=GIE, bit1=T0IE, bit7=T0IF)
 //                     0x35 IRQ_PER (Timer-Interrupt alle IRQ_PER*256 Takte; 0=aus)
 //                     Interrupt springt nach ISR_VECTOR (Adresse 1), RETI kehrt zurück.
@@ -35,7 +39,11 @@ module pic16_top (
     output wire       spics,      // SPI Chip-Select (CPU-gesteuert)
     output wire       i2c_scl,    // I2C-Takt
     inout  wire       i2c_sda,    // I2C-Daten (Open-Drain)
-    output wire       pwm_out     // PWM-Ausgang
+    output wire       pwm_out,    // PWM-Ausgang
+    output wire       sd_sck,     // SD-Karte (SPI): Takt
+    output wire       sd_mosi,    // SD MOSI (CMD)
+    input  wire       sd_miso,    // SD MISO (DAT0)
+    output wire       sd_cs       // SD Chip-Select (DAT3)
 );
     localparam [7:0]
         NOP=8'h00, MOVLW=8'h01, MOVWF=8'h02, MOVF=8'h03, ADDLW=8'h04,
@@ -51,7 +59,7 @@ module pic16_top (
         UART_ST=8'h14, UART_RX=8'h15, UART_RST=8'h16, INTCON=8'h17,
         SPI_DATA=8'h28, SPI_ST=8'h29, SPI_CS=8'h2A,
         I2C_ADDR=8'h30, I2C_DATA=8'h31, I2C_CMD=8'h32, I2C_ST=8'h33, PWM_DUTY=8'h34,
-        IRQ_PER=8'h35,
+        IRQ_PER=8'h35, SD_CTRL=8'h36, SD_BLKL=8'h37, SD_BLKH=8'h38, SD_DATA=8'h39, SD_IDX=8'h3A,
         CAN_ID=8'h18, CAN_DLC=8'h19, CAN_D0=8'h1A, CAN_D1=8'h1B,
         CAN_D2=8'h1C, CAN_D3=8'h1D, CAN_CTRL=8'h1E,
         CAN_RSTAT=8'h20, CAN_RID=8'h21, CAN_RDLC=8'h22, CAN_RD0=8'h23,
@@ -96,6 +104,14 @@ module pic16_top (
     wire [7:0] i2c_rbyte;   wire i2c_busy, i2c_ackerr;
     // PWM
     reg  [7:0] pwm_duty = 0;
+    // SD-Karte
+    reg         sd_init = 0, sd_read = 0, sd_write = 0;
+    reg  [31:0] sd_blk = 0;
+    reg  [8:0]  sd_ptr = 0, sd_waddr = 0;
+    reg  [7:0]  sd_wdata = 0;
+    reg         sd_we = 0;
+    wire [7:0]  sd_rdata;
+    wire        sd_busy, sd_ready, sd_error;
     // Interrupt
     reg        gie = 1'b0, t0ie = 1'b0, t0if = 1'b0;
     reg [15:0] irq_per = 16'd0;
@@ -136,6 +152,8 @@ module pic16_top (
                       : (file8 == SPI_ST)  ? {15'b0, spi_busy}
                       : (file8 == I2C_DATA)? {8'b0, i2c_rbyte}
                       : (file8 == I2C_ST)  ? {14'b0, i2c_ackerr, i2c_busy}
+                      : (file8 == SD_CTRL) ? {13'b0, sd_error, sd_ready, sd_busy}
+                      : (file8 == SD_DATA) ? {8'b0, sd_rdata}
                       : (file8 == CAN_CTRL)? {15'b0, can_busy}
                       : (file8 == CAN_RSTAT)? {14'b0, rx_crcok, rx_newframe}
                       : (file8 == CAN_RID) ? {5'b0, rx_id}
@@ -168,6 +186,12 @@ module pic16_top (
                                      .addr(i2c_addr_r), .wdata(i2c_wbyte), .rdata(i2c_rbyte),
                                      .busy(i2c_busy), .ackerr(i2c_ackerr), .scl(i2c_scl), .sda(i2c_sda));
     pwm #(.BITS(8))          u_pwm  (.clk(clk27), .duty(pwm_duty), .out(pwm_out));
+    sd_spi #(.DIV(34))       u_sd   (.clk(clk27), .rst(1'b0), .init_start(sd_init),
+                                     .read_start(sd_read), .write_start(sd_write), .blk(sd_blk),
+                                     .host_we(sd_we), .host_waddr(sd_waddr), .host_wdata(sd_wdata),
+                                     .host_raddr(sd_ptr), .host_rdata(sd_rdata),
+                                     .busy(sd_busy), .ready(sd_ready), .error(sd_error),
+                                     .sck(sd_sck), .mosi(sd_mosi), .miso(sd_miso), .cs(sd_cs));
 
     task wmem(input [7:0] f, input [15:0] v);
         begin
@@ -184,6 +208,11 @@ module pic16_top (
                 PWM_DUTY: pwm_duty <= v[7:0];
                 INTCON:   begin gie <= v[0]; t0ie <= v[1]; t0if <= v[7]; end
                 IRQ_PER:  irq_per <= v;
+                SD_CTRL:  begin sd_init <= v[0]; sd_read <= v[1]; sd_write <= v[2]; end
+                SD_BLKL:  sd_blk[15:0]  <= v;
+                SD_BLKH:  sd_blk[31:16] <= v;
+                SD_IDX:   sd_ptr <= v[8:0];
+                SD_DATA:  begin sd_waddr <= sd_ptr; sd_wdata <= v[7:0]; sd_we <= 1'b1; sd_ptr <= sd_ptr + 9'd1; end
                 CAN_ID:   can_id  <= v[10:0];
                 CAN_DLC:  can_dlc <= v[3:0];
                 CAN_D0:   can_data[15:0]  <= v;
@@ -204,6 +233,7 @@ module pic16_top (
         spi_start  <= 1'b0;
         i2c_start_wr <= 1'b0;
         i2c_start_rd <= 1'b0;
+        sd_init <= 1'b0; sd_read <= 1'b0; sd_write <= 1'b0; sd_we <= 1'b0;
         // Timer-Interrupt-Vorteiler
         irqc <= irqc + 24'd1;
         if (irq_tick) begin irqc <= 24'd0; t0if <= 1'b1; end
@@ -227,7 +257,7 @@ module pic16_top (
             case (op)
                 MOVLW: W <= arg;
                 MOVWF: wmem(file8, W);
-                MOVF:  begin W <= rdval; Zf <= (rdval == 16'h0); end
+                MOVF:  begin W <= rdval; Zf <= (rdval == 16'h0); if (file8 == SD_DATA) sd_ptr <= sd_ptr + 9'd1; end
                 ADDLW: begin W <= sum_lw[15:0]; Cf <= sum_lw[16]; Zf <= (sum_lw[15:0] == 16'h0); end
                 ADDWF: begin W <= sum_wf[15:0]; Cf <= sum_wf[16]; Zf <= (sum_wf[15:0] == 16'h0); end
                 SUBLW: begin W <= sub_lw[15:0]; Cf <= ~sub_lw[16]; Zf <= (sub_lw[15:0] == 16'h0); end

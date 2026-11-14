@@ -25,7 +25,7 @@ Technik: **Electron** (Desktop, Linux), reiner Vanilla-JS, keine nativen Abhäng
 | Debugger | eingebaut | Waveform-Viewer mit Zeit-Cursor + Signalwerte, Seriell-Monitor |
 | RISC-V | PicoRV32 + `riscv-gcc` | kompletten RV32I-SoC bauen, Firmware in C schreiben & flashen |
 | MCU | PIC8 (eigener Core) | 8-Bit-Mikrocontroller im PIC-Stil, **eingebauter Assembler** – kein externes Tool nötig |
-| MCU16 | PIC16 + CAN | 16-Bit-MCU mit Peripherie (GPIO/Timer/**UART TX+RX**/**SPI**/**I²C**/**PWM**/**Interrupts**) und **CAN-2.0A-Sender + -Empfänger** |
+| MCU16 | PIC16 + CAN | 16-Bit-MCU mit Peripherie (GPIO/Timer/**UART TX+RX**/**SPI**/**I²C**/**PWM**/**Interrupts**/**SD-Karte**) und **CAN-2.0A-Sender + -Empfänger** |
 
 ---
 
@@ -234,6 +234,15 @@ PIC8, aber 16-bit.
   (Bit0 = busy, Bit1 = ackerr, wenn ein ACK fehlt). Kein Clock-Stretching.
 - **PWM:** `pwm.v` am Pin `pwm_out`. `PWM_DUTY` 0x34 (0..255) stellt den Tastgrad
   (Tastgrad/256) ein; PWM-Frequenz = Takt/256.
+- **SD-Karte (SPI):** `sd_spi.v` am microSD-Slot des Tang Nano 20K (SCK=83,
+  MOSI=82, MISO=84, CS=81). Hardware-Blockcontroller: Karteninitialisierung
+  (CMD0/CMD8/ACMD41/CMD58, SDHC/SDv2) und 512-Byte-Block lesen/schreiben
+  (CMD17/CMD24) mit internem 512-Byte-Puffer. Register: `SD_CTRL` 0x36 (schreiben
+  Bit0=init, Bit1=lesen, Bit2=schreiben; lesen Bit0=busy, Bit1=ready, Bit2=error),
+  `SD_BLKL`/`SD_BLKH` 0x37/0x38 (Blocknummer), `SD_DATA` 0x39 (Pufferbyte, Zeiger
+  zählt automatisch hoch), `SD_IDX` 0x3A (Pufferzeiger setzen). Verifiziert gegen
+  ein SD-Kartenmodell (Block schreiben → lesen → 512/512 Byte korrekt). Der
+  gleiche Controller lässt sich später vom RISC-V-SoC mit FAT-Dateisystem nutzen.
 - **UART-Bootloader:** Programme lassen sich **ohne Neusynthese/Flashen** laden.
   Das Programm liegt in einem RAM-Programmspeicher (per `$readmemh` mit einem
   Standardprogramm vorbelegt). **Taster 0** am Board hält die CPU an und schaltet
@@ -287,6 +296,8 @@ src/
     spi_master.v    SPI-Master (Mode 0, 8 Bit, MSB zuerst)
     i2c_master.v    I²C-Master (byte-orientiert, Open-Drain-SDA, ACK-Prüfung)
     pwm.v           8-Bit-PWM-Generator
+    sd_spi.v        SD-Karten-Blockcontroller (SPI-Modus, 512-Byte-Blöcke)
+    sd_model.v      SD-Kartenmodell (nur Simulation)
   renderer/  Oberfläche
     index.html, styles.css, app.js   UI & Verdrahtung
     editor.js       SVG-Schaltplan-Editor
