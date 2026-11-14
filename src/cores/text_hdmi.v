@@ -56,6 +56,7 @@ module text_hdmi (
     text_gen u_txt (
         .pclk(pixel_clk), .hc(hc), .vc(vc), .de(de), .hs(hsync), .vs(vsync),
         .wclk(pixel_clk), .we(1'b0), .waddr(13'd0), .wdata(8'd0),
+        .cwe(1'b0), .cwaddr(13'd0), .cwdata(8'd0),
         .red(red), .green(green), .blue(blue), .de_o(de_t), .hs_o(hs_t), .vs_o(vs_t)
     );
 

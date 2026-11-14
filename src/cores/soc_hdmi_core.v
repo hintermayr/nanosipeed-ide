@@ -60,7 +60,8 @@ module soc_hdmi_core #(parameter WORDS = 8192, parameter DIVISOR = 234) (
     wire is_utx  = (mem_addr == 32'h0200_0008);
     wire is_ust  = (mem_addr == 32'h0200_000C);
     wire is_urx  = (mem_addr == 32'h0200_0014);
-    wire is_vram = (mem_addr[31:24] == 8'h03);
+    wire is_vram = (mem_addr[31:24] == 8'h03) && !mem_addr[16];   // 0x03000000 Zeichen
+    wire is_cram = (mem_addr[31:24] == 8'h03) &&  mem_addr[16];   // 0x03010000 Farbe
 
     reg  [5:0] gpio = 0;
     assign led = ~gpio;
@@ -75,7 +76,7 @@ module soc_hdmi_core #(parameter WORDS = 8192, parameter DIVISOR = 234) (
     reg [7:0] rx_byte = 0; reg rx_have = 0;
 
     // Video-RAM-Schreibport (byteweise, aktive Lane bestimmen)
-    reg        txt_we; reg [12:0] txt_waddr; reg [7:0] txt_wdata;
+    reg        txt_we, txt_cwe; reg [12:0] txt_waddr; reg [7:0] txt_wdata;
     wire [1:0] vlane = mem_wstrb[0] ? 2'd0 : mem_wstrb[1] ? 2'd1 : mem_wstrb[2] ? 2'd2 : 2'd3;
     wire [7:0] vbyte = mem_wdata[vlane*8 +: 8];
     wire [12:0] vaddr = mem_addr[12:0] + {11'd0, vlane};
@@ -83,6 +84,7 @@ module soc_hdmi_core #(parameter WORDS = 8192, parameter DIVISOR = 234) (
     text_gen u_txt (
         .pclk(pclk), .hc(hc), .vc(vc), .de(de), .hs(hs), .vs(vs),
         .wclk(clk), .we(txt_we), .waddr(txt_waddr), .wdata(txt_wdata),
+        .cwe(txt_cwe), .cwaddr(txt_waddr), .cwdata(txt_wdata),
         .red(red), .green(green), .blue(blue), .de_o(de_o), .hs_o(hs_o), .vs_o(vs_o)
     );
 
@@ -93,6 +95,7 @@ module soc_hdmi_core #(parameter WORDS = 8192, parameter DIVISOR = 234) (
         ready      <= 1'b0;
         uart_start <= 1'b0;
         txt_we     <= 1'b0;
+        txt_cwe    <= 1'b0;
         if (urx_ready) begin rx_byte <= urx_data; rx_have <= 1'b1; end
         if (!resetn) begin
             gpio <= 0; rx_have <= 1'b0;
@@ -118,6 +121,12 @@ module soc_hdmi_core #(parameter WORDS = 8192, parameter DIVISOR = 234) (
             end else if (is_vram) begin
                 if (|mem_wstrb) begin
                     txt_we    <= 1'b1;
+                    txt_waddr <= vaddr;
+                    txt_wdata <= vbyte;
+                end
+            end else if (is_cram) begin
+                if (|mem_wstrb) begin
+                    txt_cwe   <= 1'b1;
                     txt_waddr <= vaddr;
                     txt_wdata <= vbyte;
                 end

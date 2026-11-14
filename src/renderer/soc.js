@@ -818,6 +818,7 @@ function fwC64() {
    HDMI-Video-RAM umsetzen. Mit echtem C64-ROM (KERNAL/BASIC/Zeichen) und VIC-II
    würde hier fortlaufend emuliert; hier läuft das eigene Testprogramm. */
 static volatile unsigned char *const VRAM = (volatile unsigned char*)0x03000000;
+static volatile unsigned char *const CRAM = (volatile unsigned char*)0x03010000;
 #define UART_ST (*(volatile unsigned int*)0x0200000C)
 #define UART_TX (*(volatile unsigned int*)0x02000008)
 #define LEDR    (*(volatile unsigned int*)0x02000000)
@@ -835,7 +836,7 @@ int main(void){
     uputs("C64-6502-Emulator startet\\r\\n");
     m6502_reset();
     { long g=200000; unsigned p; while(g-- > 0){ p=mPC; m6502_step(); if(mPC==p) break; } } /* bis JMP-Selbstschleife */
-    for(i=0;i<40;i++) VRAM[80*3+i] = sc2a(c64ram[0x0400+i]);   /* Screen -> HDMI */
+    for(i=0;i<40;i++){ VRAM[80*3+i] = sc2a(c64ram[0x0400+i]); CRAM[80*3+i] = 0x0E; } /* Screen + Farbe (hellblau) -> HDMI */
     uputs("Emulation fertig.\\r\\n");
     LEDR = 0x2a;
     for(;;){}

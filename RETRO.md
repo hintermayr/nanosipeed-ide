@@ -97,7 +97,9 @@ Status-LED5 = PLL eingerastet.
 Baut auf dem HDMI-Ausgang einen **Textmodus** auf – die Grundlage für einen
 Bildschirm-Rechner.
 
-- **80×60 Zeichen** auf 640×480, 8×8-Font, **grün auf schwarz**.
+- **80×60 Zeichen** auf 640×480, 8×8-Font, **16 Farben** (Farb-RAM je Zelle:
+  Bit[3:0]=Vordergrund, Bit[7:4]=Hintergrund; eigene 16-Farben-Palette).
+  Standard grün auf schwarz; per Farb-RAM änderbar.
 - `text_gen.v`: Zeichen-RAM (`screen.hex`, 80×60) + Font-ROM (`font.hex`,
   256×8) → Pixel (2-stufige Pipeline). Enthält einen **Schreibport** für den
   Zeichen-RAM, damit später eine CPU den Bildschirm beschreiben kann.
@@ -159,7 +161,8 @@ Testprogramm; ersetze `z80rom[]` bzw. `c64prog[]`/Reset-Vektor durch deine Dumps
 - **C64 (6502/6510):** `fwC64` in `soc.js` – eigener 6502-Emulator (voller
   dokumentierter Befehlssatz, alle Adressierungsarten, Flags). Testprogramm
   schreibt **C64-Screen-Codes** nach 0x0400; eine Screen-Code→Font-Umsetzung
-  bringt sie aufs HDMI. Verifiziert: „C64-EMULATOR AUF HDMI".
+  bringt sie aufs HDMI, in C64-typischem Hellblau (Farb-RAM 0x03010000).
+  Verifiziert: „C64-EMULATOR AUF HDMI" in Farbe.
 
 Der 6502-Kern wurde zusätzlich **isoliert auf dem Host** geprüft (Reset-Vektor,
 Programmausführung, Bildspeicher-Inhalt).
