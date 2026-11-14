@@ -421,6 +421,457 @@ int main(void){
 
 function fwTerminal() { return RT_C + TERM_C; }
 
+// Z80-Emulator (eigene Implementierung des offenen Z80-Befehlssatzes). Führt
+// Z80-Code aus Z80-Speicher aus; der ZX80-Bildspeicher wird in den HDMI-Video-RAM
+// kopiert. Breiter Kern (Hauptbefehle, ALU, Sprünge, Stack, CB-Präfix); IX/IY/ED
+// nur teilweise. Das ZX80-ROM ist urheberrechtlich geschützt und NICHT enthalten
+// – hier läuft ein eigenes Testprogramm; ersetze z80rom[] durch deinen Dump.
+const Z80_C = `
+/* Z80-Speicher: ROM (4K, gespiegelt bis 0x3FFF) + RAM (16K ab 0x4000) */
+static unsigned char z80ram[16384];
+/* Eigenes Testprogramm statt ZX80-ROM: schreibt eine Meldung nach 0x4000. */
+static const unsigned char z80rom[] = {
+  0x21,0x10,0x00,  /* LD HL,0x0010 (Meldung) */
+  0x11,0x00,0x40,  /* LD DE,0x4000 (Bildspeicher) */
+  0x7E,            /* LD A,(HL)   <- loop */
+  0xB7,            /* OR A */
+  0x28,0x05,       /* JR Z,done */
+  0x12,            /* LD (DE),A */
+  0x23,            /* INC HL */
+  0x13,            /* INC DE */
+  0x18,0xF7,       /* JR loop */
+  0x76,            /* HALT       <- done */
+  /* 0x0010: Meldung (eigene Zeichen, Großbuchstaben-Font), 0-terminiert */
+  'Z','8','0','-','E','M','U','L','A','T','O','R',' ',
+  'A','U','F',' ','H','D','M','I',0x00
+};
+#define Z80ROM_LEN ((int)sizeof(z80rom))
+
+static unsigned char rd8(unsigned a){
+    a &= 0xFFFF;
+    if (a < 0x4000) return (a < Z80ROM_LEN) ? z80rom[a] : (a & 0x0FFF) < Z80ROM_LEN ? z80rom[a & 0x0FFF] : 0xFF;
+    return z80ram[(a - 0x4000) & 0x3FFF];
+}
+static void wr8(unsigned a, unsigned v){
+    a &= 0xFFFF;
+    if (a >= 0x4000) z80ram[(a - 0x4000) & 0x3FFF] = v & 0xFF;
+}
+static unsigned rd16(unsigned a){ return rd8(a) | (rd8(a+1)<<8); }
+static void wr16(unsigned a, unsigned v){ wr8(a, v); wr8(a+1, v>>8); }
+
+/* Register */
+static unsigned RA,RF,RB,RC,RD,RE,RH,RL, RA2,RF2,RB2,RC2,RD2,RE2,RH2,RL2;
+static unsigned RIX,RIY,RSP,RPC; static int Zhalt, Ziff;
+#define FC 0x01
+#define FN 0x02
+#define FP 0x04
+#define FH 0x10
+#define FZ 0x40
+#define FS 0x80
+static unsigned HL(void){return (RH<<8)|RL;} static void sHL(unsigned v){RH=(v>>8)&0xFF;RL=v&0xFF;}
+static unsigned DE(void){return (RD<<8)|RE;} static void sDE(unsigned v){RD=(v>>8)&0xFF;RE=v&0xFF;}
+static unsigned BC(void){return (RB<<8)|RC;} static void sBC(unsigned v){RB=(v>>8)&0xFF;RC=v&0xFF;}
+static int parity(unsigned v){ v&=0xFF; v^=v>>4; v^=v>>2; v^=v>>1; return (v&1)?0:FP; }
+static void szp(unsigned r){ r&=0xFF; RF=(RF&FC)|(r?0:FZ)|(r&FS)|parity(r); }
+
+static unsigned rrd(int i){ switch(i){case 0:return RB;case 1:return RC;case 2:return RD;case 3:return RE;
+    case 4:return RH;case 5:return RL;case 6:return rd8(HL());default:return RA;} }
+static void rwr(int i,unsigned v){ v&=0xFF; switch(i){case 0:RB=v;break;case 1:RC=v;break;case 2:RD=v;break;
+    case 3:RE=v;break;case 4:RH=v;break;case 5:RL=v;break;case 6:wr8(HL(),v);break;default:RA=v;} }
+
+static void alu(int op, unsigned v){
+    unsigned a=RA, r; v&=0xFF;
+    switch(op){
+    case 0: r=a+v; RF=(r&0xFF?0:FZ)|(r&FS)|((r>>8)&FC)|(((a^v^r)&0x10)?FH:0)|((((a^v^0x80)&(a^r))&0x80)?FP:0); RA=r&0xFF; break; /* ADD */
+    case 1: r=a+v+(RF&FC); RF=(r&0xFF?0:FZ)|(r&FS)|((r>>8)&FC)|(((a^v^r)&0x10)?FH:0)|((((a^v^0x80)&(a^r))&0x80)?FP:0); RA=r&0xFF; break; /* ADC */
+    case 2: r=a-v; RF=FN|(r&0xFF?0:FZ)|(r&FS)|((r>>8)&FC?FC:0)|(((a^v^r)&0x10)?FH:0)|((((a^v)&(a^r))&0x80)?FP:0); RA=r&0xFF; break; /* SUB */
+    case 3: r=a-v-(RF&FC); RF=FN|(r&0xFF?0:FZ)|(r&FS)|((r>>8)&0x100?FC:0)|(((a^v^r)&0x10)?FH:0)|((((a^v)&(a^r))&0x80)?FP:0); RA=r&0xFF; break; /* SBC */
+    case 4: RA=a&v; RF=(RA?0:FZ)|(RA&FS)|FH|parity(RA); break; /* AND */
+    case 5: RA=a^v; RF=(RA?0:FZ)|(RA&FS)|parity(RA); break; /* XOR */
+    case 6: RA=a|v; RF=(RA?0:FZ)|(RA&FS)|parity(RA); break; /* OR */
+    case 7: r=a-v; RF=FN|(r&0xFF?0:FZ)|(r&FS)|((r>>8)&0x100?FC:0)|(((a^v^r)&0x10)?FH:0)|((((a^v)&(a^r))&0x80)?FP:0); break; /* CP */
+    }
+}
+static unsigned inc8(unsigned v){ v=(v+1)&0xFF; RF=(RF&FC)|(v?0:FZ)|(v&FS)|((v&0x0F)==0?FH:0)|(v==0x80?FP:0); return v; }
+static unsigned dec8(unsigned v){ v=(v-1)&0xFF; RF=(RF&FC)|FN|(v?0:FZ)|(v&FS)|((v&0x0F)==0x0F?FH:0)|(v==0x7F?FP:0); return v; }
+static void push(unsigned v){ RSP=(RSP-2)&0xFFFF; wr16(RSP,v); }
+static unsigned pop(void){ unsigned v=rd16(RSP); RSP=(RSP+2)&0xFFFF; return v; }
+static int cond(int c){ switch(c){case 0:return !(RF&FZ);case 1:return RF&FZ;case 2:return !(RF&FC);
+    case 3:return RF&FC;case 4:return !(RF&FP);case 5:return RF&FP;case 6:return !(RF&FS);default:return RF&FS;} }
+
+static void cb(void){
+    unsigned op=rd8(RPC++); int r=op&7; unsigned v=rrd(r), res; int bit=(op>>3)&7;
+    if(op<0x40){ /* Rotationen/Shifts */
+        switch(op>>3){
+        case 0: res=((v<<1)|(v>>7))&0xFF; RF=(v>>7)&FC; break;            /* RLC */
+        case 1: res=((v>>1)|(v<<7))&0xFF; RF=v&FC; break;                 /* RRC */
+        case 2: res=((v<<1)|(RF&FC))&0xFF; RF=(v>>7)&FC; break;           /* RL */
+        case 3: res=((v>>1)|((RF&FC)<<7))&0xFF; RF=v&FC; break;           /* RR */
+        case 4: res=(v<<1)&0xFF; RF=(v>>7)&FC; break;                     /* SLA */
+        case 5: res=((v>>1)|(v&0x80))&0xFF; RF=v&FC; break;               /* SRA */
+        case 6: res=((v<<1)|1)&0xFF; RF=(v>>7)&FC; break;                 /* SLL */
+        default: res=(v>>1)&0xFF; RF=v&FC; break;                         /* SRL */
+        }
+        RF|=(res?0:FZ)|(res&FS)|parity(res); rwr(r,res);
+    } else if(op<0x80){ /* BIT */
+        RF=(RF&FC)|FH|((v&(1<<bit))?0:FZ);
+    } else if(op<0xC0){ rwr(r, v&~(1<<bit)); }   /* RES */
+    else { rwr(r, v|(1<<bit)); }                 /* SET */
+}
+
+/* Ein Befehl; liefert grob die Taktzahl (hier nicht genutzt). */
+static void z80_step(void){
+    unsigned op, t; int d;
+    if(Zhalt) return;
+    op=rd8(RPC++);
+    if(op>=0x40 && op<0x80){ if(op==0x76){Zhalt=1;return;} rwr((op>>3)&7, rrd(op&7)); return; } /* LD r,r' / HALT */
+    if(op>=0x80 && op<0xC0){ alu((op>>3)&7, rrd(op&7)); return; }                                /* ALU A,r */
+    switch(op){
+    case 0x00: break;                                           /* NOP */
+    case 0x01: sBC(rd16(RPC)); RPC+=2; break;                   /* LD BC,nn */
+    case 0x11: sDE(rd16(RPC)); RPC+=2; break;                   /* LD DE,nn */
+    case 0x21: sHL(rd16(RPC)); RPC+=2; break;                   /* LD HL,nn */
+    case 0x31: RSP=rd16(RPC); RPC+=2; break;                    /* LD SP,nn */
+    case 0x02: wr8(BC(),RA); break;                             /* LD (BC),A */
+    case 0x12: wr8(DE(),RA); break;                             /* LD (DE),A */
+    case 0x0A: RA=rd8(BC()); break;                             /* LD A,(BC) */
+    case 0x1A: RA=rd8(DE()); break;                             /* LD A,(DE) */
+    case 0x22: wr16(rd16(RPC),HL()); RPC+=2; break;             /* LD (nn),HL */
+    case 0x2A: sHL(rd16(rd16(RPC))); RPC+=2; break;             /* LD HL,(nn) */
+    case 0x32: wr8(rd16(RPC),RA); RPC+=2; break;                /* LD (nn),A */
+    case 0x3A: RA=rd8(rd16(RPC)); RPC+=2; break;                /* LD A,(nn) */
+    case 0x06: RB=rd8(RPC++); break; case 0x0E: RC=rd8(RPC++); break;
+    case 0x16: RD=rd8(RPC++); break; case 0x1E: RE=rd8(RPC++); break;
+    case 0x26: RH=rd8(RPC++); break; case 0x2E: RL=rd8(RPC++); break;
+    case 0x36: wr8(HL(),rd8(RPC++)); break; case 0x3E: RA=rd8(RPC++); break; /* LD r,n */
+    case 0x03: sBC(BC()+1); break; case 0x13: sDE(DE()+1); break;
+    case 0x23: sHL(HL()+1); break; case 0x33: RSP=(RSP+1)&0xFFFF; break;      /* INC rr */
+    case 0x0B: sBC(BC()-1); break; case 0x1B: sDE(DE()-1); break;
+    case 0x2B: sHL(HL()-1); break; case 0x3B: RSP=(RSP-1)&0xFFFF; break;      /* DEC rr */
+    case 0x04: RB=inc8(RB); break; case 0x0C: RC=inc8(RC); break;
+    case 0x14: RD=inc8(RD); break; case 0x1C: RE=inc8(RE); break;
+    case 0x24: RH=inc8(RH); break; case 0x2C: RL=inc8(RL); break;
+    case 0x34: wr8(HL(),inc8(rd8(HL()))); break; case 0x3C: RA=inc8(RA); break;
+    case 0x05: RB=dec8(RB); break; case 0x0D: RC=dec8(RC); break;
+    case 0x15: RD=dec8(RD); break; case 0x1D: RE=dec8(RE); break;
+    case 0x25: RH=dec8(RH); break; case 0x2D: RL=dec8(RL); break;
+    case 0x35: wr8(HL(),dec8(rd8(HL()))); break; case 0x3D: RA=dec8(RA); break;
+    case 0x09: t=HL()+BC(); RF=(RF&~(FN|FC))|((t>>16)&FC); sHL(t); break;     /* ADD HL,rr */
+    case 0x19: t=HL()+DE(); RF=(RF&~(FN|FC))|((t>>16)&FC); sHL(t); break;
+    case 0x29: t=HL()+HL(); RF=(RF&~(FN|FC))|((t>>16)&FC); sHL(t); break;
+    case 0x39: t=HL()+RSP; RF=(RF&~(FN|FC))|((t>>16)&FC); sHL(t); break;
+    case 0x07: RA=((RA<<1)|(RA>>7))&0xFF; RF=(RF&~(FN|FH|FC))|(RA&FC); break; /* RLCA */
+    case 0x0F: t=RA&1; RA=((RA>>1)|(t<<7))&0xFF; RF=(RF&~(FN|FH|FC))|t; break;/* RRCA */
+    case 0x17: t=(RA>>7)&1; RA=((RA<<1)|(RF&FC))&0xFF; RF=(RF&~(FN|FH|FC))|t; break; /* RLA */
+    case 0x1F: t=RA&1; RA=((RA>>1)|((RF&FC)<<7))&0xFF; RF=(RF&~(FN|FH|FC))|t; break; /* RRA */
+    case 0x2F: RA^=0xFF; RF|=FN|FH; break;                      /* CPL */
+    case 0x37: RF=(RF&~(FN|FH))|FC; break;                      /* SCF */
+    case 0x3F: RF=(RF&~FN)|((RF&FC)?FH:0)^FC; RF^=FC; break;    /* CCF (grob) */
+    case 0xC3: RPC=rd16(RPC); break;                            /* JP nn */
+    case 0xE9: RPC=HL(); break;                                 /* JP (HL) */
+    case 0xC2: case 0xCA: case 0xD2: case 0xDA: case 0xE2: case 0xEA: case 0xF2: case 0xFA:
+        t=rd16(RPC); RPC+=2; if(cond((op>>3)&7)) RPC=t; break;  /* JP cc,nn */
+    case 0x18: d=(signed char)rd8(RPC++); RPC=(RPC+d)&0xFFFF; break; /* JR e */
+    case 0x20: case 0x28: case 0x30: case 0x38:
+        d=(signed char)rd8(RPC++); if(cond((op>>3)&3)) RPC=(RPC+d)&0xFFFF; break; /* JR cc,e */
+    case 0x10: d=(signed char)rd8(RPC++); RB=(RB-1)&0xFF; if(RB) RPC=(RPC+d)&0xFFFF; break; /* DJNZ */
+    case 0xCD: t=rd16(RPC); RPC+=2; push(RPC); RPC=t; break;    /* CALL nn */
+    case 0xC4: case 0xCC: case 0xD4: case 0xDC: case 0xE4: case 0xEC: case 0xF4: case 0xFC:
+        t=rd16(RPC); RPC+=2; if(cond((op>>3)&7)){ push(RPC); RPC=t; } break; /* CALL cc,nn */
+    case 0xC9: RPC=pop(); break;                                /* RET */
+    case 0xC0: case 0xC8: case 0xD0: case 0xD8: case 0xE0: case 0xE8: case 0xF0: case 0xF8:
+        if(cond((op>>3)&7)) RPC=pop(); break;                   /* RET cc */
+    case 0xC5: push(BC()); break; case 0xD5: push(DE()); break;
+    case 0xE5: push(HL()); break; case 0xF5: push((RA<<8)|RF); break; /* PUSH */
+    case 0xC1: sBC(pop()); break; case 0xD1: sDE(pop()); break;
+    case 0xE1: sHL(pop()); break; case 0xF1: t=pop(); RA=(t>>8)&0xFF; RF=t&0xFF; break; /* POP */
+    case 0xEB: t=DE(); sDE(HL()); sHL(t); break;                /* EX DE,HL */
+    case 0x08: t=RA;RA=RA2;RA2=t; t=RF;RF=RF2;RF2=t; break;     /* EX AF,AF' */
+    case 0xD9: t=RB;RB=RB2;RB2=t;t=RC;RC=RC2;RC2=t;t=RD;RD=RD2;RD2=t;t=RE;RE=RE2;RE2=t;
+               t=RH;RH=RH2;RH2=t;t=RL;RL=RL2;RL2=t; break;      /* EXX */
+    case 0xE3: t=rd16(RSP); wr16(RSP,HL()); sHL(t); break;      /* EX (SP),HL */
+    case 0xC6: alu(0,rd8(RPC++)); break; case 0xCE: alu(1,rd8(RPC++)); break;
+    case 0xD6: alu(2,rd8(RPC++)); break; case 0xDE: alu(3,rd8(RPC++)); break;
+    case 0xE6: alu(4,rd8(RPC++)); break; case 0xEE: alu(5,rd8(RPC++)); break;
+    case 0xF6: alu(6,rd8(RPC++)); break; case 0xFE: alu(7,rd8(RPC++)); break; /* ALU A,n */
+    case 0xC7: case 0xCF: case 0xD7: case 0xDF: case 0xE7: case 0xEF: case 0xF7: case 0xFF:
+        push(RPC); RPC=op&0x38; break;                          /* RST */
+    case 0xF3: Ziff=0; break; case 0xFB: Ziff=1; break;         /* DI/EI */
+    case 0xF9: RSP=HL(); break;                                 /* LD SP,HL */
+    case 0xCB: cb(); break;                                     /* CB-Präfix */
+    case 0xD3: RPC++; break; case 0xDB: RA=0xFF; RPC++; break;  /* OUT/IN (Stub) */
+    case 0xED: { unsigned e=rd8(RPC++);                         /* ED (teilweise) */
+        if(e==0x43){ wr16(rd16(RPC),BC()); RPC+=2; }
+        else if(e==0x53){ wr16(rd16(RPC),DE()); RPC+=2; }
+        else if(e==0x4B){ sBC(rd16(rd16(RPC))); RPC+=2; }
+        else if(e==0x5B){ sDE(rd16(rd16(RPC))); RPC+=2; }
+        else if(e==0x44){ t=0-RA; RF=FN|((t&0xFF)?0:FZ)|(t&FS)|(RA?FC:0); RA=t&0xFF; } /* NEG */
+        else if(e==0xB0){ do{ wr8(DE(),rd8(HL())); sHL(HL()+1); sDE(DE()+1); sBC(BC()-1);}while(BC()); } /* LDIR */
+        else if(e==0x56||e==0x5E||e==0x46){ } /* IM x */
+        break; }
+    case 0xDD: case 0xFD: {                                     /* IX/IY (teilweise) */
+        unsigned *IR=(op==0xDD)?&RIX:&RIY; unsigned e=rd8(RPC++);
+        if(e==0x21){ *IR=rd16(RPC); RPC+=2; }
+        else if(e==0x23){ *IR=(*IR+1)&0xFFFF; }
+        else if(e==0x2B){ *IR=(*IR-1)&0xFFFF; }
+        else if(e==0x36){ d=(signed char)rd8(RPC++); t=rd8(RPC++); wr8((*IR+d)&0xFFFF,t); }
+        else if(e==0x7E){ d=(signed char)rd8(RPC++); RA=rd8((*IR+d)&0xFFFF); }
+        else if(e==0x77){ d=(signed char)rd8(RPC++); wr8((*IR+d)&0xFFFF,RA); }
+        else if(e==0xE5){ push(*IR); } else if(e==0xE1){ *IR=pop(); }
+        break; }
+    default: break;
+    }
+}
+static void z80_reset(void){ RA=RF=RB=RC=RD=RE=RH=RL=0; RSP=0xFFFF; RPC=0; Zhalt=0; Ziff=0; }
+static void z80_run(long n){ while(n-- > 0 && !Zhalt) z80_step(); }
+`;
+
+// 6502/6510-Emulator (eigene Implementierung des offenen Befehlssatzes) für den
+// C64. Eigenes Testprogramm statt des geschützten C64-ROMs; ersetze c64prog[]
+// und die Reset-Vektor-Behandlung durch deine KERNAL/BASIC-Dumps. Der
+// C64-Bildspeicher (0x0400, Screen-Codes) wird in den HDMI-Video-RAM umgesetzt.
+const M6502_C = `
+static unsigned char c64ram[16384];     /* 0x0000-0x3FFF (enthält Screen 0x0400) */
+/* Eigenes 6502-Testprogramm (ab 0xE000): schreibt Screen-Codes nach 0x0400. */
+static const unsigned char c64prog[] = {
+  0xA2,0x00,        /* LDX #0 */
+  0xBD,0x10,0xE0,   /* LDA msg,X */
+  0xF0,0x06,        /* BEQ done */
+  0x9D,0x00,0x04,   /* STA $0400,X */
+  0xE8,             /* INX */
+  0xD0,0xF5,        /* BNE loop */
+  0x4C,0x0D,0xE0,   /* done: JMP done */
+  /* 0xE010: Meldung in C64-Screen-Codes (A-Z=1..26, Ziffern/Satz wie ASCII) */
+  0x03,0x36,0x34,0x2D,0x05,0x0D,0x15,0x0C,0x01,0x14,0x0F,0x12,0x20,
+  0x01,0x15,0x06,0x20,0x08,0x04,0x0D,0x09,0x00
+};
+#define C64PROG_LEN ((int)sizeof(c64prog))
+
+static unsigned m_rd(unsigned a){
+    a&=0xFFFF;
+    if(a<0x4000) return c64ram[a];
+    if(a==0xFFFC) return 0x00;              /* Reset-Vektor -> 0xE000 */
+    if(a==0xFFFD) return 0xE0;
+    if(a>=0xE000){ unsigned o=a-0xE000; return (o<(unsigned)C64PROG_LEN)?c64prog[o]:0x00; }
+    return 0x00;
+}
+static void m_wr(unsigned a, unsigned v){ a&=0xFFFF; if(a<0x4000) c64ram[a]=v&0xFF; }
+static unsigned m_rd16(unsigned a){ return m_rd(a)|(m_rd((a&0xFF00)|((a+1)&0xFF))<<8); }
+
+static unsigned mA,mX,mY,mSP,mPC,mP;
+#define PC_C 0x01
+#define PC_Z 0x02
+#define PC_I 0x04
+#define PC_D 0x08
+#define PC_B 0x10
+#define PC_V 0x40
+#define PC_N 0x80
+static void setnz(unsigned v){ v&=0xFF; mP=(mP&~(PC_N|PC_Z))|(v?0:PC_Z)|(v&PC_N); }
+static void mpush(unsigned v){ m_wr(0x100|mSP, v); mSP=(mSP-1)&0xFF; }
+static unsigned mpull(void){ mSP=(mSP+1)&0xFF; return m_rd(0x100|mSP); }
+/* Adressierungsarten (liefern effektive Adresse) */
+static unsigned ea_imm(void){ return mPC++; }
+static unsigned ea_zp(void){ return m_rd(mPC++); }
+static unsigned ea_zpx(void){ return (m_rd(mPC++)+mX)&0xFF; }
+static unsigned ea_zpy(void){ return (m_rd(mPC++)+mY)&0xFF; }
+static unsigned ea_abs(void){ unsigned a=m_rd16(mPC); mPC+=2; return a; }
+static unsigned ea_absx(void){ return (ea_abs()+mX)&0xFFFF; }
+static unsigned ea_absy(void){ return (ea_abs()+mY)&0xFFFF; }
+static unsigned ea_indx(void){ unsigned z=(m_rd(mPC++)+mX)&0xFF; return m_rd(z)|(m_rd((z+1)&0xFF)<<8); }
+static unsigned ea_indy(void){ unsigned z=m_rd(mPC++); unsigned b=m_rd(z)|(m_rd((z+1)&0xFF)<<8); return (b+mY)&0xFFFF; }
+
+static void adc(unsigned v){ unsigned r=mA+(v&0xFF)+(mP&PC_C);
+    mP=(mP&~(PC_C|PC_V|PC_N|PC_Z))|((r>0xFF)?PC_C:0)
+       |(((~(mA^v)&(mA^r))&0x80)?PC_V:0)|((r&0xFF)?0:PC_Z)|(r&PC_N); mA=r&0xFF; }
+static void sbc(unsigned v){ adc((~v)&0xFF); }
+static void cmp(unsigned reg, unsigned v){ unsigned r=reg-(v&0xFF);
+    mP=(mP&~(PC_C|PC_N|PC_Z))|((reg>=(v&0xFF))?PC_C:0)|((r&0xFF)?0:PC_Z)|(r&PC_N); }
+static unsigned asl(unsigned v){ mP=(mP&~PC_C)|((v>>7)&1); v=(v<<1)&0xFF; setnz(v); return v; }
+static unsigned lsr(unsigned v){ mP=(mP&~PC_C)|(v&1); v=(v>>1)&0xFF; setnz(v); return v; }
+static unsigned rol(unsigned v){ unsigned c=mP&PC_C; mP=(mP&~PC_C)|((v>>7)&1); v=((v<<1)|c)&0xFF; setnz(v); return v; }
+static unsigned ror(unsigned v){ unsigned c=(mP&PC_C)<<7; mP=(mP&~PC_C)|(v&1); v=((v>>1)|c)&0xFF; setnz(v); return v; }
+static void br(int t){ signed char d=(signed char)m_rd(mPC++); if(t) mPC=(mPC+d)&0xFFFF; }
+
+static void m6502_reset(void){ mA=mX=mY=0; mSP=0xFD; mP=PC_I|0x20; mPC=m_rd16(0xFFFC); }
+
+static void m6502_step(void){
+    unsigned op=m_rd(mPC++), a, v;
+    switch(op){
+    case 0xA9: mA=m_rd(ea_imm()); setnz(mA); break;
+    case 0xA5: mA=m_rd(ea_zp()); setnz(mA); break;
+    case 0xB5: mA=m_rd(ea_zpx()); setnz(mA); break;
+    case 0xAD: mA=m_rd(ea_abs()); setnz(mA); break;
+    case 0xBD: mA=m_rd(ea_absx()); setnz(mA); break;
+    case 0xB9: mA=m_rd(ea_absy()); setnz(mA); break;
+    case 0xA1: mA=m_rd(ea_indx()); setnz(mA); break;
+    case 0xB1: mA=m_rd(ea_indy()); setnz(mA); break;
+    case 0xA2: mX=m_rd(ea_imm()); setnz(mX); break;
+    case 0xA6: mX=m_rd(ea_zp()); setnz(mX); break;
+    case 0xB6: mX=m_rd(ea_zpy()); setnz(mX); break;
+    case 0xAE: mX=m_rd(ea_abs()); setnz(mX); break;
+    case 0xBE: mX=m_rd(ea_absy()); setnz(mX); break;
+    case 0xA0: mY=m_rd(ea_imm()); setnz(mY); break;
+    case 0xA4: mY=m_rd(ea_zp()); setnz(mY); break;
+    case 0xB4: mY=m_rd(ea_zpx()); setnz(mY); break;
+    case 0xAC: mY=m_rd(ea_abs()); setnz(mY); break;
+    case 0xBC: mY=m_rd(ea_absx()); setnz(mY); break;
+    case 0x85: m_wr(ea_zp(),mA); break;   case 0x95: m_wr(ea_zpx(),mA); break;
+    case 0x8D: m_wr(ea_abs(),mA); break;  case 0x9D: m_wr(ea_absx(),mA); break;
+    case 0x99: m_wr(ea_absy(),mA); break; case 0x81: m_wr(ea_indx(),mA); break;
+    case 0x91: m_wr(ea_indy(),mA); break;
+    case 0x86: m_wr(ea_zp(),mX); break;   case 0x96: m_wr(ea_zpy(),mX); break;
+    case 0x8E: m_wr(ea_abs(),mX); break;
+    case 0x84: m_wr(ea_zp(),mY); break;   case 0x94: m_wr(ea_zpx(),mY); break;
+    case 0x8C: m_wr(ea_abs(),mY); break;
+    case 0xAA: mX=mA; setnz(mX); break;   case 0xA8: mY=mA; setnz(mY); break;
+    case 0x8A: mA=mX; setnz(mA); break;   case 0x98: mA=mY; setnz(mA); break;
+    case 0xBA: mX=mSP; setnz(mX); break;  case 0x9A: mSP=mX; break;
+    case 0x48: mpush(mA); break;          case 0x68: mA=mpull(); setnz(mA); break;
+    case 0x08: mpush(mP|PC_B); break;     case 0x28: mP=(mpull()&~PC_B)|0x20; break;
+    case 0x29: mA&=m_rd(ea_imm()); setnz(mA); break;
+    case 0x25: mA&=m_rd(ea_zp()); setnz(mA); break;
+    case 0x35: mA&=m_rd(ea_zpx()); setnz(mA); break;
+    case 0x2D: mA&=m_rd(ea_abs()); setnz(mA); break;
+    case 0x3D: mA&=m_rd(ea_absx()); setnz(mA); break;
+    case 0x39: mA&=m_rd(ea_absy()); setnz(mA); break;
+    case 0x21: mA&=m_rd(ea_indx()); setnz(mA); break;
+    case 0x31: mA&=m_rd(ea_indy()); setnz(mA); break;
+    case 0x09: mA|=m_rd(ea_imm()); setnz(mA); break;
+    case 0x05: mA|=m_rd(ea_zp()); setnz(mA); break;
+    case 0x15: mA|=m_rd(ea_zpx()); setnz(mA); break;
+    case 0x0D: mA|=m_rd(ea_abs()); setnz(mA); break;
+    case 0x1D: mA|=m_rd(ea_absx()); setnz(mA); break;
+    case 0x19: mA|=m_rd(ea_absy()); setnz(mA); break;
+    case 0x01: mA|=m_rd(ea_indx()); setnz(mA); break;
+    case 0x11: mA|=m_rd(ea_indy()); setnz(mA); break;
+    case 0x49: mA^=m_rd(ea_imm()); setnz(mA); break;
+    case 0x45: mA^=m_rd(ea_zp()); setnz(mA); break;
+    case 0x55: mA^=m_rd(ea_zpx()); setnz(mA); break;
+    case 0x4D: mA^=m_rd(ea_abs()); setnz(mA); break;
+    case 0x5D: mA^=m_rd(ea_absx()); setnz(mA); break;
+    case 0x59: mA^=m_rd(ea_absy()); setnz(mA); break;
+    case 0x41: mA^=m_rd(ea_indx()); setnz(mA); break;
+    case 0x51: mA^=m_rd(ea_indy()); setnz(mA); break;
+    case 0x69: adc(m_rd(ea_imm())); break; case 0x65: adc(m_rd(ea_zp())); break;
+    case 0x75: adc(m_rd(ea_zpx())); break; case 0x6D: adc(m_rd(ea_abs())); break;
+    case 0x7D: adc(m_rd(ea_absx())); break; case 0x79: adc(m_rd(ea_absy())); break;
+    case 0x61: adc(m_rd(ea_indx())); break; case 0x71: adc(m_rd(ea_indy())); break;
+    case 0xE9: sbc(m_rd(ea_imm())); break; case 0xE5: sbc(m_rd(ea_zp())); break;
+    case 0xF5: sbc(m_rd(ea_zpx())); break; case 0xED: sbc(m_rd(ea_abs())); break;
+    case 0xFD: sbc(m_rd(ea_absx())); break; case 0xF9: sbc(m_rd(ea_absy())); break;
+    case 0xE1: sbc(m_rd(ea_indx())); break; case 0xF1: sbc(m_rd(ea_indy())); break;
+    case 0xC9: cmp(mA,m_rd(ea_imm())); break; case 0xC5: cmp(mA,m_rd(ea_zp())); break;
+    case 0xD5: cmp(mA,m_rd(ea_zpx())); break; case 0xCD: cmp(mA,m_rd(ea_abs())); break;
+    case 0xDD: cmp(mA,m_rd(ea_absx())); break; case 0xD9: cmp(mA,m_rd(ea_absy())); break;
+    case 0xC1: cmp(mA,m_rd(ea_indx())); break; case 0xD1: cmp(mA,m_rd(ea_indy())); break;
+    case 0xE0: cmp(mX,m_rd(ea_imm())); break; case 0xE4: cmp(mX,m_rd(ea_zp())); break;
+    case 0xEC: cmp(mX,m_rd(ea_abs())); break;
+    case 0xC0: cmp(mY,m_rd(ea_imm())); break; case 0xC4: cmp(mY,m_rd(ea_zp())); break;
+    case 0xCC: cmp(mY,m_rd(ea_abs())); break;
+    case 0xE6: a=ea_zp(); v=(m_rd(a)+1)&0xFF; m_wr(a,v); setnz(v); break;
+    case 0xF6: a=ea_zpx(); v=(m_rd(a)+1)&0xFF; m_wr(a,v); setnz(v); break;
+    case 0xEE: a=ea_abs(); v=(m_rd(a)+1)&0xFF; m_wr(a,v); setnz(v); break;
+    case 0xFE: a=ea_absx(); v=(m_rd(a)+1)&0xFF; m_wr(a,v); setnz(v); break;
+    case 0xC6: a=ea_zp(); v=(m_rd(a)-1)&0xFF; m_wr(a,v); setnz(v); break;
+    case 0xD6: a=ea_zpx(); v=(m_rd(a)-1)&0xFF; m_wr(a,v); setnz(v); break;
+    case 0xCE: a=ea_abs(); v=(m_rd(a)-1)&0xFF; m_wr(a,v); setnz(v); break;
+    case 0xDE: a=ea_absx(); v=(m_rd(a)-1)&0xFF; m_wr(a,v); setnz(v); break;
+    case 0xE8: mX=(mX+1)&0xFF; setnz(mX); break; case 0xC8: mY=(mY+1)&0xFF; setnz(mY); break;
+    case 0xCA: mX=(mX-1)&0xFF; setnz(mX); break; case 0x88: mY=(mY-1)&0xFF; setnz(mY); break;
+    case 0x0A: mA=asl(mA); break; case 0x06: a=ea_zp(); m_wr(a,asl(m_rd(a))); break;
+    case 0x16: a=ea_zpx(); m_wr(a,asl(m_rd(a))); break; case 0x0E: a=ea_abs(); m_wr(a,asl(m_rd(a))); break;
+    case 0x1E: a=ea_absx(); m_wr(a,asl(m_rd(a))); break;
+    case 0x4A: mA=lsr(mA); break; case 0x46: a=ea_zp(); m_wr(a,lsr(m_rd(a))); break;
+    case 0x56: a=ea_zpx(); m_wr(a,lsr(m_rd(a))); break; case 0x4E: a=ea_abs(); m_wr(a,lsr(m_rd(a))); break;
+    case 0x5E: a=ea_absx(); m_wr(a,lsr(m_rd(a))); break;
+    case 0x2A: mA=rol(mA); break; case 0x26: a=ea_zp(); m_wr(a,rol(m_rd(a))); break;
+    case 0x36: a=ea_zpx(); m_wr(a,rol(m_rd(a))); break; case 0x2E: a=ea_abs(); m_wr(a,rol(m_rd(a))); break;
+    case 0x3E: a=ea_absx(); m_wr(a,rol(m_rd(a))); break;
+    case 0x6A: mA=ror(mA); break; case 0x66: a=ea_zp(); m_wr(a,ror(m_rd(a))); break;
+    case 0x76: a=ea_zpx(); m_wr(a,ror(m_rd(a))); break; case 0x6E: a=ea_abs(); m_wr(a,ror(m_rd(a))); break;
+    case 0x7E: a=ea_absx(); m_wr(a,ror(m_rd(a))); break;
+    case 0x10: br(!(mP&PC_N)); break; case 0x30: br(mP&PC_N); break;
+    case 0x50: br(!(mP&PC_V)); break; case 0x70: br(mP&PC_V); break;
+    case 0x90: br(!(mP&PC_C)); break; case 0xB0: br(mP&PC_C); break;
+    case 0xD0: br(!(mP&PC_Z)); break; case 0xF0: br(mP&PC_Z); break;
+    case 0x4C: mPC=ea_abs(); break;
+    case 0x6C: a=ea_abs(); mPC=m_rd(a)|(m_rd((a&0xFF00)|((a+1)&0xFF))<<8); break;
+    case 0x20: a=ea_abs(); mpush((mPC-1)>>8); mpush((mPC-1)&0xFF); mPC=a; break;  /* JSR */
+    case 0x60: a=mpull(); a|=mpull()<<8; mPC=(a+1)&0xFFFF; break;                 /* RTS */
+    case 0x40: mP=(mpull()&~PC_B)|0x20; a=mpull(); a|=mpull()<<8; mPC=a; break;   /* RTI */
+    case 0x24: a=ea_zp(); v=m_rd(a); mP=(mP&~(PC_N|PC_V|PC_Z))|(v&(PC_N|PC_V))|((mA&v)?0:PC_Z); break;
+    case 0x2C: a=ea_abs(); v=m_rd(a); mP=(mP&~(PC_N|PC_V|PC_Z))|(v&(PC_N|PC_V))|((mA&v)?0:PC_Z); break;
+    case 0x18: mP&=~PC_C; break; case 0x38: mP|=PC_C; break;
+    case 0x58: mP&=~PC_I; break; case 0x78: mP|=PC_I; break;
+    case 0xB8: mP&=~PC_V; break; case 0xD8: mP&=~PC_D; break; case 0xF8: mP|=PC_D; break;
+    case 0xEA: break;                                   /* NOP */
+    case 0x00: mPC++; mpush(mPC>>8); mpush(mPC&0xFF); mpush(mP|PC_B); mP|=PC_I; mPC=m_rd16(0xFFFE); break; /* BRK */
+    default: break;
+    }
+}
+static void m6502_run(long n){ while(n-- > 0) m6502_step(); }
+`;
+
+function fwC64() {
+  return RT_C + M6502_C + `
+/* C64-Emulator: 6502 ausführen, dann Bildspeicher (0x0400, Screen-Codes) in den
+   HDMI-Video-RAM umsetzen. Mit echtem C64-ROM (KERNAL/BASIC/Zeichen) und VIC-II
+   würde hier fortlaufend emuliert; hier läuft das eigene Testprogramm. */
+static volatile unsigned char *const VRAM = (volatile unsigned char*)0x03000000;
+#define UART_ST (*(volatile unsigned int*)0x0200000C)
+#define UART_TX (*(volatile unsigned int*)0x02000008)
+#define LEDR    (*(volatile unsigned int*)0x02000000)
+static void uputc(char c){ while(UART_ST&1){} UART_TX=(unsigned char)c; }
+static void uputs(const char*s){ while(*s) uputc(*s++); }
+/* C64-Screen-Code -> ASCII (für unseren Font): A-Z=1..26, Rest 0x20-0x3F wie ASCII */
+static unsigned char sc2a(unsigned char c){
+    if(c>=1 && c<=26) return 'A'+(c-1);
+    if(c>=0x20 && c<=0x3F) return c;
+    return ' ';
+}
+int main(void){
+    int i;
+    for(i=0;i<80*60;i++) VRAM[i]=' ';
+    uputs("C64-6502-Emulator startet\\r\\n");
+    m6502_reset();
+    { long g=200000; unsigned p; while(g-- > 0){ p=mPC; m6502_step(); if(mPC==p) break; } } /* bis JMP-Selbstschleife */
+    for(i=0;i<40;i++) VRAM[80*3+i] = sc2a(c64ram[0x0400+i]);   /* Screen -> HDMI */
+    uputs("Emulation fertig.\\r\\n");
+    LEDR = 0x2a;
+    for(;;){}
+    return 0;
+}
+`;
+}
+
+function fwZx80() {
+  return RT_C + Z80_C + `
+/* ZX80-Emulator: Z80 ausführen, dann den Bildspeicher (0x4000) in den
+   HDMI-Video-RAM kopieren. Mit echtem ZX80-ROM würde hier fortlaufend emuliert
+   und das D_FILE (mit 0x76-Zeilenmarken) umgesetzt. */
+static volatile unsigned char *const VRAM = (volatile unsigned char*)0x03000000;
+#define UART_ST (*(volatile unsigned int*)0x0200000C)
+#define UART_TX (*(volatile unsigned int*)0x02000008)
+#define LEDR    (*(volatile unsigned int*)0x02000000)
+static void uputc(char c){ while(UART_ST&1){} UART_TX=(unsigned char)c; }
+static void uputs(const char*s){ while(*s) uputc(*s++); }
+
+int main(void){
+    int i;
+    for(i=0;i<80*60;i++) VRAM[i]=' ';
+    uputs("ZX80-Z80-Emulator startet\\r\\n");
+    z80_reset();
+    z80_run(200000);                 /* Programm laufen lassen (bis HALT) */
+    /* Bildspeicher 0x4000.. -> HDMI (eine Zeile des Testprogramms) */
+    for(i=0;i<64;i++){ unsigned char c=z80ram[i]; VRAM[80*2+i] = (c>=32&&c<127)?c:' '; }
+    uputs("Emulation fertig.\\r\\n");
+    LEDR = 0x2a;
+    for(;;){}
+    return 0;
+}
+`;
+}
+
 function fwFat() {
   return FW_HEADER + RT_C + FAT_C + `
 // Blockgerät für FAT = SD-Karte
@@ -458,6 +909,8 @@ const FIRMWARES = [
   { id: 'sdblock', name: 'SD-Karte: Block schreiben + lesen', code: fwSdBlock() },
   { id: 'fat', name: 'SD-Karte: FAT – Datei schreiben + lesen', code: fwFat() },
   { id: 'terminal', name: 'HDMI-Terminal (UART → Bildschirm)', code: fwTerminal() },
+  { id: 'zx80', name: 'ZX80-Z80-Emulator → HDMI', code: fwZx80() },
+  { id: 'c64', name: 'C64-6502-Emulator → HDMI', code: fwC64() },
 ];
 
 function startS() {

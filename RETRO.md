@@ -144,7 +144,33 @@ Danach HDMI-Monitor anschließen und im Seriell-Monitor (115200) tippen.
 
 ---
 
-## C64 – Einordnung (nicht gescaffolded)
+## Emulatoren auf dem RISC-V (ZX80 / C64) → HDMI
+
+Statt eines Hardware-CPU-Kerns laufen **CPU-Emulatoren als RISC-V-Firmware**, die
+ihr Bild in den HDMI-Video-RAM legen (Firmwares im RISC-V-Tab). Die CPU-Befehls-
+sätze sind offen; die Emulatoren sind **eigene Implementierungen**. Die
+Original-**ROMs sind nicht enthalten** (geschützt) – es läuft jeweils ein eigenes
+Testprogramm; ersetze `z80rom[]` bzw. `c64prog[]`/Reset-Vektor durch deine Dumps.
+
+- **ZX80 (Z80):** `fwZx80` in `soc.js` – eigener Z80-Emulator (Haupt-/CB-/ED-/
+  IX-IY-Teil, ALU mit Flags, Sprünge, Stack). Testprogramm schreibt eine Meldung
+  in den Bildspeicher (0x4000) → HDMI. Verifiziert: „Z80-EMULATOR AUF HDMI"
+  erscheint auf dem gerenderten Bildschirm.
+- **C64 (6502/6510):** `fwC64` in `soc.js` – eigener 6502-Emulator (voller
+  dokumentierter Befehlssatz, alle Adressierungsarten, Flags). Testprogramm
+  schreibt **C64-Screen-Codes** nach 0x0400; eine Screen-Code→Font-Umsetzung
+  bringt sie aufs HDMI. Verifiziert: „C64-EMULATOR AUF HDMI".
+
+Der 6502-Kern wurde zusätzlich **isoliert auf dem Host** geprüft (Reset-Vektor,
+Programmausführung, Bildspeicher-Inhalt).
+
+**Für die echten Maschinen fehlt:** die Original-ROMs (deine Dumps), volle
+Opcode-/Timing-Treue und die Bildchips (ZX80-ULA bzw. C64-VIC-II, Farbe,
+Sprites). Die Emulator-Engines + der HDMI-Weg stehen; das ist die Grundlage.
+
+---
+
+## C64 – Hardware-Einordnung (nicht gescaffolded)
 
 Ein C64 ist deutlich größer als ein ZX81:
 - **6510-CPU** (6502 + I/O-Port),
