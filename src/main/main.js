@@ -130,12 +130,14 @@ ipcMain.handle('soc:build', async (_e, { socVerilog, cst, firmwareHex }) => {
   try {
     const corePath = path.join(__dirname, '..', 'cores', 'picorv32.v');
     const core = fs.readFileSync(corePath, 'utf8');
+    const sdSoc = fs.readFileSync(path.join(__dirname, '..', 'cores', 'sd_spi.v'), 'utf8');
     const fsFile = await toolchain.build(
       {
         dir: buildDir(),
         files: [
           { name: 'picorv32.v', content: core },
           { name: 'soc.v', content: socVerilog },
+          { name: 'sd_spi.v', content: sdSoc },
         ],
         extra: [{ name: 'firmware.hex', content: firmwareHex || '' }],
         top: 'soc_top',
@@ -325,12 +327,16 @@ ipcMain.handle('soc:sim', async (_e, { socVerilog, testbench, firmwareHex }) => 
   try {
     const corePath = path.join(__dirname, '..', 'cores', 'picorv32.v');
     const core = fs.readFileSync(corePath, 'utf8');
+    const sdSoc = fs.readFileSync(path.join(__dirname, '..', 'cores', 'sd_spi.v'), 'utf8');
+    const sdmSoc = fs.readFileSync(path.join(__dirname, '..', 'cores', 'sd_model.v'), 'utf8');
     const vcd = await toolchain.simulateFiles(
       {
         dir: buildDir(),
         sources: [
           { name: 'picorv32.v', content: core },
           { name: 'soc.v', content: socVerilog },
+          { name: 'sd_spi.v', content: sdSoc },
+          { name: 'sd_model.v', content: sdmSoc },
           { name: 'tb.v', content: testbench },
         ],
         extra: [{ name: 'firmware.hex', content: firmwareHex || '' }],

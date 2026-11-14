@@ -55,10 +55,38 @@ const FW_HEADER = `#define GPIO_OUT  (*(volatile unsigned int*)0x02000000)
 #define UART_DATA (*(volatile unsigned int*)0x02000008)
 #define UART_STAT (*(volatile unsigned int*)0x0200000C)
 #define TIMER     (*(volatile unsigned int*)0x02000010)   // 32-Bit-Zyklenzähler @27 MHz
+#define SD_CTRL   (*(volatile unsigned int*)0x02000020)   // bit0 init,1 read,2 write / busy,ready,error
+#define SD_BLK    (*(volatile unsigned int*)0x02000024)   // Blocknummer (LBA)
+#define SD_DATA   (*(volatile unsigned int*)0x02000028)   // Pufferbyte (Zeiger auto-inkrement)
+#define SD_IDX    (*(volatile unsigned int*)0x0200002C)   // Pufferzeiger setzen
 
 static void uart_putc(char c) { while (UART_STAT & 1) { } UART_DATA = (unsigned char)c; }
 static void uart_puts(const char *s) { while (*s) uart_putc(*s++); }
 static void delay(volatile unsigned int n) { while (n--) { } }
+
+// --- SD-Karten-Blocktreiber (nutzt den sd_spi-Controller) ---
+static int sd_init(void) {              // 0 = Karte bereit, -1 = Fehler
+    SD_CTRL = 1;                        // Init starten
+    while (SD_CTRL & 1) { }             // warten bis busy = 0
+    return (SD_CTRL & 2) ? 0 : -1;      // ready?
+}
+static int sd_read_block(unsigned int blk, unsigned char *buf) {
+    int i;
+    SD_BLK = blk; SD_CTRL = 2;          // Block lesen
+    while (SD_CTRL & 1) { }
+    if (SD_CTRL & 4) return -1;         // Fehler
+    SD_IDX = 0;
+    for (i = 0; i < 512; i++) buf[i] = (unsigned char)SD_DATA;
+    return 0;
+}
+static int sd_write_block(unsigned int blk, const unsigned char *buf) {
+    int i;
+    SD_IDX = 0;
+    for (i = 0; i < 512; i++) SD_DATA = buf[i];
+    SD_BLK = blk; SD_CTRL = 4;          // Block schreiben
+    while (SD_CTRL & 1) { }
+    return (SD_CTRL & 4) ? -1 : 0;
+}
 `;
 
 function fwLedCount() {
@@ -108,11 +136,35 @@ int main(void) {
 `;
 }
 
+function fwSdBlock() {
+  return FW_HEADER + `
+// SD-Karte: Block 0 mit Muster schreiben, zurücklesen und prüfen.
+// Ergebnis über UART; buffer[10] (= 0x0A bei Erfolg) auf die LEDs.
+int main(void) {
+    unsigned char buf[512];
+    int i, ok = 1;
+    uart_puts("SD-Test startet\\n");
+    if (sd_init()) { uart_puts("Init fehlgeschlagen\\n"); GPIO_OUT = 0x20; while (1) { } }
+    uart_puts("Karte bereit\\n");
+    for (i = 0; i < 512; i++) buf[i] = (unsigned char)i;
+    if (sd_write_block(0, buf)) { uart_puts("Schreiben fehlgeschlagen\\n"); GPIO_OUT = 0x21; while (1) { } }
+    for (i = 0; i < 512; i++) buf[i] = 0;
+    if (sd_read_block(0, buf)) { uart_puts("Lesen fehlgeschlagen\\n"); GPIO_OUT = 0x22; while (1) { } }
+    for (i = 0; i < 512; i++) if (buf[i] != (unsigned char)i) ok = 0;
+    uart_puts(ok ? "Roundtrip OK\\n" : "Daten falsch\\n");
+    GPIO_OUT = buf[10] & 0x3f;     // = 0x0A bei Erfolg
+    while (1) { }
+    return 0;
+}
+`;
+}
+
 const FIRMWARES = [
   { id: 'blink', name: 'Lauflicht + UART „Hello“', code: exampleC() },
   { id: 'ledcount', name: 'LED-Binärzähler', code: fwLedCount() },
   { id: 'buttons', name: 'Taster → LEDs', code: fwButtons() },
   { id: 'uartcount', name: 'UART-Zähler (0–9)', code: fwUartCount() },
+  { id: 'sdblock', name: 'SD-Karte: Block schreiben + lesen', code: fwSdBlock() },
 ];
 
 function startS() {
@@ -162,7 +214,11 @@ module soc_top (
     input  wire        clk27,
     output wire [5:0]  led,
     input  wire [1:0]  btn,
-    output wire        uart_tx
+    output wire        uart_tx,
+    output wire        sd_sck,
+    output wire        sd_mosi,
+    input  wire        sd_miso,
+    output wire        sd_cs
 );
     // ---- Reset: nach 256 Takten freigeben ----
     reg [7:0] rstcnt = 8'd0;
@@ -207,6 +263,10 @@ module soc_top (
     localparam [31:0] ADDR_UART_TX  = 32'h0200_0008;
     localparam [31:0] ADDR_UART_ST  = 32'h0200_000C;
     localparam [31:0] ADDR_CYCLES   = 32'h0200_0010;
+    localparam [31:0] ADDR_SD_CTRL  = 32'h0200_0020;  // bit0=init bit1=read bit2=write / busy,ready,error
+    localparam [31:0] ADDR_SD_BLK   = 32'h0200_0024;  // Blocknummer (LBA)
+    localparam [31:0] ADDR_SD_DATA  = 32'h0200_0028;  // Pufferbyte, Zeiger auto-inkrement
+    localparam [31:0] ADDR_SD_IDX   = 32'h0200_002C;  // Pufferzeiger setzen
 
     wire is_ram  = (mem_addr < 32'd${ramBytes});
     wire is_gout = (mem_addr == ADDR_GPIO_OUT);
@@ -214,6 +274,10 @@ module soc_top (
     wire is_utx  = (mem_addr == ADDR_UART_TX);
     wire is_ust  = (mem_addr == ADDR_UART_ST);
     wire is_cyc  = (mem_addr == ADDR_CYCLES);
+    wire is_sdctrl = (mem_addr == ADDR_SD_CTRL);
+    wire is_sdblk  = (mem_addr == ADDR_SD_BLK);
+    wire is_sddata = (mem_addr == ADDR_SD_DATA);
+    wire is_sdidx  = (mem_addr == ADDR_SD_IDX);
 
     // ---- RAM (wird als BSRAM synthetisiert, init aus firmware.hex) ----
     reg [31:0] ram [0:${words - 1}];
@@ -235,6 +299,22 @@ module soc_top (
         .tx(uart_tx), .busy(uart_busy)
     );
 
+    // ---- SD-Karte (SPI-Blockcontroller) ----
+    reg         sd_init = 0, sd_read = 0, sd_write = 0;
+    reg  [31:0] sd_blk = 0;
+    reg  [8:0]  sd_ptr = 0, sd_waddr = 0;
+    reg  [7:0]  sd_wdata = 0;
+    reg         sd_we = 0;
+    wire [7:0]  sd_rdata;
+    wire        sd_busy, sd_ready, sd_error;
+    sd_spi #(.DIV(34)) u_sd (
+        .clk(clk27), .rst(!resetn), .init_start(sd_init), .read_start(sd_read),
+        .write_start(sd_write), .blk(sd_blk), .host_we(sd_we), .host_waddr(sd_waddr),
+        .host_wdata(sd_wdata), .host_raddr(sd_ptr), .host_rdata(sd_rdata),
+        .busy(sd_busy), .ready(sd_ready), .error(sd_error),
+        .sck(sd_sck), .mosi(sd_mosi), .miso(sd_miso), .cs(sd_cs)
+    );
+
     // ---- Bus-Handshake (1 Takt Latenz) ----
     reg ready;
     assign mem_ready = ready;
@@ -242,6 +322,10 @@ module soc_top (
     always @(posedge clk27) begin
         ready      <= 1'b0;
         uart_start <= 1'b0;
+        sd_init    <= 1'b0;
+        sd_read    <= 1'b0;
+        sd_write   <= 1'b0;
+        sd_we      <= 1'b0;
         if (mem_valid && !ready) begin
             ready    <= 1'b1;
             mem_rdata <= 32'h0000_0000;
@@ -265,6 +349,25 @@ module soc_top (
                 mem_rdata <= {31'b0, uart_busy};
             end else if (is_cyc) begin
                 mem_rdata <= cycles;
+            end else if (is_sdctrl) begin
+                if (|mem_wstrb) begin
+                    sd_init  <= mem_wdata[0];
+                    sd_read  <= mem_wdata[1];
+                    sd_write <= mem_wdata[2];
+                end
+                mem_rdata <= {29'b0, sd_error, sd_ready, sd_busy};
+            end else if (is_sdblk) begin
+                if (|mem_wstrb) sd_blk <= mem_wdata;
+                mem_rdata <= sd_blk;
+            end else if (is_sdidx) begin
+                if (|mem_wstrb) sd_ptr <= mem_wdata[8:0];
+                mem_rdata <= {23'b0, sd_ptr};
+            end else if (is_sddata) begin
+                if (|mem_wstrb) begin
+                    sd_waddr <= sd_ptr; sd_wdata <= mem_wdata[7:0]; sd_we <= 1'b1;
+                end
+                mem_rdata <= {24'b0, sd_rdata};
+                sd_ptr <= sd_ptr + 9'd1;         // Zeiger nach jedem Zugriff weiter
             end
         end
     end
@@ -327,6 +430,11 @@ function socCst() {
   C.push('IO_PORT "btn[1]" IO_TYPE=LVCMOS33;');
   C.push('IO_LOC  "uart_tx" 69;');
   C.push('IO_PORT "uart_tx" IO_TYPE=LVCMOS33;');
+  // microSD-Slot (SPI-Modus)
+  C.push('IO_LOC  "sd_sck" 83;\nIO_PORT "sd_sck" IO_TYPE=LVCMOS33;');
+  C.push('IO_LOC  "sd_mosi" 82;\nIO_PORT "sd_mosi" IO_TYPE=LVCMOS33;');
+  C.push('IO_LOC  "sd_miso" 84;\nIO_PORT "sd_miso" IO_TYPE=LVCMOS33 PULL_MODE=UP;');
+  C.push('IO_LOC  "sd_cs" 81;\nIO_PORT "sd_cs" IO_TYPE=LVCMOS33;');
   return C.join('\n') + '\n';
 }
 
@@ -341,7 +449,10 @@ function socTestbench(cycles) {
     "  reg [1:0] btn = 2'b11;   // Taster losgelassen (aktiv LOW)",
     '  wire [5:0] led;',
     '  wire uart_tx;',
-    '  soc_top dut (.clk27(clk27), .led(led), .btn(btn), .uart_tx(uart_tx));',
+    '  wire sd_sck, sd_mosi, sd_cs; wire sd_miso;',
+    '  soc_top dut (.clk27(clk27), .led(led), .btn(btn), .uart_tx(uart_tx),',
+    '    .sd_sck(sd_sck), .sd_mosi(sd_mosi), .sd_miso(sd_miso), .sd_cs(sd_cs));',
+    '  sd_model sdcard (.clk(clk27), .cs(sd_cs), .sck(sd_sck), .mosi(sd_mosi), .miso(sd_miso));',
     '  always #18.5 clk27 = ~clk27;   // ~27 MHz',
     '  initial begin',
     '    $dumpfile("sim.vcd");',

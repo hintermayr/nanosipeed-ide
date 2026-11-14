@@ -164,6 +164,14 @@ memory-mapped LEDs/Tastern und UART-Sender.
 | `0x02000008` | UART-TX: Byte schreiben sendet (115200 Baud, Pin 69) |
 | `0x0200000C` | UART-Status (Bit0 = busy) |
 | `0x02000010` | Timer: frei laufender 32-Bit-Zyklenzähler @27 MHz (read-only) |
+| `0x02000020` | SD_CTRL: schreiben Bit0=init, Bit1=lesen, Bit2=schreiben; lesen Bit0=busy, Bit1=ready, Bit2=error |
+| `0x02000024` | SD_BLK: Blocknummer (LBA) |
+| `0x02000028` | SD_DATA: Pufferbyte (Zeiger zählt automatisch hoch) |
+| `0x0200002C` | SD_IDX: Pufferzeiger setzen |
+
+Der RISC-V-SoC nutzt denselben SD-Blockcontroller (`sd_spi.v`) wie der PIC16; der
+Firmware-Header bringt einen C-Treiber (`sd_init`, `sd_read_block`,
+`sd_write_block`) mit. Darauf lässt sich ein FAT-Dateisystem aufsetzen.
 
 **Ablauf**
 
