@@ -388,6 +388,22 @@ const BLOCK_DEFS = {
     ],
     make: () => ({ bits: 23 }),
   },
+  nanomcu: {
+    label: 'Mikrocontroller (8-Bit)',
+    category: 'Sequentiell',
+    color: '#0e9f6e',
+    ports: [
+      { name: 'clk', dir: 'in' },
+      { name: 'in', dir: 'in', bus: true },
+      { name: 'out', dir: 'out', bus: true },
+    ],
+    props: [
+      { key: 'prog', label: 'Programm (Hex-Bytes)', type: 'text' },
+      { key: 'prescale', label: 'Vorteiler-Bits (Tempo)', type: 'number' },
+    ],
+    // Demo: zählt den Ausgang hoch (LDI 0, OUT, ADD 1, JMP 1)
+    make: () => ({ prog: '10 40 21 51', prescale: 21 }),
+  },
 };
 
 const CATEGORIES = ['Board', 'Logik', 'Makros', 'Bus', 'Sequentiell'];

@@ -110,9 +110,25 @@ function exampleCounterLeds() {
   );
 }
 
+// 10) Demo-Mikrocontroller: 27 MHz -> MCU (zählt) -> LED-Bank
+function exampleMcu() {
+  return P(
+    [
+      clk('b1', 70, 170),
+      { id: 'b2', type: 'nanomcu', x: 320, y: 150, prog: '10 40 21 51', prescale: 21 },
+      { id: 'b3', type: 'ledbank', x: 620, y: 160, signal: 'leds', invert: true },
+    ],
+    [
+      w('w1', 'b1', 'clk', 'b2', 'clk'),
+      w('w2', 'b2', 'out', 'b3', 'd'),
+    ]
+  );
+}
+
 const EXAMPLES = [
   { id: 'blinky', name: 'Blinky (LED blinkt)', build: exampleBlinky },
   { id: 'counterleds', name: 'Binärzähler auf LEDs (Bus)', build: exampleCounterLeds },
+  { id: 'mcu', name: 'Mikrocontroller zählt auf LEDs', build: exampleMcu },
   { id: 'button', name: 'Taster schaltet LED', build: exampleButton },
   { id: 'and', name: 'UND-Gatter (2 Taster)', build: exampleAnd },
   { id: 'or', name: 'ODER-Gatter (2 Taster)', build: exampleOr },

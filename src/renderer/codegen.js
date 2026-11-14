@@ -69,6 +69,7 @@ function generate(state) {
       case 'dec2':
       case 'busadd':
       case 'bussub': return 'w_' + b.id + '_' + port;
+      case 'nanomcu': return 'out_' + b.id;
       case 'dff':
       case 'blink':
       case 'tff':
@@ -237,6 +238,50 @@ function generate(state) {
         decls.push(`wire [${W - 1}:0] sin_${b.id} = ${srcOrDefault(b.id, 'in', label)};`);
         decls.push(`wire [${W - 1}:0] w_${b.id};`);
         logic.push(`assign w_${b.id} = sin_${b.id} ${op} ${amt};`);
+        break;
+      }
+      case 'nanomcu': {
+        // Einfacher 8-Bit-Akkumulator-Mikrocontroller (Demo).
+        // Befehl = 1 Byte: oberes Nibble = Opcode, unteres Nibble = Operand n.
+        //  1=LDI n  2=ADD n  3=SUB n  4=OUT  5=JMP n  6=JZ n  7=SHL  8=IN  9=AND n
+        const clk = srcOrDefault(b.id, 'clk', label);
+        const inp = srcOrDefault(b.id, 'in', label);
+        const P = Math.max(0, Math.min(parseInt(b.prescale != null ? b.prescale : 21, 10), 30));
+        let bytes = String(b.prog || '').split(/[\s,]+/).filter((x) => x.length)
+          .map((x) => parseInt(x, 16) & 0xff);
+        if (!bytes.length) bytes = [0x00];
+        if (bytes.length > 16) bytes = bytes.slice(0, 16);
+        const N = bytes.length;
+        const id = b.id;
+        decls.push(`reg [7:0] prog_${id} [0:${N - 1}];`);
+        let init = `initial begin `;
+        bytes.forEach((v, i) => { init += `prog_${id}[${i}]=8'h${(v & 0xff).toString(16).padStart(2, '0')}; `; });
+        init += 'end';
+        decls.push(init);
+        decls.push(`reg [3:0] pc_${id} = 0;`);
+        decls.push(`reg [7:0] acc_${id} = 0;`);
+        decls.push(`reg [7:0] out_${id} = 0;`);
+        decls.push(`reg [${P}:0] div_${id} = 0;`);
+        decls.push(`wire [7:0] inw_${id} = ${inp};`);
+        decls.push(`wire [7:0] ir_${id} = prog_${id}[pc_${id}];`);
+        logic.push(`always @(posedge ${clk}) begin`);
+        logic.push(`  div_${id} <= div_${id} + 1'b1;`);
+        logic.push(`  if (div_${id} == 0) begin`);
+        logic.push(`    pc_${id} <= (pc_${id} == 4'd${N - 1}) ? 4'd0 : pc_${id} + 4'd1;`);
+        logic.push(`    case (ir_${id}[7:4])`);
+        logic.push(`      4'h1: acc_${id} <= {4'b0, ir_${id}[3:0]};`);
+        logic.push(`      4'h2: acc_${id} <= acc_${id} + {4'b0, ir_${id}[3:0]};`);
+        logic.push(`      4'h3: acc_${id} <= acc_${id} - {4'b0, ir_${id}[3:0]};`);
+        logic.push(`      4'h4: out_${id} <= acc_${id};`);
+        logic.push(`      4'h5: pc_${id} <= ir_${id}[3:0];`);
+        logic.push(`      4'h6: if (acc_${id} == 8'd0) pc_${id} <= ir_${id}[3:0];`);
+        logic.push(`      4'h7: acc_${id} <= acc_${id} << 1;`);
+        logic.push(`      4'h8: acc_${id} <= inw_${id};`);
+        logic.push(`      4'h9: acc_${id} <= acc_${id} & {4'b0, ir_${id}[3:0]};`);
+        logic.push(`      default: ;`);
+        logic.push(`    endcase`);
+        logic.push(`  end`);
+        logic.push(`end`);
         break;
       }
       case 'lut': {

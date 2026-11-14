@@ -99,7 +99,12 @@ sudo usermod -aG dialout $USER   # danach neu anmelden
 
 Der Button **?** oben rechts (oder **F1**) öffnet eine Übersicht aller
 Tastenkürzel und Maus-Gesten.
-- **Sequentiell:** D-Flipflop, Blinker (Taktteiler, Bit-Breite einstellbar)
+- **Sequentiell:** D-Flipflop, Blinker (Taktteiler), **Mikrocontroller (8-Bit)**
+  – ein kleiner Demo-CPU-Block mit 8-Bit-Akkumulator und Mini-Programm (Property
+  „Programm", Hex-Bytes). Befehl = 1 Byte (oberes Nibble Opcode, unteres Operand):
+  `1`=LDI n, `2`=ADD n, `3`=SUB n, `4`=OUT, `5`=JMP n, `6`=JZ n, `7`=SHL, `8`=IN,
+  `9`=AND n. Mit `clk` takten, `out` (8-Bit-Bus) z. B. an die LED-Bank; `prescale`
+  bestimmt das Tempo. Beispiel **„Mikrocontroller zählt auf LEDs"**.
 
 Das Beispiel **„Binärzähler auf LEDs"** zeigt einen 6-Bit-Zähler direkt auf den
 sechs LEDs – ganz ohne RISC-V.
