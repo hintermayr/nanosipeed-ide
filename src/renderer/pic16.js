@@ -103,9 +103,11 @@ function cst() {
   });
   C.push('IO_LOC  "btn[0]" 88;\nIO_PORT "btn[0]" IO_TYPE=LVCMOS33;');
   C.push('IO_LOC  "btn[1]" 87;\nIO_PORT "btn[1]" IO_TYPE=LVCMOS33;');
+  // UART an der On-Board-USB-Brücke (BL616): TX=69, RX=70 – so empfängt der
+  // Bootloader Programme direkt über das USB-Kabel.
   C.push('IO_LOC  "uart" 69;\nIO_PORT "uart" IO_TYPE=LVCMOS33;');
-  C.push('IO_LOC  "uartrx" 72;\nIO_PORT "uartrx" IO_TYPE=LVCMOS33 PULL_MODE=UP;');
-  C.push('IO_LOC  "can" 70;\nIO_PORT "can" IO_TYPE=LVCMOS33;');
+  C.push('IO_LOC  "uartrx" 70;\nIO_PORT "uartrx" IO_TYPE=LVCMOS33 PULL_MODE=UP;');
+  C.push('IO_LOC  "can" 72;\nIO_PORT "can" IO_TYPE=LVCMOS33;');
   C.push('IO_LOC  "canrx" 71;\nIO_PORT "canrx" IO_TYPE=LVCMOS33 PULL_MODE=UP;');
   C.push('IO_LOC  "sck" 73;\nIO_PORT "sck" IO_TYPE=LVCMOS33;');
   C.push('IO_LOC  "mosi" 74;\nIO_PORT "mosi" IO_TYPE=LVCMOS33;');

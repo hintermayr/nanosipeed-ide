@@ -371,6 +371,16 @@ ipcMain.handle('serial:start', (_e, { device, baud }) => {
 });
 ipcMain.handle('serial:stop', () => { toolchain.stopSerial(); return { ok: true }; });
 
+ipcMain.handle('mcu:upload', async (_e, { device, programHex }) => {
+  try {
+    await toolchain.uploadProgram({ device, programHex }, log);
+    return { ok: true };
+  } catch (err) {
+    log(`\n✗ Upload-Fehler: ${err.message}\n`);
+    return { ok: false, error: err.message };
+  }
+});
+
 ipcMain.handle('export:verilog', async (_e, { verilog, cst }) => {
   const res = await dialog.showOpenDialog(mainWindow, {
     title: 'Zielordner für top.v und top.cst wählen',

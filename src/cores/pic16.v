@@ -12,6 +12,9 @@
 //   Interrupt:        0x17 INTCON (bit0=GIE, bit1=T0IE, bit7=T0IF)
 //                     0x35 IRQ_PER (Timer-Interrupt alle IRQ_PER*256 Takte; 0=aus)
 //                     Interrupt springt nach ISR_VECTOR (Adresse 1), RETI kehrt zurück.
+//   UART-Bootloader:  Taster0 hält die CPU an und wartet auf 0xA5,0x5A gefolgt von
+//                     256 Programmwörtern (je 4 Byte, MSB zuerst) über uartrx (Pin 70).
+//                     Danach läuft das neue Programm – ohne Neusynthese/Flashen.
 //   CAN senden: 0x18 CAN_ID  0x19 CAN_DLC  0x1A..0x1D CAN_D0..D3 (je 2 Bytes)  0x1E CAN_CTRL
 //   CAN empfangen: 0x20 CAN_RSTAT (bit0=neu, bit1=CRCok; schreiben löscht)
 //                  0x21 CAN_RID  0x22 CAN_RDLC  0x23..0x26 CAN_RD0..RD3
@@ -54,12 +57,14 @@ module pic16_top (
         CAN_RSTAT=8'h20, CAN_RID=8'h21, CAN_RDLC=8'h22, CAN_RD0=8'h23,
         CAN_RD1=8'h24, CAN_RD2=8'h25, CAN_RD3=8'h26;
 
-    reg [31:0] rom [0:255];
+    // Programmspeicher: RAM, per $readmemh vorbelegt (Standardprogramm) und zur
+    // Laufzeit über den UART-Bootloader überschreibbar.
+    reg [31:0] pmem [0:255];
     reg [15:0] dmem [0:15];
     reg [15:0] stackmem [0:7];
     integer k;
     initial begin
-        $readmemh("program.hex", rom);
+        $readmemh("program.hex", pmem);
         for (k = 0; k < 16; k = k + 1) dmem[k] = 16'h0;
         for (k = 0; k < 8;  k = k + 1) stackmem[k] = 16'h0;
     end
@@ -97,7 +102,21 @@ module pic16_top (
     reg [23:0] irqc = 24'd0;
     wire       irq_tick = (irq_per != 16'd0) && (irqc[23:8] == irq_per);
 
-    assign led = ~leds_r;
+    // --- UART-Bootloader ---
+    // BRUN: CPU läuft. Taster0 -> BWAIT: CPU im Reset, auf Sync (0xA5,0x5A) warten.
+    // BRECV: 256 Programmwörter (je 4 Byte, MSB zuerst) in pmem schreiben, dann BRUN.
+    localparam BRUN=2'd0, BWAIT=2'd1, BRECV=2'd2;
+    localparam [27:0] BABORT_LIMIT = 28'd135000000;   // ~5 s @27 MHz
+    reg  [1:0]  bstate = BRUN;
+    reg  [31:0] bword = 0;
+    reg  [1:0]  bbyte = 0;
+    reg  [8:0]  bwidx = 0;
+    reg         bsync = 0, btn0_prev = 0;
+    reg  [27:0] babort = 0;
+    wire        cpu_rst = (bstate != BRUN);
+
+    // LED5 leuchtet im Bootloader-Wartemodus, sonst zeigen die LEDs leds_r
+    assign led = cpu_rst ? ~6'b100000 : ~leds_r;
     assign spics = spics_r;
     wire [1:0] btn_lvl = ~btn;
     wire uart_busy, can_busy;
@@ -188,13 +207,19 @@ module pic16_top (
         // Timer-Interrupt-Vorteiler
         irqc <= irqc + 24'd1;
         if (irq_tick) begin irqc <= 24'd0; t0if <= 1'b1; end
+        if (cpu_rst) begin
+            // CPU zurücksetzen, solange der Bootloader aktiv ist
+            pc <= 8'd0; state <= 1'b0; sp <= 3'd0; W <= 16'd0; Zf <= 1'b0; Cf <= 1'b0;
+            leds_r <= 6'd0; gie <= 1'b0; t0ie <= 1'b0; t0if <= 1'b0;
+            irq_per <= 16'd0; pwm_duty <= 8'd0; uart_rnew <= 1'b0; rx_newframe <= 1'b0;
+        end else begin
         case (state)
         1'b0:
             if (gie && t0ie && t0if) begin
                 // Interrupt annehmen: Rücksprung sichern, zum ISR-Vektor, GIE aus
                 stackmem[sp] <= pc; sp <= sp + 3'd1; pc <= ISR_VECTOR; gie <= 1'b0;
             end else begin
-                ir <= rom[pc]; state <= 1'b1;
+                ir <= pmem[pc]; state <= 1'b1;
             end
         1'b1: begin
             state <= 1'b0;
@@ -235,8 +260,42 @@ module pic16_top (
         endcase
         // Empfangenes Frame übernehmen (hat Vorrang vor dem Löschen durch die CPU)
         if (rx_valid) begin rx_newframe <= 1'b1; rx_crcok <= rx_crcok_w; end
-        // Empfangenes UART-Byte übernehmen
+        // Empfangenes UART-Byte übernehmen (nur im Lauf; im Boot liest der Loader)
         if (uart_ready_w) begin uart_rbyte <= uart_rx_w; uart_rnew <= 1'b1; end
+        end
+    end
+
+    // --- Bootloader-Zustandsmaschine ---
+    always @(posedge clk27) begin
+        case (bstate)
+        BRUN: begin
+            bsync <= 1'b0; babort <= 28'd0;
+            if (btn_lvl[0] && !btn0_prev) bstate <= BWAIT;   // Taster0 -> Bootloader
+        end
+        BWAIT: begin
+            babort <= babort + 28'd1;
+            if (btn_lvl[0]) babort <= 28'd0;                  // gedrückt = offen halten
+            if (uart_ready_w) begin
+                babort <= 28'd0;
+                if (!bsync) bsync <= (uart_rx_w == 8'hA5);
+                else if (uart_rx_w == 8'h5A) begin bstate <= BRECV; bbyte <= 2'd0; bwidx <= 9'd0; end
+                else bsync <= (uart_rx_w == 8'hA5);           // Resync
+            end
+            if (babort == BABORT_LIMIT) bstate <= BRUN;       // nichts kam -> weiterlaufen
+        end
+        BRECV: if (uart_ready_w) begin
+            if (bbyte == 2'd3) begin
+                pmem[bwidx[7:0]] <= {bword[23:0], uart_rx_w};  // Wort komplett (MSB zuerst)
+                bbyte <= 2'd0;
+                if (bwidx == 9'd255) bstate <= BRUN;           // alle 256 Wörter geladen
+                else bwidx <= bwidx + 9'd1;
+            end else begin
+                bword <= {bword[23:0], uart_rx_w};
+                bbyte <= bbyte + 2'd1;
+            end
+        end
+        endcase
+        btn0_prev <= btn_lvl[0];
     end
 endmodule
 

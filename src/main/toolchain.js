@@ -342,8 +342,46 @@ function stopSerial() {
   }
 }
 
+// ---- UART-Bootloader: Programm hochladen ------------------------------------
+// Erwartet programHex (256 Wörter à 8 Hex-Ziffern). Sendet 0xA5,0x5A + 1024 Byte
+// (je Wort 4 Byte, MSB zuerst) über die serielle Schnittstelle an den Bootloader.
+function buildUploadBuffer(programHex) {
+  const words = String(programHex || '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => parseInt(w, 16) >>> 0);
+  const bytes = [0xa5, 0x5a];
+  for (let i = 0; i < 256; i++) {
+    const w = i < words.length ? words[i] : 0;
+    bytes.push((w >>> 24) & 0xff, (w >>> 16) & 0xff, (w >>> 8) & 0xff, w & 0xff);
+  }
+  return Buffer.from(bytes);
+}
+
+function uploadProgram({ device, programHex }, log) {
+  return new Promise((resolve, reject) => {
+    if (!device) return reject(new Error('Keine serielle Schnittstelle gewählt.'));
+    const buf = buildUploadBuffer(programHex);
+    log && log(`Upload: ${buf.length} Byte an ${device} (115200 Baud)\n`);
+    // stty konfiguriert 8N1 roh ohne Flusskontrolle; cat schreibt den Datenstrom.
+    const child = spawn('bash', [
+      '-c',
+      `stty -F ${device} 115200 cs8 -cstopb -parenb -crtscts raw -echo -ixon -ixoff && cat > ${device}`,
+    ]);
+    let err = '';
+    child.stderr.on('data', (d) => { err += d.toString(); });
+    child.on('error', (e) => reject(e));
+    child.on('close', (code) => {
+      if (code === 0) { log && log('Upload fertig.\n'); resolve(true); }
+      else reject(new Error(err.trim() || `Upload fehlgeschlagen (Code ${code}).`));
+    });
+    child.stdin.write(buf);
+    child.stdin.end();
+  });
+}
+
 module.exports = {
   detect, detectRiscv, build, buildFirmware, flash, simulate, simulateFiles, detectBoard,
-  listSerial, startSerial, stopSerial,
+  listSerial, startSerial, stopSerial, uploadProgram,
   DEVICE, FAMILY, BOARD, TOOLS, SIM_TOOLS,
 };

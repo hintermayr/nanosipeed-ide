@@ -234,6 +234,14 @@ PIC8, aber 16-bit.
   (Bit0 = busy, Bit1 = ackerr, wenn ein ACK fehlt). Kein Clock-Stretching.
 - **PWM:** `pwm.v` am Pin `pwm_out`. `PWM_DUTY` 0x34 (0..255) stellt den Tastgrad
   (Tastgrad/256) ein; PWM-Frequenz = Takt/256.
+- **UART-Bootloader:** Programme lassen sich **ohne Neusynthese/Flashen** laden.
+  Das Programm liegt in einem RAM-Programmspeicher (per `$readmemh` mit einem
+  Standardprogramm vorbelegt). **Taster 0** am Board hält die CPU an und schaltet
+  in den Bootloader-Modus (LED5 leuchtet); dann sendet die IDE über den Button
+  **„⬆ Upload (UART)"** die Bytefolge `0xA5 0x5A` + 256 Programmwörter (je 4 Byte,
+  MSB zuerst) über die On-Board-USB-Brücke (115200 Baud, `uartrx` = Pin 70).
+  Danach läuft das neue Programm sofort. Einmal den Bootloader-Bitstream flashen,
+  danach nur noch hochladen.
 - **Interrupts:** Timer-Interrupt mit `INTCON` 0x17 (Bit0 = GIE globale Freigabe,
   Bit1 = T0IE Timer-Freigabe, Bit7 = T0IF Flag) und `IRQ_PER` 0x35 (Periode =
   `IRQ_PER`×256 Takte, 0 = aus). Beim Interrupt wird der Rücksprung auf den Stack

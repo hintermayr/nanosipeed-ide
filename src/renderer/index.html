@@ -150,6 +150,13 @@
               <button id="btn-pic16-sim">▶ Simulieren</button>
               <span id="pic16-status" class="hint"></span>
             </div>
+            <div class="row">
+              <span class="hint">UART-Bootloader:</span>
+              <select id="pic16-dev" title="serielle Schnittstelle (USB-UART)"></select>
+              <button id="pic16-dev-refresh" title="Geräte neu einlesen">⟳</button>
+              <button id="btn-pic16-upload" title="Programm über UART laden (Taster0 am Board gedrückt halten)">⬆ Upload (UART)</button>
+              <span class="hint">Taster&nbsp;0 am Board gedrückt halten, dann Upload – lädt ohne Neusynthese.</span>
+            </div>
             <div id="pic16-split">
               <div class="rv-col"><div class="collabel">Assembler (16-Bit, bearbeitbar)</div><textarea id="pic16-src" spellcheck="false"></textarea></div>
               <div class="rv-col"><div class="collabel">program.hex</div><textarea id="pic16-hex" spellcheck="false" placeholder="aus „Assemblieren“"></textarea></div>

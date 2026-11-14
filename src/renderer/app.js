@@ -437,6 +437,19 @@ function pic16Assemble() {
   return null;
 }
 $('#btn-pic16-asm').onclick = () => { pic16Assemble(); showTab('mcu16'); };
+if ($('#pic16-dev-refresh')) $('#pic16-dev-refresh').onclick = refreshSerial;
+if ($('#btn-pic16-upload')) $('#btn-pic16-upload').onclick = async () => {
+  const hex = $('#pic16-hex').value.trim() || pic16Assemble();
+  if (!hex) { showTab('mcu16'); return; }
+  const device = $('#pic16-dev').value;
+  if (!device) { $('#pic16-status').textContent = '✗ keine serielle Schnittstelle'; return; }
+  showTab('console');
+  logLine('\n──────── PIC16 per UART laden ────────\n');
+  logLine('Taster 0 am Board gedrückt halten (Bootloader-Modus, LED5 leuchtet).\n');
+  const res = await api.uploadMcu({ device, programHex: hex });
+  if (res.ok) logLine('\n✓ Programm geladen – Taster loslassen, es läuft nun.\n');
+  else logLine(`\nUpload fehlgeschlagen: ${res.error}\n`);
+};
 $('#btn-pic16-build').onclick = async () => {
   const hex = $('#pic16-hex').value.trim() || pic16Assemble();
   if (!hex) { showTab('mcu16'); return; }
@@ -473,10 +486,12 @@ $('#btn-prog-rom').onclick = () => doFlash('flash');
 const serialOut = $('#serial-out');
 async function refreshSerial() {
   const devs = await api.listSerial();
-  const sel = $('#serial-dev');
-  sel.innerHTML = devs.length
+  const opts = devs.length
     ? devs.map((d) => `<option>${d}</option>`).join('')
     : '<option value="">(kein Gerät gefunden)</option>';
+  $('#serial-dev').innerHTML = opts;
+  const pdev = $('#pic16-dev');
+  if (pdev) pdev.innerHTML = opts;
 }
 $('#serial-refresh').onclick = refreshSerial;
 $('#serial-clear').onclick = () => { serialOut.textContent = ''; };
