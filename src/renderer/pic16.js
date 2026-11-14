@@ -12,14 +12,16 @@ const OPCODES = {
   BNZ: 0x0F, BC: 0x10, BNC: 0x11, CALL: 0x12, RET: 0x13,
   CLRW: 0x14, CLRF: 0x15, HALT: 0x16,
   BSF: 0x17, BCF: 0x18, BTFSS: 0x19, BTFSC: 0x1A, RLF: 0x1B, RRF: 0x1C,
+  RETI: 0x1D,
 };
-const NO_OPERAND = new Set(['NOP', 'RET', 'CLRW', 'HALT']);
+const NO_OPERAND = new Set(['NOP', 'RET', 'CLRW', 'HALT', 'RETI']);
 const BIT_OPS = new Set(['BSF', 'BCF', 'BTFSS', 'BTFSC']);
 const SYMBOLS = {
   GPIO_OUT: 0x10, GPIO_IN: 0x11, TMR: 0x12, UART_TX: 0x13, UART_ST: 0x14,
-  UART_RX: 0x15, UART_RST: 0x16,
+  UART_RX: 0x15, UART_RST: 0x16, INTCON: 0x17,
   SPI_DATA: 0x28, SPI_ST: 0x29, SPI_CS: 0x2A,
   I2C_ADDR: 0x30, I2C_DATA: 0x31, I2C_CMD: 0x32, I2C_ST: 0x33, PWM_DUTY: 0x34,
+  IRQ_PER: 0x35,
   CAN_ID: 0x18, CAN_DLC: 0x19, CAN_D0: 0x1A, CAN_D1: 0x1B, CAN_D2: 0x1C,
   CAN_D3: 0x1D, CAN_CTRL: 0x1E,
   CAN_RSTAT: 0x20, CAN_RID: 0x21, CAN_RDLC: 0x22, CAN_RD0: 0x23,
@@ -302,6 +304,26 @@ w2:     MOVF  I2C_ST
         MOVF  I2C_DATA      ; gelesenes Byte
         MOVWF GPIO_OUT      ; auf die LEDs
 done:   GOTO  done
+`,
+  },
+  {
+    id: 'irq', name: 'Timer-Interrupt (ISR zählt LEDs)',
+    code: `; Timer-Interrupt: die ISR erhöht bei jedem Interrupt den LED-Zähler.
+; Die ISR liegt auf Adresse 1 (ISR_VECTOR). IRQ_PER legt die Periode fest
+; (IRQ_PER*256 Takte). 0x8000 ≈ 3 Interrupts/s auf dem Board; für die
+; Simulation einen kleinen Wert nehmen (z. B. 2).
+        GOTO  main
+isr:    INCF  0            ; Adresse 1 = ISR-Vektor
+        MOVF  0
+        MOVWF GPIO_OUT     ; Zähler auf die LEDs
+        BCF   INTCON, 7    ; Interrupt-Flag T0IF löschen
+        RETI
+main:   CLRF  0
+        MOVLW 0x8000
+        MOVWF IRQ_PER      ; Interrupt-Periode
+        BSF   INTCON, 1    ; Timer-Interrupt freigeben (T0IE)
+        BSF   INTCON, 0    ; globale Interrupts an (GIE)
+spin:   GOTO  spin         ; Hauptschleife – die Arbeit macht die ISR
 `,
   },
   {

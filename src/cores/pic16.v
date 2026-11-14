@@ -9,6 +9,9 @@
 //   I2C-Master:       0x30 I2C_ADDR(7-bit)  0x31 I2C_DATA  0x32 I2C_CMD
 //                     (bit0=schreiben, bit1=lesen)  0x33 I2C_ST(bit0=busy,bit1=ackerr)
 //   PWM:              0x34 PWM_DUTY (0..255)
+//   Interrupt:        0x17 INTCON (bit0=GIE, bit1=T0IE, bit7=T0IF)
+//                     0x35 IRQ_PER (Timer-Interrupt alle IRQ_PER*256 Takte; 0=aus)
+//                     Interrupt springt nach ISR_VECTOR (Adresse 1), RETI kehrt zurück.
 //   CAN senden: 0x18 CAN_ID  0x19 CAN_DLC  0x1A..0x1D CAN_D0..D3 (je 2 Bytes)  0x1E CAN_CTRL
 //   CAN empfangen: 0x20 CAN_RSTAT (bit0=neu, bit1=CRCok; schreiben löscht)
 //                  0x21 CAN_RID  0x22 CAN_RDLC  0x23..0x26 CAN_RD0..RD3
@@ -37,12 +40,15 @@ module pic16_top (
         XORLW=8'h0A, INCF=8'h0B, DECF=8'h0C, GOTO=8'h0D, BZ=8'h0E,
         BNZ=8'h0F, BC=8'h10, BNC=8'h11, CALL=8'h12, RET=8'h13,
         CLRW=8'h14, CLRF=8'h15, HALT=8'h16,
-        BSF=8'h17, BCF=8'h18, BTFSS=8'h19, BTFSC=8'h1A, RLF=8'h1B, RRF=8'h1C;
+        BSF=8'h17, BCF=8'h18, BTFSS=8'h19, BTFSC=8'h1A, RLF=8'h1B, RRF=8'h1C,
+        RETI=8'h1D;
+    localparam [7:0] ISR_VECTOR = 8'd1;   // ISR liegt auf Adresse 1
 
     localparam [7:0] GPIO_OUT=8'h10, GPIO_IN=8'h11, TMR=8'h12, UART_TX=8'h13,
-        UART_ST=8'h14, UART_RX=8'h15, UART_RST=8'h16,
+        UART_ST=8'h14, UART_RX=8'h15, UART_RST=8'h16, INTCON=8'h17,
         SPI_DATA=8'h28, SPI_ST=8'h29, SPI_CS=8'h2A,
         I2C_ADDR=8'h30, I2C_DATA=8'h31, I2C_CMD=8'h32, I2C_ST=8'h33, PWM_DUTY=8'h34,
+        IRQ_PER=8'h35,
         CAN_ID=8'h18, CAN_DLC=8'h19, CAN_D0=8'h1A, CAN_D1=8'h1B,
         CAN_D2=8'h1C, CAN_D3=8'h1D, CAN_CTRL=8'h1E,
         CAN_RSTAT=8'h20, CAN_RID=8'h21, CAN_RDLC=8'h22, CAN_RD0=8'h23,
@@ -85,6 +91,11 @@ module pic16_top (
     wire [7:0] i2c_rbyte;   wire i2c_busy, i2c_ackerr;
     // PWM
     reg  [7:0] pwm_duty = 0;
+    // Interrupt
+    reg        gie = 1'b0, t0ie = 1'b0, t0if = 1'b0;
+    reg [15:0] irq_per = 16'd0;
+    reg [23:0] irqc = 24'd0;
+    wire       irq_tick = (irq_per != 16'd0) && (irqc[23:8] == irq_per);
 
     assign led = ~leds_r;
     assign spics = spics_r;
@@ -101,6 +112,7 @@ module pic16_top (
                       : (file8 == UART_ST) ? {15'b0, uart_busy}
                       : (file8 == UART_RX) ? {8'b0, uart_rbyte}
                       : (file8 == UART_RST)? {15'b0, uart_rnew}
+                      : (file8 == INTCON)  ? {8'b0, t0if, 5'b0, t0ie, gie}
                       : (file8 == SPI_DATA)? {8'b0, spi_rx_w}
                       : (file8 == SPI_ST)  ? {15'b0, spi_busy}
                       : (file8 == I2C_DATA)? {8'b0, i2c_rbyte}
@@ -151,6 +163,8 @@ module pic16_top (
                 I2C_DATA: i2c_wbyte  <= v[7:0];
                 I2C_CMD:  begin if (v[0]) i2c_start_wr <= 1'b1; if (v[1]) i2c_start_rd <= 1'b1; end
                 PWM_DUTY: pwm_duty <= v[7:0];
+                INTCON:   begin gie <= v[0]; t0ie <= v[1]; t0if <= v[7]; end
+                IRQ_PER:  irq_per <= v;
                 CAN_ID:   can_id  <= v[10:0];
                 CAN_DLC:  can_dlc <= v[3:0];
                 CAN_D0:   can_data[15:0]  <= v;
@@ -171,8 +185,17 @@ module pic16_top (
         spi_start  <= 1'b0;
         i2c_start_wr <= 1'b0;
         i2c_start_rd <= 1'b0;
+        // Timer-Interrupt-Vorteiler
+        irqc <= irqc + 24'd1;
+        if (irq_tick) begin irqc <= 24'd0; t0if <= 1'b1; end
         case (state)
-        1'b0: begin ir <= rom[pc]; state <= 1'b1; end
+        1'b0:
+            if (gie && t0ie && t0if) begin
+                // Interrupt annehmen: Rücksprung sichern, zum ISR-Vektor, GIE aus
+                stackmem[sp] <= pc; sp <= sp + 3'd1; pc <= ISR_VECTOR; gie <= 1'b0;
+            end else begin
+                ir <= rom[pc]; state <= 1'b1;
+            end
         1'b1: begin
             state <= 1'b0;
             pc <= pc + 8'd1;
@@ -196,6 +219,7 @@ module pic16_top (
                 BNC:   if (!Cf) pc <= arg[7:0];
                 CALL:  begin stackmem[sp] <= pc + 8'd1; sp <= sp + 3'd1; pc <= arg[7:0]; end
                 RET:   begin sp <= sp - 3'd1; pc <= stackmem[sp - 3'd1]; end
+                RETI:  begin sp <= sp - 3'd1; pc <= stackmem[sp - 3'd1]; gie <= 1'b1; end
                 CLRW:  begin W <= 16'h0; Zf <= 1'b1; end
                 CLRF:  begin wmem(file8, 16'h0); Zf <= 1'b1; end
                 BSF:   wmem(file8, rmw | (16'd1 << bitn));

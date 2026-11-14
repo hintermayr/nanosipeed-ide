@@ -25,7 +25,7 @@ Technik: **Electron** (Desktop, Linux), reiner Vanilla-JS, keine nativen Abhäng
 | Debugger | eingebaut | Waveform-Viewer mit Zeit-Cursor + Signalwerte, Seriell-Monitor |
 | RISC-V | PicoRV32 + `riscv-gcc` | kompletten RV32I-SoC bauen, Firmware in C schreiben & flashen |
 | MCU | PIC8 (eigener Core) | 8-Bit-Mikrocontroller im PIC-Stil, **eingebauter Assembler** – kein externes Tool nötig |
-| MCU16 | PIC16 + CAN | 16-Bit-MCU mit Peripherie (GPIO/Timer/**UART TX+RX**/**SPI**/**I²C**/**PWM**) und **CAN-2.0A-Sender + -Empfänger** |
+| MCU16 | PIC16 + CAN | 16-Bit-MCU mit Peripherie (GPIO/Timer/**UART TX+RX**/**SPI**/**I²C**/**PWM**/**Interrupts**) und **CAN-2.0A-Sender + -Empfänger** |
 
 ---
 
@@ -234,6 +234,12 @@ PIC8, aber 16-bit.
   (Bit0 = busy, Bit1 = ackerr, wenn ein ACK fehlt). Kein Clock-Stretching.
 - **PWM:** `pwm.v` am Pin `pwm_out`. `PWM_DUTY` 0x34 (0..255) stellt den Tastgrad
   (Tastgrad/256) ein; PWM-Frequenz = Takt/256.
+- **Interrupts:** Timer-Interrupt mit `INTCON` 0x17 (Bit0 = GIE globale Freigabe,
+  Bit1 = T0IE Timer-Freigabe, Bit7 = T0IF Flag) und `IRQ_PER` 0x35 (Periode =
+  `IRQ_PER`×256 Takte, 0 = aus). Beim Interrupt wird der Rücksprung auf den Stack
+  gelegt, nach **ISR_VECTOR (Adresse 1)** gesprungen und GIE automatisch gelöscht;
+  `RETI` kehrt zurück und setzt GIE wieder. Programm-Layout: `GOTO main` auf
+  Adresse 0, die ISR ab Adresse 1 (mit `RETI` am Ende), danach das Hauptprogramm.
 - **CAN senden:** `CAN_ID` 0x18, `CAN_DLC` 0x19, `CAN_D0`–`CAN_D3` 0x1A–0x1D
   (je 2 Bytes), `CAN_CTRL` 0x1E (Schreiben von 1 startet das Senden, Lesen =
   busy). `can_tx.v` erzeugt ein vollständiges CAN-2.0A-Datenframe (SOF,
