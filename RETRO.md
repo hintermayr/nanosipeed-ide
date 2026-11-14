@@ -115,6 +115,33 @@ Bildschirm-Rechner.
 **Nächster Schritt für einen Rechner:** eine CPU (z. B. der ZX81-Z80 oder ein
 eigener Core) schreibt über den Zeichen-RAM-Schreibport auf den Bildschirm.
 
+### RISC-V-Terminal mit HDMI (`src/cores/soc_hdmi.v`)
+
+Ein **vollständiger kleiner Rechner mit Bildschirm**: PicoRV32 + RAM +
+memory-mapped Video-RAM (Textmodus über HDMI) + UART. Die Firmware ist ein
+**serielles Terminal** – über UART getippte Zeichen erscheinen auf dem
+HDMI-Bildschirm (mit Cursor, Zeilenumbruch, Scrollen) und werden als Echo
+zurückgesendet.
+
+- `soc_hdmi_core.v`: CPU + Bus + Peripherie, **ohne Gowin-Primitive** → voll
+  simulierbar. Speicherkarte: `0x02000000` LED, `0x02000008/0C` UART TX/Status
+  (Bit1 = RX-Byte da), `0x02000014` UART RX, `0x03000000..` Video-RAM (byteweise).
+- `soc_hdmi.v`: Top mit Takterzeugung + TMDS-Ausgabe.
+- Firmware „HDMI-Terminal (UART → Bildschirm)" im RISC-V-Tab.
+- **Zeichen-RAM ist zweitaktig** (BSRAM): CPU schreibt auf 27 MHz, Anzeige liest
+  auf 25,2 MHz.
+- Verifiziert: End-to-End-Simulation – „HI" per UART getippt erscheint nach dem
+  Prompt auf dem gerenderten Bildschirm; Synthese + P&R + Bitstream erfolgreich
+  (2880 LUT4, 20 BSRAM, CPU 108 MHz / Pixel 142 MHz).
+
+**Bauen:**
+```bash
+yosys -p "read_verilog src/cores/soc_hdmi.v src/cores/soc_hdmi_core.v src/cores/picorv32.v src/cores/text_gen.v src/cores/tmds_encoder.v src/cores/oser10x.v src/cores/uart_tx.v src/cores/uart_rx.v; synth_gowin -top soc_hdmi -json sh.json"
+# nextpnr/gowin_pack wie üblich, cst = src/cores/soc_hdmi.cst
+# firmware.hex (Firmware „terminal" bauen), font.hex, screen.hex im Build-Ordner
+```
+Danach HDMI-Monitor anschließen und im Seriell-Monitor (115200) tippen.
+
 ---
 
 ## C64 – Einordnung (nicht gescaffolded)

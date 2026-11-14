@@ -365,6 +365,62 @@ unsigned __udivsi3(unsigned a, unsigned b){ unsigned q=0,r=0; int i; if(!b) retu
 unsigned __umodsi3(unsigned a, unsigned b){ unsigned r=0; int i; if(!b) return 0; for(i=31;i>=0;i--){ r=(r<<1)|((a>>i)&1); if(r>=b) r-=b; } return r; }
 `;
 
+// RISC-V-Terminal: UART-Eingabe -> HDMI-Textbildschirm (Video-RAM 0x03000000),
+// mit Cursor, Zeilenumbruch, Scrollen und Echo. Großbuchstaben-Font.
+const TERM_C = `
+#define UART_TX (*(volatile unsigned int*)0x02000008)
+#define UART_ST (*(volatile unsigned int*)0x0200000C)
+#define UART_RX (*(volatile unsigned int*)0x02000014)
+#define LEDR    (*(volatile unsigned int*)0x02000000)
+static volatile unsigned char *const VRAM = (volatile unsigned char*)0x03000000;
+#define COLS 80
+#define ROWS 60
+static unsigned char scr[ROWS*COLS];
+static int cr, cc;
+
+static void uart_putc(char c){ while(UART_ST & 1){} UART_TX=(unsigned char)c; }
+static void uart_puts(const char*s){ while(*s) uart_putc(*s++); }
+static int uart_getc(void){ while(!((UART_ST>>1)&1)){} return UART_RX & 0xff; }
+
+static void cell(int r,int c,unsigned char ch){ scr[r*COLS+c]=ch; VRAM[r*COLS+c]=ch; }
+static void clear(void){ int i; for(i=0;i<ROWS*COLS;i++){ scr[i]=' '; VRAM[i]=' '; } cr=0; cc=0; }
+static void scroll(void){
+    int i;
+    for(i=0;i<(ROWS-1)*COLS;i++){ scr[i]=scr[i+COLS]; VRAM[i]=scr[i]; }
+    for(i=(ROWS-1)*COLS;i<ROWS*COLS;i++){ scr[i]=' '; VRAM[i]=' '; }
+}
+static void newline(void){ cc=0; if(++cr>=ROWS){ cr=ROWS-1; scroll(); } }
+static void putscreen(unsigned char ch){
+    if(ch=='\\r'){ newline(); return; }
+    if(ch=='\\n'){ return; }
+    if(ch==8){ if(cc>0){ cc--; cell(cr,cc,' '); } return; }
+    if(ch<32||ch>126) return;
+    if(ch>='a'&&ch<='z') ch-=32;           /* Font nur Großbuchstaben */
+    cell(cr,cc,ch);
+    if(++cc>=COLS) newline();
+}
+
+int main(void){
+    const char *banner="NANOSIPEED RISC-V TERMINAL";
+    int i=0;
+    clear();
+    while(banner[i]){ putscreen((unsigned char)banner[i]); i++; }
+    newline(); putscreen('>'); putscreen(' ');
+    uart_puts("\\r\\n");
+    for(;;){
+        int c = uart_getc();
+        LEDR = cr & 0x3f;
+        uart_putc((char)c);                 /* Echo */
+        if(c=='\\r') uart_putc('\\n');
+        putscreen((unsigned char)c);
+        if(c=='\\r'){ putscreen('>'); putscreen(' '); }
+    }
+    return 0;
+}
+`;
+
+function fwTerminal() { return RT_C + TERM_C; }
+
 function fwFat() {
   return FW_HEADER + RT_C + FAT_C + `
 // Blockgerät für FAT = SD-Karte
@@ -401,6 +457,7 @@ const FIRMWARES = [
   { id: 'uartcount', name: 'UART-Zähler (0–9)', code: fwUartCount() },
   { id: 'sdblock', name: 'SD-Karte: Block schreiben + lesen', code: fwSdBlock() },
   { id: 'fat', name: 'SD-Karte: FAT – Datei schreiben + lesen', code: fwFat() },
+  { id: 'terminal', name: 'HDMI-Terminal (UART → Bildschirm)', code: fwTerminal() },
 ];
 
 function startS() {

@@ -12,7 +12,8 @@ module text_gen #(parameter COLS = 80, parameter ROWS = 60) (
     input  wire       de,          // aktives Bild
     input  wire       hs,
     input  wire       vs,
-    // Schreibport Zeichen-RAM (optional; we=0 im reinen Anzeige-Betrieb)
+    // Schreibport Zeichen-RAM (eigener Takt -> CPU-Domäne; we=0 im Anzeige-Betrieb)
+    input  wire        wclk,
     input  wire        we,
     input  wire [12:0] waddr,
     input  wire [7:0]  wdata,
@@ -41,8 +42,11 @@ module text_gen #(parameter COLS = 80, parameter ROWS = 60) (
     reg [2:0] rpix1, cpix1, cpix2;
     reg       de1, de2, hs1, hs2, vs1, vs2;
 
+    // Schreiben in der CPU-Domäne (wclk), Lesen in der Pixel-Domäne (pclk):
+    // zweitaktiges BSRAM (semi dual port).
+    always @(posedge wclk) if (we) charram[waddr] <= wdata;
+
     always @(posedge pclk) begin
-        if (we) charram[waddr] <= wdata;
         cc    <= charram[caddr];
         rpix1 <= rpix;
         frow  <= fontrom[{cc, rpix1}];
