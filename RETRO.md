@@ -90,9 +90,30 @@ IO_LOC "tmds_d2_p" 39,40;
 IO_LOC "led[0]" 15; IO_LOC "led[1]" 16; IO_LOC "led[2]" 17;
 IO_LOC "led[3]" 18; IO_LOC "led[4]" 19; IO_LOC "led[5]" 20;
 ```
-Status-LED5 = PLL eingerastet. **Nächster Schritt für einen Rechner:** statt des
-Testbilds einen **Textmodus** (Zeichen-ROM + Bildspeicher) bzw. den ZX81-/C64-
-Framebuffer an die RGB-Erzeugung anschließen.
+Status-LED5 = PLL eingerastet.
+
+### HDMI-Textmodus (`src/cores/text_hdmi.v` + `text_gen.v`)
+
+Baut auf dem HDMI-Ausgang einen **Textmodus** auf – die Grundlage für einen
+Bildschirm-Rechner.
+
+- **80×60 Zeichen** auf 640×480, 8×8-Font, **grün auf schwarz**.
+- `text_gen.v`: Zeichen-RAM (`screen.hex`, 80×60) + Font-ROM (`font.hex`,
+  256×8) → Pixel (2-stufige Pipeline). Enthält einen **Schreibport** für den
+  Zeichen-RAM, damit später eine CPU den Bildschirm beschreiben kann.
+- **Eigene 8×8-Schrift** (`assets/make-font.py` erzeugt `font.hex` –
+  Großbuchstaben, Ziffern, Satzzeichen; keine fremde Schrift).
+- `make-font.py`/Demo-`screen.hex` sind frei austauschbar.
+- Verifiziert: Textrendering pixelgenau in der Simulation (Glyphe deckt sich mit
+  dem Font); Synthese + P&R + Bitstream erfolgreich (227 LUT4, 3 BSRAM,
+  Pixeltakt-fmax ~125 MHz).
+
+**Bauen:** wie beim Testbild, aber
+`read_verilog src/cores/text_hdmi.v src/cores/text_gen.v src/cores/tmds_encoder.v src/cores/oser10x.v`,
+`-top text_hdmi`, und `font.hex` + `screen.hex` müssen im Build-Ordner liegen.
+
+**Nächster Schritt für einen Rechner:** eine CPU (z. B. der ZX81-Z80 oder ein
+eigener Core) schreibt über den Zeichen-RAM-Schreibport auf den Bildschirm.
 
 ---
 
