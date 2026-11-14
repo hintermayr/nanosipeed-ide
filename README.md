@@ -22,6 +22,7 @@ Technik: **Electron** (Desktop, Linux), reiner Vanilla-JS, keine nativen Abhäng
 | Bitstream | `gowin_pack` (apicula) | erzeugt `top.fs` |
 | Programmer | `openFPGALoader` | `-b tangnano20k`, SRAM (flüchtig) oder SPI-Flash (dauerhaft) |
 | Simulator | `iverilog` + `vvp` | automatische Testbench → `sim.vcd` |
+| Analyse | yosys + nextpnr | **Logikoptimierung** (Zellstatistik) + **Laufzeitanalyse** (max. Takt, Ressourcen-Auslastung) |
 | Debugger | eingebaut | Waveform-Viewer mit Zeit-Cursor + Signalwerte, Seriell-Monitor, **PIC16-Instruktions-Debugger** (Einzelschritt/Breakpoints/Register) |
 | RISC-V | PicoRV32 + `riscv-gcc` | kompletten RV32I-SoC bauen, Firmware in C schreiben & flashen |
 | MCU | PIC8 (eigener Core) | 8-Bit-Mikrocontroller im PIC-Stil, **eingebauter Assembler** – kein externes Tool nötig |

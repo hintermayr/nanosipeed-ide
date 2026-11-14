@@ -161,6 +161,19 @@ body.wavewin { height: 100vh; display: flex; flex-direction: column; padding: 10
 .macro-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 8px; border: 1px solid #262e3b; border-radius: 6px; margin-bottom: 6px; font-size: 12px; }
 .macro-item button { padding: 1px 9px; }
 
+/* Analyse */
+#analyze-out { font-size: 12.5px; }
+.an-h { margin: 14px 2px 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: #8b97a8; }
+.an-h:first-child { margin-top: 2px; }
+.an-tbl { width: 100%; border-collapse: collapse; }
+.an-tbl td { padding: 4px 8px; border-bottom: 1px solid #222b38; color: #cbd5e3; }
+.an-tbl td.an-num { font-family: monospace; color: #8fb7ff; white-space: nowrap; }
+.an-ok { color: #58d39b; }
+.an-bad { color: #ec8a8a; }
+.an-barcell { width: 45%; color: #8b97a8; font-family: monospace; }
+.an-bar { display: inline-block; width: 70%; height: 8px; background: #1b212c; border-radius: 4px; overflow: hidden; vertical-align: middle; margin-right: 6px; }
+.an-bar > span { display: block; height: 100%; background: linear-gradient(90deg, #2d6cdf, #58d39b); }
+
 /* PIC-Debugger */
 #dbg-split { display: flex; gap: 10px; height: calc(100% - 46px); }
 #dbg-codecol { flex: 1; min-width: 0; display: flex; flex-direction: column; }

@@ -234,6 +234,63 @@ async function doFlash(mode) {
   if (!res.ok) logLine(`\nFlashen fehlgeschlagen: ${res.error}\n`);
 }
 
+function renderAnalysis(res) {
+  const box = $('#analyze-out');
+  if (!res || !res.ok) {
+    box.innerHTML = `<p class="bar-error" style="padding:8px;border-radius:6px">Analyse fehlgeschlagen: ${res && res.error ? res.error : 'unbekannt'}</p>`;
+    return;
+  }
+  let html = '';
+  // Laufzeitanalyse: maximale Taktfrequenz
+  html += '<h4 class="an-h">Laufzeitanalyse – maximale Taktfrequenz</h4>';
+  if (res.fmax && res.fmax.length) {
+    html += '<table class="an-tbl">';
+    res.fmax.forEach((f) => {
+      html += `<tr><td>${f.clk}</td><td class="an-num">${f.mhz.toFixed(1)} MHz</td>` +
+        `<td class="${f.pass ? 'an-ok' : 'an-bad'}">${f.pass ? '✓ erfüllt' : '✗ verfehlt'} (Ziel ${f.target} MHz)</td></tr>`;
+    });
+    html += '</table>';
+  } else {
+    html += '<p class="muted">Keine getakteten Pfade (rein kombinatorisch) oder kein Timing-Report.</p>';
+  }
+  // Ressourcen-Auslastung
+  html += '<h4 class="an-h">Ressourcen-Auslastung (Place & Route)</h4>';
+  if (res.util && res.util.length) {
+    html += '<table class="an-tbl">';
+    res.util.filter((u) => u.used > 0).forEach((u) => {
+      html += `<tr><td>${u.name}</td><td class="an-num">${u.used} / ${u.total}</td>` +
+        `<td class="an-barcell"><span class="an-bar"><span style="width:${Math.min(100, u.pct)}%"></span></span> ${u.pct}%</td></tr>`;
+    });
+    html += '</table>';
+  }
+  // Logikoptimierung: Zellstatistik
+  html += '<h4 class="an-h">Logikoptimierung – Zellstatistik (yosys)</h4>';
+  const cells = res.cells || {};
+  const keys = Object.keys(cells).filter((k) => cells[k] > 0).sort((a, b) => cells[b] - cells[a]);
+  if (keys.length) {
+    html += '<table class="an-tbl">';
+    keys.forEach((k) => { html += `<tr><td>${k}</td><td class="an-num">${cells[k]}</td><td></td></tr>`; });
+    html += '</table>';
+  } else {
+    html += '<p class="muted">Keine Zellstatistik gefunden.</p>';
+  }
+  box.innerHTML = html;
+}
+
+async function doAnalyze() {
+  regen();
+  showTab('console');
+  logLine('\n──────── Analyse gestartet ────────\n');
+  const res = await api.analyze({
+    files: [{ name: 'top.v', content: lastGen.verilog }],
+    top: 'top',
+    cst: lastGen.cst,
+  });
+  renderAnalysis(res);
+  showTab('analyze');
+}
+$('#btn-analyze').onclick = doAnalyze;
+
 // ---------------------------------------------------------------- Simulator / Debugger
 async function doSim() {
   regen();

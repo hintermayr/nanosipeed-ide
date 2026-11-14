@@ -113,6 +113,19 @@ ipcMain.handle('build:run', async (_e, { files, top, cst }) => {
   }
 });
 
+ipcMain.handle('analyze:run', async (_e, { files, top, cst }) => {
+  try {
+    const res = await toolchain.analyze(
+      { dir: buildDir(), files, top, cst, toolchainPath: config.toolchainPath },
+      log
+    );
+    return res;
+  } catch (err) {
+    log(`\n✗ Analyse-Fehler: ${err.message}\n`);
+    return { ok: false, error: err.message };
+  }
+});
+
 ipcMain.handle('firmware:build', async (_e, { cSource, startS, linker }) => {
   try {
     const hex = await toolchain.buildFirmware(

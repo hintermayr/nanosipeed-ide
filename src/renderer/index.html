@@ -23,6 +23,7 @@
       <button id="btn-gen" title="Verilog + Constraints erzeugen">Verilog erzeugen</button>
       <button id="btn-sim" class="accent">▶ Simulieren</button>
       <button id="btn-build" class="accent">⚙ Bauen</button>
+      <button id="btn-analyze" title="Logikoptimierung + Laufzeitanalyse (Ressourcen & max. Takt)">📊 Analyse</button>
       <button id="btn-flash-sram" title="Flüchtig ins SRAM">⚡ Flash (SRAM)</button>
       <button id="btn-flash-rom" title="Dauerhaft ins SPI-Flash">⬇ In Flash</button>
     </div>
@@ -55,6 +56,7 @@
           <button data-tab="verilog">Verilog</button>
           <button data-tab="cst">Constraints</button>
           <button data-tab="check">Prüfung</button>
+          <button data-tab="analyze">Analyse</button>
           <button data-tab="board">Board / Pinout</button>
           <button data-tab="macros">Eigene Makros</button>
           <button data-tab="sim">Simulator / Debugger</button>
@@ -71,6 +73,7 @@
           <div class="tabpane" data-pane="verilog"><pre id="verilog-out"></pre></div>
           <div class="tabpane" data-pane="cst"><pre id="cst-out"></pre></div>
           <div class="tabpane" data-pane="check"><div id="check-list"></div></div>
+          <div class="tabpane" data-pane="analyze"><div id="analyze-out"><p class="muted">„📊 Analyse" ausführen: synthetisiert und platziert den aktuellen Schaltplan und zeigt Ressourcen-Auslastung, Zellstatistik und maximale Taktfrequenz.</p></div></div>
           <div class="tabpane" data-pane="board"><div id="pinout"></div></div>
 
           <div class="tabpane" data-pane="macros">

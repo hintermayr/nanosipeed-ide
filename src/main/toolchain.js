@@ -176,6 +176,89 @@ async function build({ dir, files, extra = [], top = 'top', cst, toolchainPath }
   return fsFile;
 }
 
+/** Wie run(), sammelt zusätzlich stdout+stderr und liefert { code, out }. */
+function runCapture(cmd, args, opts, log) {
+  return new Promise((resolve, reject) => {
+    log(`\n$ ${cmd} ${args.join(' ')}\n`);
+    const child = spawn(cmd, args, opts);
+    let out = '';
+    child.stdout.on('data', (d) => { out += d.toString(); log(d.toString()); });
+    child.stderr.on('data', (d) => { out += d.toString(); log(d.toString()); });
+    child.on('error', (err) => reject(err));
+    child.on('close', (code) => resolve({ code, out }));
+  });
+}
+
+function parseYosysCells(text) {
+  // yosys-Zellstatistik. Format: „<Anzahl> cells" leitet den Block ein,
+  // danach Zeilen „   <Anzahl>   <Zellname>".
+  const cells = {};
+  const lines = text.split('\n');
+  let inStat = false;
+  for (const ln of lines) {
+    if (/^\s*\d+\s+cells\s*$/.test(ln)) { inStat = true; continue; }
+    if (inStat) {
+      const m = ln.match(/^\s+(\d+)\s+([A-Za-z][\w$]*)\s*$/);
+      if (m && m[2] !== 'submodules') cells[m[2]] = parseInt(m[1], 10);
+      else if (ln.trim() === '') inStat = false;
+    }
+  }
+  return cells;
+}
+
+function parseNextpnr(text) {
+  const util = [];
+  const fmax = [];
+  for (const ln of text.split('\n')) {
+    let m = ln.match(/^\s*(?:Info:)?\s*([A-Z][\w]+):\s+(\d+)\/\s*(\d+)\s+(\d+)%/);
+    if (m) util.push({ name: m[1], used: +m[2], total: +m[3], pct: +m[4] });
+    m = ln.match(/Max frequency for clock '([^']+)':\s+([\d.]+)\s+MHz\s+\((PASS|FAIL) at ([\d.]+) MHz\)/);
+    if (m) {
+      const clk = m[1].replace(/_(IBUF|OBUF|BUFG|BUF).*$/, '');
+      fmax.push({ clk, mhz: parseFloat(m[2]), pass: m[3] === 'PASS', target: parseFloat(m[4]) });
+    }
+  }
+  // doppelte fmax-Einträge (nextpnr gibt pro Pass einen aus) auf den letzten je Takt reduzieren
+  const last = {};
+  fmax.forEach((f) => { last[f.clk] = f; });
+  return { util, fmax: Object.values(last) };
+}
+
+/**
+ * Logikoptimierung + Laufzeitanalyse: synthetisiert und platziert das Design,
+ * parst yosys-Zellstatistik, Ressourcen-Auslastung und maximale Taktfrequenz.
+ * Baut kein Bitstream. Liefert { ok, cells, util, fmax }.
+ */
+async function analyze({ dir, files, extra = [], top = 'top', cst, toolchainPath }, log) {
+  fs.mkdirSync(dir, { recursive: true });
+  const srcNames = [];
+  files.forEach((f) => { fs.writeFileSync(path.join(dir, f.name), f.content); srcNames.push(f.name); });
+  extra.forEach((f) => fs.writeFileSync(path.join(dir, f.name), f.content));
+  const cstFile = path.join(dir, 'top.cst');
+  const jsonFile = path.join(dir, 'top.json');
+  const pnrFile = path.join(dir, 'top_pnr.json');
+  fs.writeFileSync(cstFile, cst);
+  const env = buildEnv(toolchainPath);
+  const opts = { cwd: dir, env };
+  const readCmds = srcNames.map((n) => `read_verilog ${n}`).join('; ');
+
+  log('=== Logikoptimierung (yosys synth + stat) ===\n');
+  const ys = await runCapture('yosys',
+    ['-p', `${readCmds}; synth_gowin -top ${top} -json ${jsonFile}; stat`], opts, log);
+  if (ys.code !== 0) throw new Error(`yosys endete mit Code ${ys.code}`);
+
+  log('\n=== Laufzeitanalyse (nextpnr Place & Route, Timing) ===\n');
+  const pnr = await runCapture('nextpnr-himbaechel',
+    ['--json', jsonFile, '--write', pnrFile, '--device', DEVICE,
+     '--vopt', `family=${FAMILY}`, '--vopt', `cst=${cstFile}`], opts, log);
+  if (pnr.code !== 0) throw new Error(`nextpnr-himbaechel endete mit Code ${pnr.code}`);
+
+  const cells = parseYosysCells(ys.out);
+  const { util, fmax } = parseNextpnr(pnr.out);
+  log('\n✓ Analyse abgeschlossen.\n');
+  return { ok: true, cells, util, fmax };
+}
+
 /**
  * Flash with openFPGALoader. mode 'sram' = volatile (bis zum Ausschalten),
  * mode 'flash' = dauerhaft im SPI-Flash.
@@ -382,6 +465,6 @@ function uploadProgram({ device, programHex }, log) {
 
 module.exports = {
   detect, detectRiscv, build, buildFirmware, flash, simulate, simulateFiles, detectBoard,
-  listSerial, startSerial, stopSerial, uploadProgram,
+  listSerial, startSerial, stopSerial, uploadProgram, analyze,
   DEVICE, FAMILY, BOARD, TOOLS, SIM_TOOLS,
 };

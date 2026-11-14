@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('api', {
   detectToolchain: () => ipcRenderer.invoke('toolchain:detect'),
   setToolchainPath: () => ipcRenderer.invoke('toolchain:setPath'),
   build: (payload) => ipcRenderer.invoke('build:run', payload),
+  analyze: (payload) => ipcRenderer.invoke('analyze:run', payload),
   buildFirmware: (payload) => ipcRenderer.invoke('firmware:build', payload),
   buildSoc: (payload) => ipcRenderer.invoke('soc:build', payload),
   simulateSoc: (payload) => ipcRenderer.invoke('soc:sim', payload),
