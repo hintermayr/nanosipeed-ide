@@ -264,6 +264,16 @@ init aus `firmware.hex`.
 `sd_write_block(blk,buf)`. Firmware „SD-Karte: Block schreiben + lesen“ zeigt
 einen Roundtrip-Selbsttest.
 
+**FAT-Dateisystem** (C): ein kompaktes **FAT16/FAT32** (Wurzelverzeichnis) liegt
+im Firmware-Generator bereit: `fat_mount()`, `fat_open(name,&f)`,
+`fat_read(&f,buf,len)`, `fat_create(name,&f)`, `fat_write(&f,data,len)`. Das
+Blockgerät sind die SD-Funktionen. Firmware „SD-Karte: FAT – Datei schreiben +
+lesen“ mountet die Karte, legt `HALLO.TXT` an, schreibt und liest zurück. Der
+FAT-Code ist gegen echte `mkfs.vfat`-Images (FAT16 und FAT32) geprüft –
+`fsck.vfat` bestätigt die geschriebene Struktur als gültig. (Kleine
+Laufzeitroutinen `__mulsi3`/`__udivsi3`/`memcpy` sind eingebaut, da die PicoRV32
+ohne Hardware-Mul/Div läuft.)
+
 **Ablauf:** Tab „RISC-V“ → Firmware wählen oder C frei schreiben → **Bauen**
 (kompiliert `start.S` + `firmware.c`, erzeugt Bitstream) → **Flashen**.
 
@@ -511,7 +521,9 @@ install.sh / uninstall.sh   Desktop-Integration
 
 ## 21. Grenzen & geplant
 
-- **FAT-Dateisystem** auf dem RISC-V (der SD-Blockzugriff steht) – in Arbeit.
+- **FAT** auf dem RISC-V ist umgesetzt (FAT16/FAT32, Wurzelverzeichnis, lesen +
+  schreiben, gegen `mkfs.vfat`-Images verifiziert). Unterverzeichnisse, Löschen
+  und FAT12 sind noch offen; der Lauf auf einer echten Karte ist Nutzersache.
 - On-Chip-Debug (eingebetteter Logic-Analyzer wie Gowin GAO) ist mit der offenen
   Toolchain noch nicht integriert.
 - CAN ohne Arbitrierung/Fehler-Frames (Sender + Empfänger, kein voller MAC).

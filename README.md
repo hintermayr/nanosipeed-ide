@@ -177,7 +177,10 @@ memory-mapped LEDs/Tastern und UART-Sender.
 
 Der RISC-V-SoC nutzt denselben SD-Blockcontroller (`sd_spi.v`) wie der PIC16; der
 Firmware-Header bringt einen C-Treiber (`sd_init`, `sd_read_block`,
-`sd_write_block`) mit. Darauf lässt sich ein FAT-Dateisystem aufsetzen.
+`sd_write_block`) mit. Darauf setzt ein **FAT16/FAT32-Dateisystem** auf
+(`fat_mount`/`fat_open`/`fat_read`/`fat_create`/`fat_write`, Wurzelverzeichnis) –
+Firmware „SD-Karte: FAT – Datei schreiben + lesen“. Der FAT-Code ist gegen echte
+`mkfs.vfat`-Images (FAT16 & FAT32) geprüft (`fsck.vfat` bestätigt die Struktur).
 
 **Ablauf**
 
