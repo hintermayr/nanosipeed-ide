@@ -74,9 +74,11 @@ function assemble(src) {
     words.push((((OPCODES[ins.mnem] & 0xff) << 24) | (operand & 0xffff)) >>> 0);
   }
 
+  const prog = words.slice();                 // reine Programmwörter (ohne Padding)
+  const map = insns.map((ins) => ins.line);   // Befehlsadresse -> Quellzeile (1-basiert)
   while (words.length < 256) words.push(0);
   const hex = words.map((w) => (w >>> 0).toString(16).padStart(8, '0')).join('\n') + '\n';
-  return { ok: true, hex, words: insns.length };
+  return { ok: true, hex, words: insns.length, prog, map, labels };
 }
 
 function resolve(tok, labels) {

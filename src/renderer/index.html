@@ -61,6 +61,7 @@
           <button data-tab="riscv">RISC-V</button>
           <button data-tab="mcu">MCU (PIC8)</button>
           <button data-tab="mcu16">MCU16 (CAN)</button>
+          <button data-tab="pdbg">PIC-Debugger</button>
           <button data-tab="prog">Programmer</button>
           <button data-tab="serial">Seriell-Monitor</button>
         </div>
@@ -163,6 +164,32 @@
             </div>
           </div>
 
+          <div class="tabpane" data-pane="pdbg">
+            <div class="row">
+              <strong>PIC16-Debugger</strong>
+              <button id="dbg-load" class="accent" title="Assembler aus dem MCU16-Tab laden">⟲ Laden/Reset</button>
+              <button id="dbg-step" title="Einzelschritt">⏭ Schritt</button>
+              <button id="dbg-run" title="Laufen bis Breakpoint/HALT">▶ Laufen</button>
+              <button id="dbg-pause" title="Anhalten">⏸ Pause</button>
+              <span class="hint">Klick auf eine Zeilennummer = Breakpoint. Taster unten umschaltbar.</span>
+              <span id="dbg-status" class="hint"></span>
+            </div>
+            <div id="dbg-split">
+              <div id="dbg-codecol">
+                <div class="collabel">Quelltext (aktuelle Zeile hervorgehoben)</div>
+                <div id="dbg-code"></div>
+              </div>
+              <div id="dbg-statecol">
+                <div class="collabel">Register</div>
+                <table id="dbg-regs"></table>
+                <div class="collabel" style="margin-top:8px">Datenspeicher (0–15)</div>
+                <table id="dbg-dmem"></table>
+                <div class="collabel" style="margin-top:8px">Ein-/Ausgabe</div>
+                <div id="dbg-io"></div>
+              </div>
+            </div>
+          </div>
+
           <div class="tabpane" data-pane="prog">
             <div class="row"><button id="btn-detect">Board erkennen</button>
               <button id="btn-prog-sram" class="accent">⚡ SRAM (flüchtig)</button>
@@ -237,6 +264,7 @@
   <script src="soc.js"></script>
   <script src="pic8.js"></script>
   <script src="pic16.js"></script>
+  <script src="pic16sim.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

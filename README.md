@@ -22,7 +22,7 @@ Technik: **Electron** (Desktop, Linux), reiner Vanilla-JS, keine nativen Abhäng
 | Bitstream | `gowin_pack` (apicula) | erzeugt `top.fs` |
 | Programmer | `openFPGALoader` | `-b tangnano20k`, SRAM (flüchtig) oder SPI-Flash (dauerhaft) |
 | Simulator | `iverilog` + `vvp` | automatische Testbench → `sim.vcd` |
-| Debugger | eingebaut | Waveform-Viewer mit Zeit-Cursor + Signalwerte, Seriell-Monitor |
+| Debugger | eingebaut | Waveform-Viewer mit Zeit-Cursor + Signalwerte, Seriell-Monitor, **PIC16-Instruktions-Debugger** (Einzelschritt/Breakpoints/Register) |
 | RISC-V | PicoRV32 + `riscv-gcc` | kompletten RV32I-SoC bauen, Firmware in C schreiben & flashen |
 | MCU | PIC8 (eigener Core) | 8-Bit-Mikrocontroller im PIC-Stil, **eingebauter Assembler** – kein externes Tool nötig |
 | MCU16 | PIC16 + CAN | 16-Bit-MCU mit Peripherie (GPIO/Timer/**UART TX+RX**/**SPI**/**I²C**/**PWM**/**Interrupts**/**SD-Karte**) und **CAN-2.0A-Sender + -Empfänger** |
@@ -259,6 +259,11 @@ PIC8, aber 16-bit.
   MSB zuerst) über die On-Board-USB-Brücke (115200 Baud, `uartrx` = Pin 70).
   Danach läuft das neue Programm sofort. Einmal den Bootloader-Bitstream flashen,
   danach nur noch hochladen.
+- **Debugger (Tab „PIC-Debugger"):** Instruktions-Simulator mit Einzelschritt,
+  „Laufen"/„Pause" und **Breakpoints** (Klick auf die Zeilennummer). Zeigt live
+  PC, W, Z/C, Stackpointer, Timer, Interrupt-Flags, den Datenspeicher (0–15), die
+  LEDs und umschaltbare Taster; die aktuelle Quellzeile wird hervorgehoben. Läuft
+  rein in der IDE (kein Board nötig) und bildet die Semantik von `pic16.v` nach.
 - **Interrupts:** Timer-Interrupt mit `INTCON` 0x17 (Bit0 = GIE globale Freigabe,
   Bit1 = T0IE Timer-Freigabe, Bit7 = T0IF Flag) und `IRQ_PER` 0x35 (Periode =
   `IRQ_PER`×256 Takte, 0 = aus). Beim Interrupt wird der Rücksprung auf den Stack
@@ -314,7 +319,8 @@ src/
     waveform.js     VCD-Parser + Waveform-Viewer
     soc.js          RISC-V-SoC-Generator (Wrapper, CST, Firmware-Vorlage)
     pic8.js         PIC8-Assembler + CST/Testbench + Beispielprogramme
-    pic16.js        PIC16-Assembler (16-bit) + CST/Testbench + CAN-Beispiele
+    pic16.js        PIC16-Assembler (16-bit) + CST/Testbench + Beispiele
+    pic16sim.js     PIC16-Instruktions-Simulator für den Debugger
     project.js      Projekt-Format + Beispiel
 ```
 

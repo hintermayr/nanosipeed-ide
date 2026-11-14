@@ -1,6 +1,7 @@
 'use strict';
 
 const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => document.querySelectorAll(sel);
 const svg = $('#canvas');
 
 let lastGen = { verilog: '', cst: '', warnings: [] };
@@ -475,6 +476,109 @@ $('#btn-pic16-sim').onclick = async () => {
     logLine(`\nPIC16-Simulation fehlgeschlagen: ${res.error}\n`);
   }
 };
+
+// ---------------------------------------------------------------- PIC16-Debugger
+const dbg = { sim: null, lines: [], bp: new Set(), running: false, timer: null };
+
+function dbgRenderCode() {
+  const box = $('#dbg-code');
+  box.innerHTML = '';
+  dbg.lines.forEach((text, i) => {
+    const ln = i + 1;
+    const row = document.createElement('div');
+    row.className = 'dbg-line';
+    row.dataset.line = ln;
+    if (dbg.bp.has(ln)) row.classList.add('bp');
+    const num = document.createElement('span');
+    num.className = 'ln'; num.textContent = ln;
+    num.onclick = () => {
+      if (dbg.bp.has(ln)) dbg.bp.delete(ln); else dbg.bp.add(ln);
+      row.classList.toggle('bp');
+    };
+    const code = document.createElement('span');
+    code.className = 'code'; code.textContent = text || ' ';
+    row.appendChild(num); row.appendChild(code);
+    box.appendChild(row);
+  });
+}
+
+function dbgHighlight() {
+  const cur = dbg.sim ? dbg.sim.line() : null;
+  $$('#dbg-code .dbg-line').forEach((r) => r.classList.remove('cur'));
+  if (cur) {
+    const row = $(`#dbg-code .dbg-line[data-line="${cur}"]`);
+    if (row) { row.classList.add('cur'); row.scrollIntoView({ block: 'nearest' }); }
+  }
+}
+
+function dbgRenderState() {
+  if (!dbg.sim) return;
+  const s = dbg.sim.state;
+  const hx = (v, n) => '0x' + (v >>> 0).toString(16).toUpperCase().padStart(n, '0');
+  $('#dbg-regs').innerHTML =
+    `<tr><td class="k">PC</td><td class="v">${hx(s.pc, 2)}</td><td class="k">W</td><td class="v">${hx(s.W, 4)}</td></tr>` +
+    `<tr><td class="k">Z</td><td class="v">${s.Z}</td><td class="k">C</td><td class="v">${s.C}</td></tr>` +
+    `<tr><td class="k">SP</td><td class="v">${s.sp}</td><td class="k">Timer</td><td class="v">${hx(s.timer, 4)}</td></tr>` +
+    `<tr><td class="k">GIE/T0IE/T0IF</td><td class="v" colspan="3">${s.gie}/${s.t0ie}/${s.t0if}</td></tr>`;
+  let dm = '';
+  for (let i = 0; i < 16; i += 2) {
+    const a = s.dmem[i], b = s.dmem[i + 1];
+    dm += `<tr><td class="k">${i}</td><td class="v ${a ? 'nz' : ''}">${hx(a, 4)}</td>` +
+          `<td class="k">${i + 1}</td><td class="v ${b ? 'nz' : ''}">${hx(b, 4)}</td></tr>`;
+  }
+  $('#dbg-dmem').innerHTML = dm;
+  let io = '<div class="dbg-leds">LEDs:';
+  for (let i = 5; i >= 0; i--) io += `<span class="dbg-led ${(s.leds >> i) & 1 ? 'on' : ''}"></span>`;
+  io += `</div><div class="dbg-btns">Taster:` +
+    `<span class="dbg-btn ${s.buttons & 1 ? 'pressed' : ''}" data-btn="0">S1</span>` +
+    `<span class="dbg-btn ${s.buttons & 2 ? 'pressed' : ''}" data-btn="1">S2</span></div>` +
+    (s.halted ? '<div class="hint">● HALT</div>' : '');
+  $('#dbg-io').innerHTML = io;
+  $$('#dbg-io .dbg-btn').forEach((b) => {
+    b.onclick = () => { dbg.sim.state.buttons ^= (1 << Number(b.dataset.btn)); dbgRenderState(); };
+  });
+  $('#dbg-status').textContent = `${s.steps} Schritte` + (s.halted ? ' · HALT' : dbg.running ? ' · läuft' : '');
+}
+
+function dbgLoad() {
+  const r = Pic16.assemble($('#pic16-src').value);
+  if (!r.ok) { $('#dbg-status').textContent = '✗ ' + r.error; return; }
+  dbgPause();
+  dbg.lines = $('#pic16-src').value.split(/\r?\n/);
+  dbg.sim = Pic16Sim.create();
+  dbg.sim.load(r.prog, r.map);
+  dbgRenderCode(); dbgHighlight(); dbgRenderState();
+  $('#dbg-status').textContent = `${r.words} Befehle geladen`;
+}
+function dbgStep() {
+  if (!dbg.sim) { dbgLoad(); return; }
+  dbg.sim.step(); dbgHighlight(); dbgRenderState();
+}
+function dbgPause() {
+  dbg.running = false;
+  if (dbg.timer) { clearInterval(dbg.timer); dbg.timer = null; }
+  dbgRenderState();
+}
+function dbgRun() {
+  if (!dbg.sim) { dbgLoad(); if (!dbg.sim) return; }
+  if (dbg.running) return;
+  dbg.running = true;
+  dbg.timer = setInterval(() => {
+    for (let i = 0; i < 2000; i++) {
+      dbg.sim.step();
+      if (dbg.sim.state.halted) { dbgPause(); break; }
+      const ln = dbg.sim.line();
+      if (ln && dbg.bp.has(ln)) { dbgPause(); break; }
+    }
+    dbgHighlight(); dbgRenderState();
+  }, 16);
+}
+if ($('#dbg-load')) {
+  $('#dbg-load').onclick = dbgLoad;
+  $('#dbg-step').onclick = dbgStep;
+  $('#dbg-run').onclick = dbgRun;
+  $('#dbg-pause').onclick = dbgPause;
+}
 
 // ---------------------------------------------------------------- Programmer
 $('#btn-detect').onclick = async () => { showTab('console'); await api.detectBoard(); };

@@ -161,6 +161,30 @@ body.wavewin { height: 100vh; display: flex; flex-direction: column; padding: 10
 .macro-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 8px; border: 1px solid #262e3b; border-radius: 6px; margin-bottom: 6px; font-size: 12px; }
 .macro-item button { padding: 1px 9px; }
 
+/* PIC-Debugger */
+#dbg-split { display: flex; gap: 10px; height: calc(100% - 46px); }
+#dbg-codecol { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+#dbg-statecol { width: 280px; flex: 0 0 280px; overflow: auto; }
+#dbg-code { flex: 1; overflow: auto; background: #0f141c; border: 1px solid #262e3b; border-radius: 6px; font-family: "JetBrains Mono", Consolas, monospace; font-size: 12px; }
+.dbg-line { display: flex; white-space: pre; }
+.dbg-line .ln { width: 34px; flex: 0 0 34px; text-align: right; padding: 1px 6px 1px 0; color: #5a6676; cursor: pointer; user-select: none; border-right: 1px solid #262e3b; }
+.dbg-line .ln:hover { color: #8fb7ff; }
+.dbg-line.bp .ln { background: #5a1f28; color: #ff8a8a; }
+.dbg-line .code { padding: 1px 8px; color: #cbd5e3; flex: 1; }
+.dbg-line.cur { background: #1d3357; }
+.dbg-line.cur .code { color: #fff; }
+#dbg-regs, #dbg-dmem { width: 100%; border-collapse: collapse; font-size: 12px; }
+#dbg-regs td, #dbg-dmem td { padding: 2px 6px; border-bottom: 1px solid #222b38; font-family: monospace; }
+#dbg-regs td.k, #dbg-dmem td.k { color: #8b97a8; }
+#dbg-regs td.v, #dbg-dmem td.v { color: #58d39b; text-align: right; }
+#dbg-dmem td.nz { color: #f0d58b; }
+#dbg-io { display: flex; flex-direction: column; gap: 8px; }
+.dbg-leds, .dbg-btns { display: flex; gap: 6px; align-items: center; font-size: 12px; color: #8b97a8; }
+.dbg-led { width: 16px; height: 16px; border-radius: 50%; background: #22303f; border: 1px solid #3a4557; }
+.dbg-led.on { background: #58d39b; border-color: #58d39b; box-shadow: 0 0 6px #58d39b; }
+.dbg-btn { padding: 3px 10px; border-radius: 5px; background: #2a3342; border: 1px solid #3a4557; color: #cbd5e3; cursor: pointer; font-size: 12px; }
+.dbg-btn.pressed { background: #2d6cdf; border-color: #2d6cdf; color: #fff; }
+
 /* RISC-V / MCU */
 #riscv-split, #pic8-split, #pic16-split { display: flex; gap: 10px; height: calc(100% - 92px); }
 .rv-col { flex: 1; display: flex; flex-direction: column; min-width: 0; }
