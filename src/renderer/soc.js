@@ -427,29 +427,16 @@ function fwTerminal() { return RT_C + TERM_C; }
 // nur teilweise. Das ZX80-ROM ist urheberrechtlich geschützt und NICHT enthalten
 // – hier läuft ein eigenes Testprogramm; ersetze z80rom[] durch deinen Dump.
 const Z80_C = `
-/* Z80-Speicher: ROM (4K, gespiegelt bis 0x3FFF) + RAM (16K ab 0x4000) */
+/* Z80-Speicher: ROM (4K, gespiegelt bis 0x3FFF) + RAM (16K ab 0x4000).
+   z80rom[]/z80rom_len definiert jede Firmware selbst (eigenes Testprogramm bzw.
+   später der eigene ROM-Dump). */
 static unsigned char z80ram[16384];
-/* Eigenes Testprogramm statt ZX80-ROM: schreibt eine Meldung nach 0x4000. */
-static const unsigned char z80rom[] = {
-  0x21,0x10,0x00,  /* LD HL,0x0010 (Meldung) */
-  0x11,0x00,0x40,  /* LD DE,0x4000 (Bildspeicher) */
-  0x7E,            /* LD A,(HL)   <- loop */
-  0xB7,            /* OR A */
-  0x28,0x05,       /* JR Z,done */
-  0x12,            /* LD (DE),A */
-  0x23,            /* INC HL */
-  0x13,            /* INC DE */
-  0x18,0xF7,       /* JR loop */
-  0x76,            /* HALT       <- done */
-  /* 0x0010: Meldung (eigene Zeichen, Großbuchstaben-Font), 0-terminiert */
-  'Z','8','0','-','E','M','U','L','A','T','O','R',' ',
-  'A','U','F',' ','H','D','M','I',0x00
-};
-#define Z80ROM_LEN ((int)sizeof(z80rom))
+extern const unsigned char z80rom[];
+extern const int z80rom_len;
 
 static unsigned char rd8(unsigned a){
     a &= 0xFFFF;
-    if (a < 0x4000) return (a < Z80ROM_LEN) ? z80rom[a] : (a & 0x0FFF) < Z80ROM_LEN ? z80rom[a & 0x0FFF] : 0xFF;
+    if (a < 0x4000){ unsigned o = a & 0x0FFF; return (o < (unsigned)z80rom_len) ? z80rom[o] : 0xFF; }
     return z80ram[(a - 0x4000) & 0x3FFF];
 }
 static void wr8(unsigned a, unsigned v){
@@ -631,28 +618,18 @@ static void z80_run(long n){ while(n-- > 0 && !Zhalt) z80_step(); }
 // und die Reset-Vektor-Behandlung durch deine KERNAL/BASIC-Dumps. Der
 // C64-Bildspeicher (0x0400, Screen-Codes) wird in den HDMI-Video-RAM umgesetzt.
 const M6502_C = `
-static unsigned char c64ram[16384];     /* 0x0000-0x3FFF (enthält Screen 0x0400) */
-/* Eigenes 6502-Testprogramm (ab 0xE000): schreibt Screen-Codes nach 0x0400. */
-static const unsigned char c64prog[] = {
-  0xA2,0x00,        /* LDX #0 */
-  0xBD,0x10,0xE0,   /* LDA msg,X */
-  0xF0,0x06,        /* BEQ done */
-  0x9D,0x00,0x04,   /* STA $0400,X */
-  0xE8,             /* INX */
-  0xD0,0xF5,        /* BNE loop */
-  0x4C,0x0D,0xE0,   /* done: JMP done */
-  /* 0xE010: Meldung in C64-Screen-Codes (A-Z=1..26, Ziffern/Satz wie ASCII) */
-  0x03,0x36,0x34,0x2D,0x05,0x0D,0x15,0x0C,0x01,0x14,0x0F,0x12,0x20,
-  0x01,0x15,0x06,0x20,0x08,0x04,0x0D,0x09,0x00
-};
-#define C64PROG_LEN ((int)sizeof(c64prog))
+static unsigned char c64ram[16384];     /* 0x0000-0x3FFF (enthält Bildspeicher) */
+/* Programm (ab 0xE000) definiert jede Firmware selbst; ersetzbar durch den
+   eigenen ROM-Dump. Reset-Vektor 0xFFFC/FD -> 0xE000. */
+extern const unsigned char m6502rom[];
+extern const int m6502rom_len;
 
 static unsigned m_rd(unsigned a){
     a&=0xFFFF;
     if(a<0x4000) return c64ram[a];
     if(a==0xFFFC) return 0x00;              /* Reset-Vektor -> 0xE000 */
     if(a==0xFFFD) return 0xE0;
-    if(a>=0xE000){ unsigned o=a-0xE000; return (o<(unsigned)C64PROG_LEN)?c64prog[o]:0x00; }
+    if(a>=0xE000){ unsigned o=a-0xE000; return (o<(unsigned)m6502rom_len)?m6502rom[o]:0x00; }
     return 0x00;
 }
 static void m_wr(unsigned a, unsigned v){ a&=0xFFFF; if(a<0x4000) c64ram[a]=v&0xFF; }
@@ -814,6 +791,21 @@ static void m6502_run(long n){ while(n-- > 0) m6502_step(); }
 
 function fwC64() {
   return RT_C + M6502_C + `
+/* Eigenes 6502-Testprogramm (ab 0xE000): schreibt C64-Screen-Codes nach 0x0400.
+   Ersetze m6502rom[] durch deinen KERNAL/BASIC-Dump. */
+const unsigned char m6502rom[] = {
+  0xA2,0x00,        /* LDX #0 */
+  0xBD,0x10,0xE0,   /* LDA msg,X */
+  0xF0,0x06,        /* BEQ done */
+  0x9D,0x00,0x04,   /* STA $0400,X */
+  0xE8,             /* INX */
+  0xD0,0xF5,        /* BNE loop */
+  0x4C,0x0D,0xE0,   /* done: JMP done */
+  0x03,0x36,0x34,0x2D,0x05,0x0D,0x15,0x0C,0x01,0x14,0x0F,0x12,0x20,
+  0x01,0x15,0x06,0x20,0x08,0x04,0x0D,0x09,0x00
+};
+const int m6502rom_len = (int)sizeof(m6502rom);
+
 /* C64-Emulator: 6502 ausführen, dann Bildspeicher (0x0400, Screen-Codes) in den
    HDMI-Video-RAM umsetzen. Mit echtem C64-ROM (KERNAL/BASIC/Zeichen) und VIC-II
    würde hier fortlaufend emuliert; hier läuft das eigene Testprogramm. */
@@ -847,6 +839,14 @@ int main(void){
 
 function fwZx80() {
   return RT_C + Z80_C + `
+/* Eigenes Z80-Testprogramm statt ZX80-ROM: schreibt eine Meldung nach 0x4000.
+   Ersetze z80rom[] durch deinen ZX80-ROM-Dump. */
+const unsigned char z80rom[] = {
+  0x21,0x10,0x00, 0x11,0x00,0x40, 0x7E, 0xB7, 0x28,0x05, 0x12, 0x23, 0x13, 0x18,0xF7, 0x76,
+  'Z','8','0','-','E','M','U','L','A','T','O','R',' ','A','U','F',' ','H','D','M','I',0x00
+};
+const int z80rom_len = (int)sizeof(z80rom);
+
 /* ZX80-Emulator: Z80 ausführen, dann den Bildspeicher (0x4000) in den
    HDMI-Video-RAM kopieren. Mit echtem ZX80-ROM würde hier fortlaufend emuliert
    und das D_FILE (mit 0x76-Zeilenmarken) umgesetzt. */
@@ -865,6 +865,89 @@ int main(void){
     z80_run(200000);                 /* Programm laufen lassen (bis HALT) */
     /* Bildspeicher 0x4000.. -> HDMI (eine Zeile des Testprogramms) */
     for(i=0;i<64;i++){ unsigned char c=z80ram[i]; VRAM[80*2+i] = (c>=32&&c<127)?c:' '; }
+    uputs("Emulation fertig.\\r\\n");
+    LEDR = 0x2a;
+    for(;;){}
+    return 0;
+}
+`;
+}
+
+// Amstrad/Schneider CPC 6128: Z80-Emulator -> HDMI-GRAFIK (Mode-1-Framebuffer).
+// Eigenes Z80-Programm zeichnet ein Muster nach 0x4000; die Firmware kopiert es
+// in den Grafik-Framebuffer. Das CPC-ROM (OS/BASIC) ist geschützt und nicht
+// enthalten – ersetze z80rom[] durch deinen Dump; volle CPC-Treue (CRTC/Gate-
+// Array/Banking) ist weiterer Aufwand.
+function fwCpc() {
+  return RT_C + Z80_C + `
+/* Eigenes Z80-Grafik-Testprogramm: füllt 0x4000.. mit Mode-1-Pixelbytes (0xE4 =
+   Pixelfolge 3,2,1,0 = weiß,gelb,blau,schwarz). */
+const unsigned char z80rom[] = {
+  0x21,0x00,0x40,  /* LD HL,0x4000 */
+  0x01,0x00,0x02,  /* LD BC,0x0200 (512) */
+  0x36,0xE4,       /* LD (HL),0xE4  <- loop */
+  0x23,            /* INC HL */
+  0x0B,            /* DEC BC */
+  0x78,            /* LD A,B */
+  0xB1,            /* OR C */
+  0x20,0xF8,       /* JR NZ,loop */
+  0x76             /* HALT */
+};
+const int z80rom_len = (int)sizeof(z80rom);
+
+static volatile unsigned char *const FB = (volatile unsigned char*)0x03000000;
+#define UART_ST (*(volatile unsigned int*)0x0200000C)
+#define UART_TX (*(volatile unsigned int*)0x02000008)
+#define LEDR    (*(volatile unsigned int*)0x02000000)
+static void uputc(char c){ while(UART_ST&1){} UART_TX=(unsigned char)c; }
+static void uputs(const char*s){ while(*s) uputc(*s++); }
+
+int main(void){
+    int i;
+    for(i=0;i<16000;i++) FB[i]=0;                 /* Framebuffer löschen */
+    uputs("CPC-6128 (Z80) Grafik-Emulator\\r\\n");
+    z80_reset();
+    z80_run(20000);                               /* bis HALT */
+    for(i=0;i<512;i++) FB[i] = z80ram[i];         /* Z80-Bild -> Framebuffer */
+    uputs("Emulation fertig.\\r\\n");
+    LEDR = 0x2a;
+    for(;;){}
+    return 0;
+}
+`;
+}
+
+// Apple II: 6502-Emulator -> HDMI-GRAFIK (Framebuffer). Eigenes 6502-Programm
+// zeichnet ein Muster nach 0x2000 (Apple-II-HiRes-Basis); die Firmware kopiert
+// es ins Framebuffer. Das Apple-II-ROM (Monitor/Applesoft) ist geschützt und
+// nicht enthalten – ersetze m6502rom[] durch deinen Dump.
+function fwApple2() {
+  return RT_C + M6502_C + `
+const unsigned char m6502rom[] = {
+  0xA9,0xB4,        /* LDA #$B4 (Mode-1-Pixelbyte: 2,3,1,0) */
+  0xA2,0x00,        /* LDX #0 */
+  0x9D,0x00,0x20,   /* STA $2000,X  <- loop */
+  0x9D,0x00,0x21,   /* STA $2100,X */
+  0xE8,             /* INX */
+  0xD0,0xF7,        /* BNE loop (256x -> 512 Byte) */
+  0x4C,0x0D,0xE0    /* done: JMP done */
+};
+const int m6502rom_len = (int)sizeof(m6502rom);
+
+static volatile unsigned char *const FB = (volatile unsigned char*)0x03000000;
+#define UART_ST (*(volatile unsigned int*)0x0200000C)
+#define UART_TX (*(volatile unsigned int*)0x02000008)
+#define LEDR    (*(volatile unsigned int*)0x02000000)
+static void uputc(char c){ while(UART_ST&1){} UART_TX=(unsigned char)c; }
+static void uputs(const char*s){ while(*s) uputc(*s++); }
+
+int main(void){
+    int i;
+    for(i=0;i<16000;i++) FB[i]=0;
+    uputs("Apple II (6502) Grafik-Emulator\\r\\n");
+    m6502_reset();
+    { long g=200000; unsigned p; while(g-- > 0){ p=mPC; m6502_step(); if(mPC==p) break; } }
+    for(i=0;i<512;i++) FB[i] = c64ram[0x2000+i];  /* 6502-Bild (0x2000) -> Framebuffer */
     uputs("Emulation fertig.\\r\\n");
     LEDR = 0x2a;
     for(;;){}
@@ -912,6 +995,8 @@ const FIRMWARES = [
   { id: 'terminal', name: 'HDMI-Terminal (UART → Bildschirm)', code: fwTerminal() },
   { id: 'zx80', name: 'ZX80-Z80-Emulator → HDMI', code: fwZx80() },
   { id: 'c64', name: 'C64-6502-Emulator → HDMI', code: fwC64() },
+  { id: 'cpc', name: 'CPC 6128 (Z80) → HDMI-Grafik', code: fwCpc() },
+  { id: 'apple2', name: 'Apple II (6502) → HDMI-Grafik', code: fwApple2() },
 ];
 
 function startS() {

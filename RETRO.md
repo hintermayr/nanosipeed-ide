@@ -53,6 +53,29 @@ Ein Gerüst mit:
 
 ---
 
+## HDMI-GRAFIKausgang (`src/cores/gfx_gen.v` + `gfx_hdmi.v` / `soc_gfx.v`)
+
+Bitmap-Framebuffer über HDMI: **320×200, 4 Farben** (2 Bit/Pixel, 4 Pixel/Byte),
+2× auf 640×400 skaliert (oben/unten Rand), eigene 4-Farben-Palette. Lineares
+Layout (addr = y·80 + x/4). `gfx_hdmi.v` zeigt ein Testbild (`fb.hex`); `soc_gfx.v`
+ist der RISC-V-SoC mit memory-mapped Framebuffer (0x03000000), auf dem die
+CPU-Emulatoren zeichnen. Verifiziert: 4 Pixel → 4 Palettenfarben, Synthese+P&R+
+Bitstream (gfx_hdmi 351 LUT4 / soc_gfx 2754 LUT4, 24 BSRAM).
+
+### CPC 6128 und Apple II (CPU-Emulatoren → Grafik)
+
+Gleiches Prinzip wie ZX80/C64, aber mit **Grafikausgabe** (`soc_gfx`):
+- **CPC 6128 (`fwCpc`):** der **Z80-Emulator** führt ein eigenes Programm aus,
+  das Mode-1-Pixelbytes in den Bildspeicher (0x4000) schreibt → Framebuffer →
+  HDMI. Verifiziert: Framebuffer = 0xE4-Muster.
+- **Apple II (`fwApple2`):** der **6502-Emulator** zeichnet ein Muster nach 0x2000
+  (HiRes-Basis) → Framebuffer → HDMI. Verifiziert: Framebuffer = 0xB4-Muster.
+- ROMs (CPC OS/BASIC, Apple-II-Monitor/Applesoft) sind geschützt und **nicht
+  enthalten** – ersetze `z80rom[]`/`m6502rom[]` durch deine Dumps. Volle Treue
+  (CRTC/Gate-Array bzw. Apple-Video, Banking, Timing) ist weiterer Aufwand.
+
+---
+
 ## HDMI-Videoausgang (`src/cores/hdmi.v` + `tmds_encoder.v`)
 
 Funktionierender HDMI/DVI-Ausgang über die **offene Toolchain** – die Grundlage
