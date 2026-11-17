@@ -133,6 +133,22 @@ und liefert das Byte + `valid`. Für Tastatur UND Maus (beide senden PS/2-Frames
   SoC-Sim mit Gerätemodell (Init-Handshake + Bewegungspakete → Zeiger bewegt sich);
   `soc_gfx` mit Maus synthetisiert+P&R (3960 LUT4, 32 BSRAM, ~88 MHz).
 
+### Maus UND Tastatur gleichzeitig (`fwMausTastatur`)
+
+Der Grafik-SoC hat **beide** PS/2-Geräte gleichzeitig: die **Maus** am
+bidirektionalen `ps2_host` (Pins 71/72), die **Tastatur** an einem eigenen
+`ps2_rx` (Pins **73/74**, memory-mapped 0x02000040). Die Firmware
+**„PS/2-Maus + Tastatur → HDMI-Grafik"** bewegt mit der Maus den Hardware-Zeiger
+und schreibt getippte Zeichen über einen **eigenen 8×8-Font** direkt in den
+Framebuffer (byteausgerichtet, ohne Read-Modify-Write) plus UART-Echo; die linke
+Maustaste stempelt weiter einen Block. **Verifiziert:** simultan im SoC-Sim
+(Maus bewegt den Zeiger *und* Taste 'A' wird empfangen+angezeigt); `soc_gfx` mit
+Maus+Tastatur synthetisiert+P&R (4016 LUT4, 32 BSRAM, ~93 MHz).
+
+> Sim-Hinweis: `fb_fill` (16000 Framebuffer-Schreibzugriffe beim Start) dauert in
+> der Simulation ~288k Takte; eine Testbench muss darauf warten (z. B. bis sich
+> der Zeiger bewegt), bevor sie Tastatur-/Maus-Ereignisse einspeist.
+
 ---
 
 ## HDMI-GRAFIKausgang (`src/cores/gfx_gen.v` + `gfx_hdmi.v` / `soc_gfx.v`)

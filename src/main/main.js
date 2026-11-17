@@ -162,7 +162,7 @@ function socBundle(variant, firmwareHex) {
   }
   if (variant === 'gfx') {
     const core = ['picorv32.v', 'soc_gfx.v', 'soc_gfx_core.v', 'gfx_gen.v', 'sd_spi.v',
-      'ps2_host.v', 'uart_tx.v', 'uart_rx.v', 'tmds_encoder.v', 'oser10x.v'].map(coreFile);
+      'ps2_host.v', 'ps2_rx.v', 'uart_tx.v', 'uart_rx.v', 'tmds_encoder.v', 'oser10x.v'].map(coreFile);
     // leerer Framebuffer (16384 Byte als $readmemh-Hex)
     const fb = Array(16384).fill('00').join('\n') + '\n';
     return {

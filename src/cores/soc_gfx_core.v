@@ -23,6 +23,8 @@ module soc_gfx_core #(parameter WORDS = 8192, parameter DIVISOR = 234) (
     output wire        sd_cs,
     inout  wire        ps2_clk,
     inout  wire        ps2_data,
+    input  wire        kbd_clk,
+    input  wire        kbd_data,
     output wire [5:0]  led,
     output wire [7:0]  red,
     output wire [7:0]  green,
@@ -67,6 +69,7 @@ module soc_gfx_core #(parameter WORDS = 8192, parameter DIVISOR = 234) (
     wire is_sdi  = (mem_addr == 32'h0200_002C);
     wire is_pm   = (mem_addr == 32'h0200_0018);   // PS/2-Maus RX (bit8=da,[7:0]=Byte)
     wire is_pmt  = (mem_addr == 32'h0200_001C);   // PS/2-Maus TX (schreiben=senden) / bit0=busy
+    wire is_kb   = (mem_addr == 32'h0200_0040);   // PS/2-Tastatur RX (bit8=da,[7:0]=Scancode)
     wire is_curx = (mem_addr == 32'h0200_0030);   // Mauszeiger X [8:0]
     wire is_cury = (mem_addr == 32'h0200_0034);   // Mauszeiger Y [7:0]
     wire is_cure = (mem_addr == 32'h0200_0038);   // Mauszeiger an/aus [0]
@@ -103,6 +106,11 @@ module soc_gfx_core #(parameter WORDS = 8192, parameter DIVISOR = 234) (
         .rx_data(ps2_rxd), .rx_valid(ps2_rxv));
     reg [7:0] ms_byte = 0; reg ms_have = 0;
 
+    // PS/2-Tastatur (nur Empfang)
+    wire [7:0] kb_data; wire kb_valid;
+    ps2_rx u_kbd (.clk(clk), .ps2_clk(kbd_clk), .ps2_data(kbd_data), .data(kb_data), .valid(kb_valid));
+    reg [7:0] kb_byte = 0; reg kb_have = 0;
+
     // Mauszeiger-Register (an gfx_gen)
     reg        cur_en = 0; reg [8:0] cur_x = 9'd160; reg [7:0] cur_y = 8'd100;
 
@@ -129,8 +137,9 @@ module soc_gfx_core #(parameter WORDS = 8192, parameter DIVISOR = 234) (
         ps2_txs <= 1'b0;
         if (urx_ready) begin rx_byte <= urx_data; rx_have <= 1'b1; end
         if (ps2_rxv)   begin ms_byte <= ps2_rxd;  ms_have <= 1'b1; end
+        if (kb_valid)  begin kb_byte <= kb_data;  kb_have <= 1'b1; end
         if (!resetn) begin
-            gpio <= 0; rx_have <= 1'b0; ms_have <= 1'b0; cur_en <= 1'b0;
+            gpio <= 0; rx_have <= 1'b0; ms_have <= 1'b0; kb_have <= 1'b0; cur_en <= 1'b0;
         end else if (mem_valid && !ready) begin
             ready     <= 1'b1;
             mem_rdata <= 32'h0;
@@ -165,6 +174,8 @@ module soc_gfx_core #(parameter WORDS = 8192, parameter DIVISOR = 234) (
             end else if (is_pmt) begin
                 if (|mem_wstrb) begin ps2_txb <= mem_wdata[7:0]; ps2_txs <= 1'b1; end
                 mem_rdata <= {31'b0, ps2_txbusy};
+            end else if (is_kb) begin
+                mem_rdata <= {23'b0, kb_have, kb_byte}; kb_have <= 1'b0;
             end else if (is_curx) begin
                 if (|mem_wstrb) cur_x <= mem_wdata[8:0]; mem_rdata <= {23'b0, cur_x};
             end else if (is_cury) begin
