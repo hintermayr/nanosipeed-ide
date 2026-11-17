@@ -334,7 +334,8 @@ async function buildFirmware({ dir, cSource, startS, linker, toolchainPath }, lo
   let code = await run(
     gcc,
     ['-march=rv32i', '-mabi=ilp32', '-Os', '-ffreestanding', '-nostdlib',
-     '-nostartfiles', '-Wl,-T,sections.ld', '-o', 'firmware.elf', 'start.S', 'firmware.c'],
+     '-nostartfiles', '-ffunction-sections', '-fdata-sections', '-Wl,--gc-sections',
+     '-Wl,-T,sections.ld', '-o', 'firmware.elf', 'start.S', 'firmware.c'],
     opts, log
   );
   if (code !== 0) throw new Error(`gcc endete mit Code ${code}`);
