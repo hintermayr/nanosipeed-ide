@@ -72,13 +72,30 @@ Z80-Programm läuft im Emulator und zeichnet aufs HDMI (Framebuffer = gesendetes
 Muster, nicht das Demo). Der Grafik-SoC hat dafür zusätzlich den SD-Controller
 (Pins 81–84); Vollbau 3718 LUT4, 32 BSRAM.
 
-**IDE-Plugin „Emulator-Datenspeicher (seriell)"** (Seriell-Monitor-Tab): Datei
-wählen (`.bin/.rom/.prg/.z80/.com/.dat`), „Senden" – die IDE trennt den Monitor,
-wartet (optional) auf das Bereit-Byte 0x06 und schickt dann den Rahmen
-`0x7E` + 2-Byte-Länge (LE) + Daten in den virtuellen Emulatorspeicher. Umgesetzt
-in `storageUpload` (`src/main/toolchain.js`, IPC `storage:upload`/`storage:pickFile`),
-UI im Seriell-Tab (`index.html`/`app.js`). Ist der Emulator schon im Lade-Warten,
-kann „auf Bereit-Byte warten" abgeschaltet werden, dann sendet die IDE sofort.
+**IDE-Plugin „Datenspeicher (seriell)"** (Seriell-Monitor-Tab): Datei wählen
+(`.bin/.rom/.prg/.z80/.com/.dat`), Ziel wählen, „Senden" – die IDE trennt den
+Monitor, wartet (optional) auf das Bereit-Byte 0x06 und schickt dann den Rahmen.
+Zwei Ziele:
+- **Emulator-RAM:** `0x7E` + 2-Byte-Länge (LE) + Daten in den virtuellen
+  Emulatorspeicher (CPC/Apple II). Keine Rückmeldung.
+- **SD-Karte:** `0x7E` + 1-Byte-Namenslänge + Name (8.3) + 4-Byte-Länge (LE) +
+  Daten; das Board antwortet mit 0x06 (ok) / 0x15 (Fehler).
+
+Umgesetzt in `storageUpload({mode})` (`src/main/toolchain.js`, IPC
+`storage:upload`/`storage:pickFile`), UI im Seriell-Tab (`index.html`/`app.js`).
+
+### Seriell → SD-Karte (Firmware `ser2sd`)
+
+Die Firmware **„Seriell → SD-Karte"** (`fwSer2Sd` in `soc.js`, SoC = generisches
+`soc_top` mit SD) empfängt Dateien vom PC und legt sie per FAT auf der SD-Karte
+ab: Bereit-Byte 0x06 → Rahmen (Sync + Name + 4-Byte-Länge + Daten, max. 16 KiB)
+→ `fat_create`/`fat_write` → Status 0x06/0x15. Läuft in einer Schleife (mehrere
+Dateien nacheinander). Dafür hat der generische SoC jetzt einen **UART-Empfänger**
+(`uart_rx.v`, memory-mapped 0x02000014, Status-Bit1 = Byte da; Pin 70). RAM auf
+≥ 12288 Wörter (48 KiB) stellen. **Verifiziert:** SoC+UART-RX synthetisiert+P&R
+(3834 LUT4, 24 BSRAM, 117 MHz); serieller Empfangspfad end-to-end im SoC-Sim
+(Rahmen TEST.BIN → Firmware echot `Empfangen: TEST.BIN len=0004 d0=DE`); der
+FAT-Schreibpfad ist bereits host-verifiziert (gegen echte mkfs.vfat-Images).
 
 ---
 

@@ -682,19 +682,25 @@ if ($('#storage-file')) {
     $('#storage-filename').textContent = `${r.name} (${r.size} Byte)`;
     $('#storage-filename').className = '';
   };
+  const storageTarget = $('#storage-target');
+  storageTarget.onchange = () => {
+    $('#storage-namewrap').style.display = storageTarget.value === 'sd' ? '' : 'none';
+  };
   $('#storage-send').onclick = async () => {
     if (!storageFile) { storageStatus.textContent = 'Erst eine Datei wählen.'; return; }
     const device = $('#serial-dev').value;
     if (!device) { storageStatus.textContent = 'Keine serielle Schnittstelle gewählt.'; return; }
     const baud = Number($('#serial-baud').value) || 115200;
     const waitReady = $('#storage-wait').checked;
+    const mode = storageTarget.value;
+    const sdName = $('#storage-sdname').value;
     // Monitor belegt den Port – vor dem Upload trennen.
     if (serialConnected) { await api.stopSerial(); }
     storageStatus.textContent = 'Sende …';
     showTab('console');
-    const res = await api.storageUpload({ device, baud, filePath: storageFile.path, waitReady });
+    const res = await api.storageUpload({ device, baud, filePath: storageFile.path, waitReady, mode, sdName });
     storageStatus.textContent = res.ok
-      ? `✓ ${res.bytes} Byte übertragen.`
+      ? `✓ ${res.bytes} Byte ${mode === 'sd' ? 'auf SD-Karte' : 'übertragen'}.`
       : `✗ ${res.error}`;
   };
 }
