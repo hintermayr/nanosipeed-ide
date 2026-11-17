@@ -10,6 +10,7 @@ module soc_gfx (
     output wire uart_tx_pin,
     input  wire uart_rx_pin,
     output wire sd_sck,  output wire sd_mosi,  input wire sd_miso,  output wire sd_cs,
+    inout  wire ps2_clk,  inout  wire ps2_data,
     output wire tmds_clk_p,  output wire tmds_clk_n,
     output wire tmds_d0_p,   output wire tmds_d0_n,
     output wire tmds_d1_p,   output wire tmds_d1_n,
@@ -58,7 +59,8 @@ module soc_gfx (
         .clk(clk27), .resetn(resetn),
         .pclk(pixel_clk), .hc(hc), .vc(vc), .de(de), .hs(hsync), .vs(vsync),
         .uart_rx_pin(uart_rx_pin), .uart_tx_pin(uart_tx_pin),
-        .sd_sck(sd_sck), .sd_mosi(sd_mosi), .sd_miso(sd_miso), .sd_cs(sd_cs), .led(led),
+        .sd_sck(sd_sck), .sd_mosi(sd_mosi), .sd_miso(sd_miso), .sd_cs(sd_cs),
+        .ps2_clk(ps2_clk), .ps2_data(ps2_data), .led(led),
         .red(red), .green(green), .blue(blue), .de_o(de_t), .hs_o(hs_t), .vs_o(vs_t)
     );
 

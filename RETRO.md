@@ -115,9 +115,20 @@ und liefert das Byte + `valid`. Für Tastatur UND Maus (beide senden PS/2-Frames
   (Bit8 = Scancode vorhanden, [7:0] = Scancode; Lesen leert).
 - Verifiziert: Scancode-Dekodierung (0x1C/0xF0-Break), End-to-End im SoC
   (Taste 'H' erscheint auf dem Bildschirm), **auf dem Board geflasht**.
-- **Maus:** `ps2_rx.v` empfängt auch Maus-Pakete (3 Byte). Die Maus braucht
-  zusätzlich eine **bidirektionale Initialisierung** (Host→Gerät: Reset 0xFF,
-  Enable 0xF4) – dafür ist noch ein PS/2-Sender (`ps2_tx`) nötig.
+- **Maus (fertig):** über den bidirektionalen `ps2_host.v` (Senden + Empfangen).
+  Im Grafik-SoC `soc_gfx` integriert: memory-mapped Maus-RX 0x02000018 (bit8=da,
+  [7:0]=Byte) + Maus-TX 0x0200001C (schreiben=senden, bit0=busy). Die Firmware
+  **„PS/2-Maus → HDMI-Grafik"** (`fwMaus` in `soc.js`) initialisiert die Maus
+  (Reset 0xFF → 0xFA/0xAA/0x00, Enable 0xF4 → 0xFA), dekodiert die 3-Byte-
+  Bewegungspakete (Vorzeichen-Bits, dx/dy) und steuert einen **Hardware-Mauszeiger**.
+- **Hardware-Mauszeiger** in `gfx_gen.v`: weißer 8×8-Pfeil (eigene Form), per
+  `cur_en`/`cur_x`/`cur_y` eingeblendet, memory-mapped 0x02000030/34/38. Linke
+  Maustaste stempelt einen gelben Block in den Framebuffer; Tasten liegen auf den
+  LEDs. Verdrahtung wie Tastatur (CLK→71, DATA→72, 3,3 V, GND).
+- **Verifiziert:** Mauszeiger-Overlay isoliert (cur_en=1 → 140 weiße Pixel =
+  8×8-Pfeil 2× skaliert, cur_en=0 → 0, Gegenprobe); PS/2-Maus end-to-end im
+  SoC-Sim mit Gerätemodell (Init-Handshake + Bewegungspakete → Zeiger bewegt sich);
+  `soc_gfx` mit Maus synthetisiert+P&R (3960 LUT4, 32 BSRAM, ~88 MHz).
 
 ---
 

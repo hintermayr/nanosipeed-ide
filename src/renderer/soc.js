@@ -1017,6 +1017,74 @@ int main(void){
 `;
 }
 
+// PS/2-Maus auf dem Grafik-SoC (soc_gfx): initialisiert eine PS/2-Maus
+// (Reset 0xFF, Enable 0xF4) über den bidirektionalen ps2_host, dekodiert die
+// 3-Byte-Bewegungspakete und steuert den Hardware-Mauszeiger (weißer 8x8-Pfeil,
+// in gfx_gen eingeblendet). Linke Taste stempelt einen gelben Block in den
+// Framebuffer. Eigene Implementierung. Läuft auf dem soc_gfx-Bitstream.
+function fwMaus() {
+  return `
+static volatile unsigned char *const FB = (volatile unsigned char*)0x03000000;
+#define UART_ST (*(volatile unsigned int*)0x0200000C)
+#define UART_TX (*(volatile unsigned int*)0x02000008)
+#define LEDR    (*(volatile unsigned int*)0x02000000)
+#define PS2M    (*(volatile unsigned int*)0x02000018)   /* Maus RX: bit8=da,[7:0]=Byte */
+#define PS2MT   (*(volatile unsigned int*)0x0200001C)   /* Maus TX: schreiben=senden, bit0=busy */
+#define CURX    (*(volatile unsigned int*)0x02000030)
+#define CURY    (*(volatile unsigned int*)0x02000034)
+#define CUREN   (*(volatile unsigned int*)0x02000038)
+static void uputc(char c){ while(UART_ST&1){} UART_TX=(unsigned char)c; }
+static void uputs(const char*s){ while(*s) uputc(*s++); }
+static void put_hex(unsigned v){ const char*h="0123456789ABCDEF"; uputc(h[(v>>4)&0xf]); uputc(h[v&0xf]); }
+
+static void ms_send(int b){
+    while(PS2MT&1){}                 /* falls noch beschäftigt */
+    PS2MT=b;
+    while(!(PS2MT&1)){}              /* warten bis Sendung beginnt */
+    while(PS2MT&1){}                 /* warten bis fertig */
+}
+static int ms_get_to(long to){ while(to-->0){ unsigned v=PS2M; if(v&0x100) return v&0xff; } return -1; }
+
+static void fb_fill(unsigned char b){ int i; for(i=0;i<16000;i++) FB[i]=b; }
+static void stamp(int x,int y){          /* 4x4-Block (byteausgerichtet), Farbe 2 = 0xAA */
+    int bx=x>>2, dy, yy, a;
+    if(bx<0||bx>=80) return;
+    for(dy=0;dy<4;dy++){ yy=y+dy; if(yy<0||yy>199) continue; a=yy*80+bx; FB[a]=0xAA; }
+}
+
+int main(void){
+    int b0,b1,b2,dx,dy; int mx=160,my=100; unsigned frame;
+    fb_fill(0x00);                        /* dunkler Hintergrund */
+    CURX=mx; CURY=my; CUREN=1;            /* Mauszeiger an */
+    uputs("PS/2-Maus startet\\r\\n");
+    ms_send(0xFF);                        /* Reset */
+    ms_get_to(4000000); ms_get_to(4000000); ms_get_to(4000000);  /* 0xFA,0xAA,0x00 */
+    ms_send(0xF4);                        /* Datenmeldung ein */
+    ms_get_to(4000000);                   /* 0xFA */
+    uputs("Maus bereit\\r\\n");
+
+    for(;;){
+        b0 = ms_get_to(20000000);
+        if(b0<0) continue;
+        if(!(b0&0x08)) continue;          /* Sync: Bit3 muss 1 sein */
+        b1 = ms_get_to(2000000);
+        b2 = ms_get_to(2000000);
+        if(b1<0||b2<0) continue;
+        dx = (b0&0x10)? (b1-256) : b1;    /* vorzeichenbehaftet */
+        dy = (b0&0x20)? (b2-256) : b2;
+        mx += dx; my -= dy;               /* Bildschirm-Y nach unten */
+        if(mx<0)mx=0; if(mx>311)mx=311;
+        if(my<0)my=0; if(my>191)my=191;
+        CURX=mx; CURY=my;
+        LEDR = b0&7;                      /* Tasten auf LEDs */
+        if(b0&1) stamp(mx,my);            /* linke Taste: Block zeichnen */
+        frame=((b0&0xff)<<16)|((b1&0xff)<<8)|(b2&0xff); (void)frame;
+    }
+    return 0;
+}
+`;
+}
+
 function fwFat() {
   return FW_HEADER + RT_C + FAT_C + `
 // Blockgerät für FAT = SD-Karte
@@ -1118,6 +1186,7 @@ const FIRMWARES = [
   { id: 'c64', name: 'C64-6502-Emulator → HDMI', code: fwC64() },
   { id: 'cpc', name: 'CPC 6128 (Z80) → HDMI-Grafik', code: fwCpc() },
   { id: 'apple2', name: 'Apple II (6502) → HDMI-Grafik', code: fwApple2() },
+  { id: 'maus', name: 'PS/2-Maus → HDMI-Grafik (Mauszeiger)', code: fwMaus() },
 ];
 
 function startS() {
