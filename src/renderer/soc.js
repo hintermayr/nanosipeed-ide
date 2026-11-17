@@ -371,6 +371,7 @@ const TERM_C = `
 #define UART_TX (*(volatile unsigned int*)0x02000008)
 #define UART_ST (*(volatile unsigned int*)0x0200000C)
 #define UART_RX (*(volatile unsigned int*)0x02000014)
+#define PS2     (*(volatile unsigned int*)0x02000018)   /* bit8=Scancode da, [7:0]=Scancode */
 #define LEDR    (*(volatile unsigned int*)0x02000000)
 static volatile unsigned char *const VRAM = (volatile unsigned char*)0x03000000;
 #define COLS 80
@@ -380,7 +381,25 @@ static int cr, cc;
 
 static void uart_putc(char c){ while(UART_ST & 1){} UART_TX=(unsigned char)c; }
 static void uart_puts(const char*s){ while(*s) uart_putc(*s++); }
-static int uart_getc(void){ while(!((UART_ST>>1)&1)){} return UART_RX & 0xff; }
+
+/* PS/2-Scancode-Satz 2 -> ASCII (Großbuchstaben, da Font nur Großbuchstaben) */
+static const unsigned char sctab[256] = {
+  [0x1C]='A',[0x32]='B',[0x21]='C',[0x23]='D',[0x24]='E',[0x2B]='F',[0x34]='G',
+  [0x33]='H',[0x43]='I',[0x3B]='J',[0x42]='K',[0x4B]='L',[0x3A]='M',[0x31]='N',
+  [0x44]='O',[0x4D]='P',[0x15]='Q',[0x2D]='R',[0x1B]='S',[0x2C]='T',[0x3C]='U',
+  [0x2A]='V',[0x1D]='W',[0x22]='X',[0x35]='Y',[0x1A]='Z',
+  [0x16]='1',[0x1E]='2',[0x26]='3',[0x25]='4',[0x2E]='5',[0x36]='6',[0x3D]='7',
+  [0x3E]='8',[0x46]='9',[0x45]='0',[0x29]=' ',[0x5A]='\\r',[0x66]=8,[0x4E]='-',[0x49]='.'
+};
+static int ps2_brk = 0;
+static int ps2_getc(void){           /* ASCII oder -1 */
+    unsigned v = PS2;
+    if(!(v & 0x100)) return -1;
+    unsigned sc = v & 0xFF;
+    if(sc==0xF0){ ps2_brk=1; return -1; }     /* Break-Präfix */
+    if(ps2_brk){ ps2_brk=0; return -1; }      /* Taste losgelassen -> ignorieren */
+    return sctab[sc] ? sctab[sc] : -1;
+}
 
 static void cell(int r,int c,unsigned char ch){ scr[r*COLS+c]=ch; VRAM[r*COLS+c]=ch; }
 static void clear(void){ int i; for(i=0;i<ROWS*COLS;i++){ scr[i]=' '; VRAM[i]=' '; } cr=0; cc=0; }
@@ -406,11 +425,14 @@ int main(void){
     clear();
     while(banner[i]){ putscreen((unsigned char)banner[i]); i++; }
     newline(); putscreen('>'); putscreen(' ');
-    uart_puts("\\r\\n");
+    uart_puts("PS/2-Tastatur oder UART tippen\\r\\n");
     for(;;){
-        int c = uart_getc();
+        int c = -1;
+        if((UART_ST>>1)&1) c = UART_RX & 0xff;   /* UART-Eingabe */
+        else c = ps2_getc();                     /* PS/2-Tastatur */
+        if(c < 0) continue;
         LEDR = cr & 0x3f;
-        uart_putc((char)c);                 /* Echo */
+        uart_putc((char)c);                       /* Echo über UART */
         if(c=='\\r') uart_putc('\\n');
         putscreen((unsigned char)c);
         if(c=='\\r'){ putscreen('>'); putscreen(' '); }

@@ -53,6 +53,28 @@ Ein Gerüst mit:
 
 ---
 
+## PS/2-Tastatur / -Maus (`src/cores/ps2_rx.v`)
+
+Eingabe über **PS/2** (als realistischer Ersatz für USB – der Tang Nano 20K hat
+keinen USB-Host). `ps2_rx.v` empfängt den PS/2-Rahmen (Start, 8 Datenbits
+LSB-first, ungerade Parität, Stopp; Abtastung an der fallenden PS/2-Taktflanke)
+und liefert das Byte + `valid`. Für Tastatur UND Maus (beide senden PS/2-Frames).
+
+- **Verdrahtung:** PS/2-**CLK → Pin 71**, **DATA → Pin 72**, dazu **3,3 V** und
+  **GND** zum Gerät (z. B. über einen USB↔PS/2-Adapter oder eine PS/2-Buchse).
+  Interne Pull-Ups sind gesetzt.
+- **Terminal:** Das RISC-V-Terminal (`soc_hdmi`, Firmware `terminal`) liest die
+  Tastatur, setzt Scancodes (Satz 2) per Tabelle auf ASCII um und zeigt sie auf
+  dem HDMI-Bildschirm (Groß­buchstaben-Font). Memory-mapped unter `0x02000018`
+  (Bit8 = Scancode vorhanden, [7:0] = Scancode; Lesen leert).
+- Verifiziert: Scancode-Dekodierung (0x1C/0xF0-Break), End-to-End im SoC
+  (Taste 'H' erscheint auf dem Bildschirm), **auf dem Board geflasht**.
+- **Maus:** `ps2_rx.v` empfängt auch Maus-Pakete (3 Byte). Die Maus braucht
+  zusätzlich eine **bidirektionale Initialisierung** (Host→Gerät: Reset 0xFF,
+  Enable 0xF4) – dafür ist noch ein PS/2-Sender (`ps2_tx`) nötig.
+
+---
+
 ## HDMI-GRAFIKausgang (`src/cores/gfx_gen.v` + `gfx_hdmi.v` / `soc_gfx.v`)
 
 Bitmap-Framebuffer über HDMI: **320×200, 4 Farben** (2 Bit/Pixel, 4 Pixel/Byte),

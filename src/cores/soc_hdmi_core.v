@@ -21,6 +21,8 @@ module soc_hdmi_core #(parameter WORDS = 8192, parameter DIVISOR = 234) (
     // UART
     input  wire        uart_rx_pin,
     output wire        uart_tx_pin,
+    input  wire        ps2_clk,
+    input  wire        ps2_data,
     output wire [5:0]  led,
     // Pixel-Ausgang
     output wire [7:0]  red,
@@ -60,6 +62,7 @@ module soc_hdmi_core #(parameter WORDS = 8192, parameter DIVISOR = 234) (
     wire is_utx  = (mem_addr == 32'h0200_0008);
     wire is_ust  = (mem_addr == 32'h0200_000C);
     wire is_urx  = (mem_addr == 32'h0200_0014);
+    wire is_ps2  = (mem_addr == 32'h0200_0018);                   // PS/2 (bit8=da, [7:0]=Scancode)
     wire is_vram = (mem_addr[31:24] == 8'h03) && !mem_addr[16];   // 0x03000000 Zeichen
     wire is_cram = (mem_addr[31:24] == 8'h03) &&  mem_addr[16];   // 0x03010000 Farbe
 
@@ -74,6 +77,11 @@ module soc_hdmi_core #(parameter WORDS = 8192, parameter DIVISOR = 234) (
     wire [7:0] urx_data; wire urx_ready;
     uart_rx #(.DIVISOR(DIVISOR)) urx (.clk(clk), .rx(uart_rx_pin), .data(urx_data), .ready(urx_ready));
     reg [7:0] rx_byte = 0; reg rx_have = 0;
+
+    // PS/2-Tastatur
+    wire [7:0] ps2_code; wire ps2_valid;
+    ps2_rx u_ps2 (.clk(clk), .ps2_clk(ps2_clk), .ps2_data(ps2_data), .data(ps2_code), .valid(ps2_valid));
+    reg [7:0] ps2_byte = 0; reg ps2_have = 0;
 
     // Video-RAM-Schreibport (byteweise, aktive Lane bestimmen)
     reg        txt_we, txt_cwe; reg [12:0] txt_waddr; reg [7:0] txt_wdata;
@@ -97,8 +105,9 @@ module soc_hdmi_core #(parameter WORDS = 8192, parameter DIVISOR = 234) (
         txt_we     <= 1'b0;
         txt_cwe    <= 1'b0;
         if (urx_ready) begin rx_byte <= urx_data; rx_have <= 1'b1; end
+        if (ps2_valid) begin ps2_byte <= ps2_code; ps2_have <= 1'b1; end
         if (!resetn) begin
-            gpio <= 0; rx_have <= 1'b0;
+            gpio <= 0; rx_have <= 1'b0; ps2_have <= 1'b0;
         end else if (mem_valid && !ready) begin
             ready     <= 1'b1;
             mem_rdata <= 32'h0;
@@ -118,6 +127,9 @@ module soc_hdmi_core #(parameter WORDS = 8192, parameter DIVISOR = 234) (
             end else if (is_urx) begin
                 mem_rdata <= {24'b0, rx_byte};
                 rx_have   <= 1'b0;                 // Lesen leert
+            end else if (is_ps2) begin
+                mem_rdata <= {23'b0, ps2_have, ps2_byte};
+                ps2_have  <= 1'b0;                 // Lesen leert
             end else if (is_vram) begin
                 if (|mem_wstrb) begin
                     txt_we    <= 1'b1;

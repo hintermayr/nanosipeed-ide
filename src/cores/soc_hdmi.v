@@ -10,6 +10,8 @@ module soc_hdmi (
     input  wire clk27,
     output wire uart_tx_pin,
     input  wire uart_rx_pin,
+    input  wire ps2_clk,
+    input  wire ps2_data,
     output wire tmds_clk_p,  output wire tmds_clk_n,
     output wire tmds_d0_p,   output wire tmds_d0_n,
     output wire tmds_d1_p,   output wire tmds_d1_n,
@@ -64,7 +66,8 @@ module soc_hdmi (
     soc_hdmi_core #(.WORDS(8192), .DIVISOR(234)) u_core (
         .clk(clk27), .resetn(resetn),
         .pclk(pixel_clk), .hc(hc), .vc(vc), .de(de), .hs(hsync), .vs(vsync),
-        .uart_rx_pin(uart_rx_pin), .uart_tx_pin(uart_tx_pin), .led(led),
+        .uart_rx_pin(uart_rx_pin), .uart_tx_pin(uart_tx_pin),
+        .ps2_clk(ps2_clk), .ps2_data(ps2_data), .led(led),
         .red(red), .green(green), .blue(blue), .de_o(de_t), .hs_o(hs_t), .vs_o(vs_t)
     );
 
