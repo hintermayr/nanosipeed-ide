@@ -1245,20 +1245,29 @@ static void draw_char(int col, int row, int ch){
     }
 }
 
-static void ms_send(int b){ while(PS2MT&1){} PS2MT=b; while(!(PS2MT&1)){} while(PS2MT&1){} }
+/* ms_send mit Timeout: liefert 1, wenn das Gerät getaktet hat (busy fiel),
+   sonst 0 (keine Maus angeschlossen) – so hängt die Firmware ohne Maus nicht. */
+static int ms_send(int b){ long t;
+    for(t=0;t<100000 && (PS2MT&1);t++){}
+    PS2MT=b;
+    for(t=0;t<100000 && !(PS2MT&1);t++){}
+    for(t=0;t<3000000 && (PS2MT&1);t++){}
+    return (PS2MT&1)?0:1; }
 static int  ms_get_to(long to){ while(to-->0){ unsigned v=PS2M; if(v&0x100) return v&0xff; } return -1; }
 static void fb_fill(unsigned char b){ int i; for(i=0;i<16000;i++) FB[i]=b; }
 static void stamp(int x,int y){ int bx=x>>2,dy,yy,a; if(bx<0||bx>=80) return;
     for(dy=0;dy<4;dy++){ yy=y+dy; if(yy<0||yy>199) continue; a=yy*80+bx; FB[a]=0xAA; } }
 
 int main(void){
-    int b0,b1,b2,dx,dy,c; int mx=160,my=100; int tc=0,tr=0;
+    int b0,b1,b2,dx,dy,c; int mx=160,my=100; int tc=0,tr=0; int mouse;
     fb_fill(0x00);
     CURX=mx; CURY=my; CUREN=1;
     uputs("Maus + Tastatur"); unl();
-    ms_send(0xFF); ms_get_to(4000000); ms_get_to(4000000); ms_get_to(4000000);
-    ms_send(0xF4); ms_get_to(4000000);
-    uputs("Bereit - tippen + Maus bewegen"); unl();
+    mouse = ms_send(0xFF);                       /* Maus zuruecksetzen (mit Timeout) */
+    if(mouse){ ms_get_to(4000000); ms_get_to(4000000); ms_get_to(4000000);
+               ms_send(0xF4); ms_get_to(4000000); uputs("Maus + Tastatur bereit"); }
+    else       uputs("Nur Tastatur (keine Maus erkannt)");
+    unl();
     for(;;){
         c = kb_getc();
         if(c > 0){
@@ -1267,7 +1276,7 @@ int main(void){
             else if(c==8){ if(tc>0){ tc--; draw_char(tc,tr,' '); } }
             else { draw_char(tc,tr,c); if(++tc>=40){ tc=0; if(++tr>=24) tr=0; } }
         }
-        b0 = ms_get_to(2000);
+        b0 = mouse ? ms_get_to(2000) : -1;
         if(b0>=0 && (b0&0x08)){
             b1 = ms_get_to(2000000); b2 = ms_get_to(2000000);
             if(b1>=0 && b2>=0){
