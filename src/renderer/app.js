@@ -347,10 +347,33 @@ Soc.FIRMWARES.forEach((fw) => {
   o.textContent = fw.name;
   fwSel.appendChild(o);
 });
+// Liefert die SoC-Variante der aktuell gewählten Firmware (generic/hdmi/gfx).
+function currentVariant() {
+  const fw = Soc.FIRMWARES.find((f) => f.id === fwSel.value);
+  const key = (fw && fw.soc) || 'generic';
+  return { key, info: Soc.SOC_VARIANTS[key] };
+}
+// Effektive RAM-Wörter: feste Größe bei hdmi/gfx, sonst UI-Feld.
+function effectiveWords() {
+  const v = currentVariant();
+  return v.info.words || (Number($('#soc-words').value) || Soc.DEFAULT_WORDS);
+}
+function updateVariantUI() {
+  const v = currentVariant();
+  const el = $('#soc-variant');
+  if (el) el.textContent = 'SoC: ' + v.info.label;
+  const wordsInput = $('#soc-words');
+  if (wordsInput) {
+    if (v.info.words) { wordsInput.value = v.info.words; wordsInput.disabled = true; }
+    else { wordsInput.disabled = false; }
+  }
+}
 fwSel.onchange = () => {
   const fw = Soc.FIRMWARES.find((f) => f.id === fwSel.value);
   if (fw) $('#soc-c').value = fw.code;
+  updateVariantUI();
 };
+updateVariantUI();
 
 // firmware.hex auf die RAM-Größe auffüllen (vermeidet die $readmemh-Warnung)
 function padHex(hex, words) {
@@ -367,7 +390,7 @@ $('#btn-soc-show').onclick = () => {
 };
 
 $('#btn-fw-build').onclick = async () => {
-  const words = Number($('#soc-words').value) || Soc.DEFAULT_WORDS;
+  const words = effectiveWords();
   showTab('console');
   logLine('\n──────── Firmware-Build gestartet ────────\n');
   const res = await api.buildFirmware({
@@ -391,7 +414,12 @@ $('#btn-soc-sim').onclick = async () => {
     alert('Kein firmware.hex vorhanden. Erst „Firmware compilieren“ klicken oder Hex einfügen.');
     return;
   }
-  const words = Number($('#soc-words').value) || Soc.DEFAULT_WORDS;
+  if (currentVariant().key !== 'generic') {
+    showTab('riscv');
+    alert('Die SoC-Simulation ist nur für den generischen SoC vorgesehen. HDMI-/Grafik-Firmwares baust du direkt („SoC bauen“) und flashst sie aufs Board.');
+    return;
+  }
+  const words = effectiveWords();
   const cycles = Number($('#soc-sim-cycles').value) || 20000;
   showTab('console');
   logLine('\n──────── SoC-Simulation gestartet ────────\n');
@@ -411,7 +439,8 @@ $('#btn-soc-sim').onclick = async () => {
 };
 
 $('#btn-soc-build').onclick = async () => {
-  const words = Number($('#soc-words').value) || Soc.DEFAULT_WORDS;
+  const v = currentVariant();
+  const words = effectiveWords();
   const hex = $('#soc-hex').value.trim();
   if (!hex) {
     showTab('riscv');
@@ -419,12 +448,16 @@ $('#btn-soc-build').onclick = async () => {
     return;
   }
   showTab('console');
-  logLine('\n──────── SoC-Build gestartet ────────\n');
-  const res = await api.buildSoc({
-    socVerilog: Soc.socVerilog(words),
-    cst: Soc.socCst(),
+  logLine(`\n──────── SoC-Build (${v.info.label}) gestartet ────────\n`);
+  const payload = {
+    variant: v.key,
     firmwareHex: padHex(hex, words),
-  });
+  };
+  if (v.key === 'generic') {
+    payload.socVerilog = Soc.socVerilog(words);
+    payload.cst = Soc.socCst();
+  }
+  const res = await api.buildSoc(payload);
   if (res.ok) logLine('\nBitstream fertig. Jetzt „Flash (SRAM)“ oder „In Flash“ klicken.\n');
   else logLine(`\nSoC-Build fehlgeschlagen: ${res.error}\n`);
 };

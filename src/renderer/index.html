@@ -100,7 +100,7 @@
             </ul>
 
             <h3>4. RISC-V-Prozessor (Tab „RISC-V“)</h3>
-            <p>Baut einen kompletten RV32I-SoC (PicoRV32) mit Firmware in C. Peripherie (memory-mapped): <code>0x02000000</code> GPIO-Out, <code>…04</code> GPIO-In, <code>…08/…0C</code> UART TX/Status, <code>…10</code> Timer, <code>0x02000020–2C</code> SD-Karte (SD_CTRL/SD_BLK/SD_DATA/SD_IDX). Firmware wählen oder C frei schreiben, bauen, flashen.</p>
+            <p>Baut einen kompletten RV32I-SoC (PicoRV32) mit Firmware in C. Peripherie (memory-mapped): <code>0x02000000</code> GPIO-Out, <code>…04</code> GPIO-In, <code>…08/…0C</code> UART TX/Status, <code>…10</code> Timer, <code>0x02000020–2C</code> SD-Karte (SD_CTRL/SD_BLK/SD_DATA/SD_IDX). Firmware wählen oder C frei schreiben, bauen, flashen. Der <b>SoC-Typ</b> wird automatisch aus der Firmware bestimmt: <i>Generisch</i> (LED/UART/SD), <i>HDMI-Text</i> (Terminal/ZX80/C64) oder <i>HDMI-Grafik</i> (CPC/Apple&nbsp;II/Maus) – „SoC bauen“ bündelt dann die passenden Module, Pins und Init-Daten.</p>
 
             <h3>5. Mikrocontroller PIC8 / PIC16</h3>
             <p>Eigene MCU-Kerne mit <b>eingebautem Assembler</b> – kein externes Werkzeug nötig. Der <b>PIC16</b> (Tab „MCU16“) hat umfangreiche Peripherie:</p>
@@ -169,6 +169,7 @@
               <label>RAM-Wörter <input id="soc-words" type="number" value="4096" style="width:80px" /></label>
               <button id="btn-fw-build">Firmware compilieren</button>
               <button id="btn-soc-build" class="accent">⚙ SoC bauen</button>
+              <span id="soc-variant" class="hint" title="wird automatisch aus der gewählten Firmware bestimmt"></span>
               <label>Sim-Zyklen <input id="soc-sim-cycles" type="number" value="20000" style="width:80px" /></label>
               <button id="btn-soc-sim">▶ SoC simulieren</button>
               <button id="btn-soc-show">Verilog zeigen</button>

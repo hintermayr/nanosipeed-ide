@@ -1173,20 +1173,31 @@ int main(void){
 `;
 }
 
+// SoC-Varianten: generic (nur Logik, UI-RAM) / hdmi (Textbildschirm) / gfx (Grafik).
+// Die HDMI-/Grafik-Tops sind feste Core-Dateien mit fester RAM-Größe (WORDS).
+const SOC_VARIANTS = {
+  generic: { top: 'soc_top',  words: null, cst: 'generic',
+    label: 'Generisch (LED/UART/SD, RAM einstellbar)' },
+  hdmi:    { top: 'soc_hdmi', words: 8192, cst: 'soc_hdmi.cst',
+    label: 'HDMI-Text (Terminal/ZX80/C64)' },
+  gfx:     { top: 'soc_gfx',  words: 12288, cst: 'soc_gfx.cst',
+    label: 'HDMI-Grafik (CPC/Apple II/Maus)' },
+};
+
 const FIRMWARES = [
-  { id: 'blink', name: 'Lauflicht + UART „Hello“', code: exampleC() },
-  { id: 'ledcount', name: 'LED-Binärzähler', code: fwLedCount() },
-  { id: 'buttons', name: 'Taster → LEDs', code: fwButtons() },
-  { id: 'uartcount', name: 'UART-Zähler (0–9)', code: fwUartCount() },
-  { id: 'sdblock', name: 'SD-Karte: Block schreiben + lesen', code: fwSdBlock() },
-  { id: 'fat', name: 'SD-Karte: FAT – Datei schreiben + lesen', code: fwFat() },
-  { id: 'ser2sd', name: 'Seriell → SD-Karte (Datei vom PC empfangen)', code: fwSer2Sd() },
-  { id: 'terminal', name: 'HDMI-Terminal (UART → Bildschirm)', code: fwTerminal() },
-  { id: 'zx80', name: 'ZX80-Z80-Emulator → HDMI', code: fwZx80() },
-  { id: 'c64', name: 'C64-6502-Emulator → HDMI', code: fwC64() },
-  { id: 'cpc', name: 'CPC 6128 (Z80) → HDMI-Grafik', code: fwCpc() },
-  { id: 'apple2', name: 'Apple II (6502) → HDMI-Grafik', code: fwApple2() },
-  { id: 'maus', name: 'PS/2-Maus → HDMI-Grafik (Mauszeiger)', code: fwMaus() },
+  { id: 'blink', name: 'Lauflicht + UART „Hello“', soc: 'generic', code: exampleC() },
+  { id: 'ledcount', name: 'LED-Binärzähler', soc: 'generic', code: fwLedCount() },
+  { id: 'buttons', name: 'Taster → LEDs', soc: 'generic', code: fwButtons() },
+  { id: 'uartcount', name: 'UART-Zähler (0–9)', soc: 'generic', code: fwUartCount() },
+  { id: 'sdblock', name: 'SD-Karte: Block schreiben + lesen', soc: 'generic', code: fwSdBlock() },
+  { id: 'fat', name: 'SD-Karte: FAT – Datei schreiben + lesen', soc: 'generic', code: fwFat() },
+  { id: 'ser2sd', name: 'Seriell → SD-Karte (Datei vom PC empfangen)', soc: 'generic', code: fwSer2Sd() },
+  { id: 'terminal', name: 'HDMI-Terminal (UART → Bildschirm)', soc: 'hdmi', code: fwTerminal() },
+  { id: 'zx80', name: 'ZX80-Z80-Emulator → HDMI', soc: 'hdmi', code: fwZx80() },
+  { id: 'c64', name: 'C64-6502-Emulator → HDMI', soc: 'hdmi', code: fwC64() },
+  { id: 'cpc', name: 'CPC 6128 (Z80) → HDMI-Grafik', soc: 'gfx', code: fwCpc() },
+  { id: 'apple2', name: 'Apple II (6502) → HDMI-Grafik', soc: 'gfx', code: fwApple2() },
+  { id: 'maus', name: 'PS/2-Maus → HDMI-Grafik (Mauszeiger)', soc: 'gfx', code: fwMaus() },
 ];
 
 function startS() {
@@ -1506,5 +1517,5 @@ function socTestbench(cycles) {
 
 window.Soc = {
   DEFAULT_WORDS, CLK_FREQ, BAUD,
-  exampleC, startS, linker, socVerilog, socCst, socTestbench, FIRMWARES, FAT_C,
+  exampleC, startS, linker, socVerilog, socCst, socTestbench, FIRMWARES, SOC_VARIANTS, FAT_C,
 };
