@@ -643,17 +643,17 @@ static void z80_run(long n){ while(n-- > 0 && !Zhalt) z80_step(); }
 // C64-Bildspeicher (0x0400, Screen-Codes) wird in den HDMI-Video-RAM umgesetzt.
 const M6502_C = `
 static unsigned char c64ram[16384];     /* 0x0000-0x3FFF (enthält Bildspeicher) */
-/* Programm (ab 0xE000) definiert jede Firmware selbst; ersetzbar durch den
-   eigenen ROM-Dump. Reset-Vektor 0xFFFC/FD -> 0xE000. */
-extern const unsigned char m6502rom[];
-extern const int m6502rom_len;
+/* Programm/ROM ab 0xE000 (8 KiB, beschreibbar – für den virtuellen Datenspeicher
+   ladbar). Die Firmware füllt m6502rombuf (aus eigenem Programm oder von Seriell/
+   SD). Reset-Vektor 0xFFFC/FD -> 0xE000. */
+unsigned char m6502rombuf[8192];
 
 static unsigned m_rd(unsigned a){
     a&=0xFFFF;
     if(a<0x4000) return c64ram[a];
     if(a==0xFFFC) return 0x00;              /* Reset-Vektor -> 0xE000 */
     if(a==0xFFFD) return 0xE0;
-    if(a>=0xE000){ unsigned o=a-0xE000; return (o<(unsigned)m6502rom_len)?m6502rom[o]:0x00; }
+    if(a>=0xE000) return m6502rombuf[a-0xE000];
     return 0x00;
 }
 static void m_wr(unsigned a, unsigned v){ a&=0xFFFF; if(a<0x4000) c64ram[a]=v&0xFF; }
@@ -816,8 +816,8 @@ static void m6502_run(long n){ while(n-- > 0) m6502_step(); }
 function fwC64() {
   return RT_C + M6502_C + `
 /* Eigenes 6502-Testprogramm (ab 0xE000): schreibt C64-Screen-Codes nach 0x0400.
-   Ersetze m6502rom[] durch deinen KERNAL/BASIC-Dump. */
-const unsigned char m6502rom[] = {
+   Ersetze c64prog[] durch deinen KERNAL/BASIC-Dump (oder lade ihn per Datenspeicher). */
+static const unsigned char c64prog[] = {
   0xA2,0x00,        /* LDX #0 */
   0xBD,0x10,0xE0,   /* LDA msg,X */
   0xF0,0x06,        /* BEQ done */
@@ -828,7 +828,6 @@ const unsigned char m6502rom[] = {
   0x03,0x36,0x34,0x2D,0x05,0x0D,0x15,0x0C,0x01,0x14,0x0F,0x12,0x20,
   0x01,0x15,0x06,0x20,0x08,0x04,0x0D,0x09,0x00
 };
-const int m6502rom_len = (int)sizeof(m6502rom);
 
 /* C64-Emulator: 6502 ausführen, dann Bildspeicher (0x0400, Screen-Codes) in den
    HDMI-Video-RAM umsetzen. Mit echtem C64-ROM (KERNAL/BASIC/Zeichen) und VIC-II
@@ -849,6 +848,8 @@ static unsigned char sc2a(unsigned char c){
 int main(void){
     int i;
     for(i=0;i<80*60;i++) VRAM[i]=' ';
+    for(i=0;i<8192;i++) m6502rombuf[i]=0;
+    for(i=0;i<(int)sizeof(c64prog);i++) m6502rombuf[i]=c64prog[i];
     uputs("C64-6502-Emulator startet\\r\\n");
     m6502_reset();
     { long g=200000; unsigned p; while(g-- > 0){ p=mPC; m6502_step(); if(mPC==p) break; } } /* bis JMP-Selbstschleife */
@@ -978,13 +979,15 @@ int main(void){
 `;
 }
 
-// Apple II: 6502-Emulator -> HDMI-GRAFIK (Framebuffer). Eigenes 6502-Programm
-// zeichnet ein Muster nach 0x2000 (Apple-II-HiRes-Basis); die Firmware kopiert
-// es ins Framebuffer. Das Apple-II-ROM (Monitor/Applesoft) ist geschützt und
-// nicht enthalten – ersetze m6502rom[] durch deinen Dump.
+// Apple II: 6502-Emulator -> HDMI-GRAFIK (Framebuffer). Lädt das 6502-Programm/ROM
+// aus dem virtuellen Datenspeicher (erst seriell, dann SD „APPLE2.ROM"), sonst
+// das eingebaute Demo (zeichnet ein Muster nach 0x2000). Das Apple-II-ROM
+// (Monitor/Applesoft) ist geschützt und nicht enthalten – spiele deinen Dump ein.
 function fwApple2() {
-  return RT_C + M6502_C + `
-const unsigned char m6502rom[] = {
+  return RT_C + M6502_C + SD_DRV_C + FAT_C + STORAGE_SER_C + STORAGE_SD_C + `
+/* Eingebautes 6502-Grafik-Demo (falls kein Programm aus dem Datenspeicher kommt):
+   füllt 0x2000.. mit Mode-1-Pixelbytes (0xB4). */
+static const unsigned char apple2demo[] = {
   0xA9,0xB4,        /* LDA #$B4 (Mode-1-Pixelbyte: 2,3,1,0) */
   0xA2,0x00,        /* LDX #0 */
   0x9D,0x00,0x20,   /* STA $2000,X  <- loop */
@@ -993,23 +996,30 @@ const unsigned char m6502rom[] = {
   0xD0,0xF7,        /* BNE loop (256x -> 512 Byte) */
   0x4C,0x0D,0xE0    /* done: JMP done */
 };
-const int m6502rom_len = (int)sizeof(m6502rom);
 
 static volatile unsigned char *const FB = (volatile unsigned char*)0x03000000;
-#define UART_ST (*(volatile unsigned int*)0x0200000C)
-#define UART_TX (*(volatile unsigned int*)0x02000008)
-#define LEDR    (*(volatile unsigned int*)0x02000000)
-static void uputc(char c){ while(UART_ST&1){} UART_TX=(unsigned char)c; }
-static void uputs(const char*s){ while(*s) uputc(*s++); }
+static void uputc2(char c){ volatile unsigned int*s=(volatile unsigned int*)0x0200000C,*t=(volatile unsigned int*)0x02000008; while(*s&1){} *t=(unsigned char)c; }
+static void uputs2(const char*s){ while(*s) uputc2(*s++); }
+#define LEDR (*(volatile unsigned int*)0x02000000)
 
 int main(void){
-    int i;
+    int i, n;
+    for(i=0;i<8192;i++) m6502rombuf[i]=0;
+    uputs2("Apple II (6502)\\r\\n");
+    /* Virtueller Datenspeicher: 6502-Programm laden – erst seriell, dann SD, sonst Demo.
+       0x06 signalisiert dem Host „bereit zum Empfang" (danach 0x7E + Länge + Bytes). */
+    uputc2(6);
+    n = stor_load_serial(m6502rombuf, 8192);
+    if(n <= 0) n = stor_load_sd("APPLE2.ROM", m6502rombuf, 8192);
+    if(n <= 0){
+        for(i=0;i<(int)sizeof(apple2demo);i++) m6502rombuf[i]=apple2demo[i];
+        uputs2("Demo\\r\\n");
+    } else uputs2("geladen\\r\\n");
     for(i=0;i<16000;i++) FB[i]=0;
-    uputs("Apple II (6502) Grafik-Emulator\\r\\n");
     m6502_reset();
-    { long g=200000; unsigned p; while(g-- > 0){ p=mPC; m6502_step(); if(mPC==p) break; } }
+    { long g=400000; unsigned p; while(g-- > 0){ p=mPC; m6502_step(); if(mPC==p) break; } }
     for(i=0;i<512;i++) FB[i] = c64ram[0x2000+i];  /* 6502-Bild (0x2000) -> Framebuffer */
-    uputs("Emulation fertig.\\r\\n");
+    uputs2("Emulation fertig.\\r\\n");
     LEDR = 0x2a;
     for(;;){}
     return 0;
