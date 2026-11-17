@@ -814,7 +814,7 @@ static void m6502_run(long n){ while(n-- > 0) m6502_step(); }
 `;
 
 function fwC64() {
-  return RT_C + M6502_C + `
+  return RT_C + M6502_C + STORAGE_SER_C + `
 /* Eigenes 6502-Testprogramm (ab 0xE000): schreibt C64-Screen-Codes nach 0x0400.
    Ersetze c64prog[] durch deinen KERNAL/BASIC-Dump (oder lade ihn per Datenspeicher). */
 static const unsigned char c64prog[] = {
@@ -846,11 +846,16 @@ static unsigned char sc2a(unsigned char c){
     return ' ';
 }
 int main(void){
-    int i;
+    int i, n;
     for(i=0;i<80*60;i++) VRAM[i]=' ';
     for(i=0;i<8192;i++) m6502rombuf[i]=0;
-    for(i=0;i<(int)sizeof(c64prog);i++) m6502rombuf[i]=c64prog[i];
     uputs("C64-6502-Emulator startet\\r\\n");
+    /* Virtueller Datenspeicher (seriell): 0x06 = bereit, dann 0x7E + Länge + Bytes.
+       Kommt nichts (Timeout), läuft das eingebaute Demo. */
+    uputc(6);
+    n = stor_load_serial(m6502rombuf, 8192);
+    if(n <= 0){ for(i=0;i<(int)sizeof(c64prog);i++) m6502rombuf[i]=c64prog[i]; uputs("Demo\\r\\n"); }
+    else uputs("geladen\\r\\n");
     m6502_reset();
     { long g=200000; unsigned p; while(g-- > 0){ p=mPC; m6502_step(); if(mPC==p) break; } } /* bis JMP-Selbstschleife */
     for(i=0;i<40;i++){ VRAM[80*3+i] = sc2a(c64ram[0x0400+i]); CRAM[80*3+i] = 0x0E; } /* Screen + Farbe (hellblau) -> HDMI */
@@ -901,16 +906,15 @@ static int stor_save_sd(const char*name, const unsigned char*buf, int n){
 `;
 
 function fwZx80() {
-  return RT_C + Z80_C + `
+  return RT_C + Z80_C + STORAGE_SER_C + `
 /* Eigenes Z80-Testprogramm: schreibt eine Meldung nach 0x4000. */
 static const unsigned char zx80prog[] = {
   0x21,0x10,0x00, 0x11,0x00,0x40, 0x7E, 0xB7, 0x28,0x05, 0x12, 0x23, 0x13, 0x18,0xF7, 0x76,
   'Z','8','0','-','E','M','U','L','A','T','O','R',' ','A','U','F',' ','H','D','M','I',0x00
 };
 
-/* ZX80-Emulator: Z80 ausführen, dann den Bildspeicher (0x4000) in den
-   HDMI-Video-RAM kopieren. Mit echtem ZX80-ROM würde hier fortlaufend emuliert
-   und das D_FILE (mit 0x76-Zeilenmarken) umgesetzt. */
+/* ZX80-Emulator: Z80-Programm aus dem seriellen Datenspeicher laden (sonst Demo),
+   ausführen, dann den Bildspeicher (0x4000) in den HDMI-Video-RAM kopieren. */
 static volatile unsigned char *const VRAM = (volatile unsigned char*)0x03000000;
 #define UART_ST (*(volatile unsigned int*)0x0200000C)
 #define UART_TX (*(volatile unsigned int*)0x02000008)
@@ -919,11 +923,16 @@ static void uputc(char c){ while(UART_ST&1){} UART_TX=(unsigned char)c; }
 static void uputs(const char*s){ while(*s) uputc(*s++); }
 
 int main(void){
-    int i;
+    int i, n;
     for(i=0;i<80*60;i++) VRAM[i]=' ';
     for(i=0;i<4096;i++) z80rombuf[i]=0;
-    for(i=0;i<(int)sizeof(zx80prog);i++) z80rombuf[i]=zx80prog[i];  /* ROM-Puffer füllen */
     uputs("ZX80-Z80-Emulator startet\\r\\n");
+    /* Virtueller Datenspeicher (seriell): 0x06 = bereit, dann 0x7E + Länge + Bytes.
+       Kommt nichts (Timeout), läuft das eingebaute Demo. */
+    uputc(6);
+    n = stor_load_serial(z80rombuf, 4096);
+    if(n <= 0){ for(i=0;i<(int)sizeof(zx80prog);i++) z80rombuf[i]=zx80prog[i]; uputs("Demo\\r\\n"); }
+    else uputs("geladen\\r\\n");
     z80_reset();
     z80_run(200000);                 /* Programm laufen lassen (bis HALT) */
     /* Bildspeicher 0x4000.. -> HDMI (eine Zeile des Testprogramms) */

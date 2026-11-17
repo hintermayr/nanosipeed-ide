@@ -70,7 +70,12 @@ Der Z80-ROM-Bereich (`z80rombuf`) ist dafür beschreibbar. **Ebenso der Apple II
 der 6502-Kern (M6502_C) wurde auf einen beschreibbaren ROM-Puffer `m6502rombuf`
 (0xE000, 8 KiB) umgebaut; `fwApple2` lädt erst seriell, dann von SD (`APPLE2.ROM`),
 sonst Demo. C64 nutzt denselben Puffer (eigenes Programm). So laden **beide
-Grafik-Emulatoren** (CPC/Z80 und Apple II/6502) ihr Programm aus dem Datenspeicher. Verifiziert: ein über die serielle Schnittstelle geladenes
+Grafik-Emulatoren** (CPC/Z80 und Apple II/6502) ihr Programm aus dem Datenspeicher.
+**Auch die Text-Emulatoren** ZX80 (Z80) und C64 (6502) auf `soc_hdmi` laden jetzt
+**seriell** (soc_hdmi hat keinen SD-Slot): Bereit-Byte 0x06 → `0x7E` + Länge +
+Bytes in den jeweiligen ROM-Puffer (`z80rombuf` bzw. `m6502rombuf`); kommt nichts
+(Timeout), läuft das eingebaute Demo. Damit laden **alle vier emulierten Rechner**
+(ZX80, C64, CPC, Apple II) ihr Programm aus dem Datenspeicher. Verifiziert: ein über die serielle Schnittstelle geladenes
 Z80-Programm läuft im Emulator und zeichnet aufs HDMI (Framebuffer = gesendetes
 Muster, nicht das Demo). Der Grafik-SoC hat dafür zusätzlich den SD-Controller
 (Pins 81–84); Vollbau 3718 LUT4, 32 BSRAM.
