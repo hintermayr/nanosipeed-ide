@@ -403,6 +403,33 @@ ipcMain.handle('mcu:upload', async (_e, { device, programHex }) => {
   }
 });
 
+ipcMain.handle('storage:pickFile', async () => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: 'Programm für den Emulator-Speicher wählen',
+    properties: ['openFile'],
+    filters: [
+      { name: 'Emulator-Programme', extensions: ['bin', 'rom', 'prg', 'z80', 'com', 'dat'] },
+      { name: 'Alle Dateien', extensions: ['*'] },
+    ],
+  });
+  if (res.canceled || !res.filePaths[0]) return { ok: false };
+  const p = res.filePaths[0];
+  let size = 0;
+  try { size = fs.statSync(p).size; } catch (_) {}
+  return { ok: true, path: p, name: path.basename(p), size };
+});
+
+ipcMain.handle('storage:upload', async (_e, payload) => {
+  try {
+    const r = await toolchain.storageUpload(payload, log);
+    log(`\n✓ Emulator-Speicher: ${r.bytes} Byte übertragen.\n`);
+    return { ok: true, bytes: r.bytes };
+  } catch (err) {
+    log(`\n✗ Speicher-Upload-Fehler: ${err.message}\n`);
+    return { ok: false, error: err.message };
+  }
+});
+
 ipcMain.handle('export:verilog', async (_e, { verilog, cst }) => {
   const res = await dialog.showOpenDialog(mainWindow, {
     title: 'Zielordner für top.v und top.cst wählen',

@@ -101,30 +101,30 @@ static unsigned f_part, f_fatbeg, f_clusbeg, f_rootbeg, f_rootclus;
 static unsigned f_spc, f_nfats, f_fatsz, f_rootent;
 static int f_type;              /* 16 oder 32 */
 
-static unsigned rd16(const unsigned char *p){ return p[0] | (p[1]<<8); }
-static unsigned rd32(const unsigned char *p){ return p[0] | (p[1]<<8) | (p[2]<<16) | ((unsigned)p[3]<<24); }
-static void wr16(unsigned char *p, unsigned v){ p[0]=v; p[1]=v>>8; }
-static void wr32(unsigned char *p, unsigned v){ p[0]=v; p[1]=v>>8; p[2]=v>>16; p[3]=v>>24; }
+static unsigned frd16(const unsigned char *p){ return p[0] | (p[1]<<8); }
+static unsigned frd32(const unsigned char *p){ return p[0] | (p[1]<<8) | (p[2]<<16) | ((unsigned)p[3]<<24); }
+static void fwr16(unsigned char *p, unsigned v){ p[0]=v; p[1]=v>>8; }
+static void fwr32(unsigned char *p, unsigned v){ p[0]=v; p[1]=v>>8; p[2]=v>>16; p[3]=v>>24; }
 
 typedef struct { unsigned clus, size, dir_lba, dir_off; } FFILE;
 
 int fat_mount(void){
     if (disk_read(0, fat_buf)) return -1;
     f_part = 0;
-    if (rd16(fat_buf+11) != 512){                 /* kein VBR -> MBR */
-        f_part = rd32(fat_buf + 0x1BE + 8);
+    if (frd16(fat_buf+11) != 512){                 /* kein VBR -> MBR */
+        f_part = frd32(fat_buf + 0x1BE + 8);
         if (disk_read(f_part, fat_buf)) return -1;
     }
-    if (rd16(fat_buf+11) != 512) return -2;        /* keine 512-Byte-Sektoren */
+    if (frd16(fat_buf+11) != 512) return -2;        /* keine 512-Byte-Sektoren */
     f_spc    = fat_buf[13];
-    unsigned rsvd = rd16(fat_buf+14);
+    unsigned rsvd = frd16(fat_buf+14);
     f_nfats  = fat_buf[16];
-    f_rootent= rd16(fat_buf+17);
-    unsigned tot16 = rd16(fat_buf+19);
-    unsigned fsz16 = rd16(fat_buf+22);
-    unsigned tot32 = rd32(fat_buf+32);
-    unsigned fsz32 = rd32(fat_buf+36);
-    f_rootclus = rd32(fat_buf+44);
+    f_rootent= frd16(fat_buf+17);
+    unsigned tot16 = frd16(fat_buf+19);
+    unsigned fsz16 = frd16(fat_buf+22);
+    unsigned tot32 = frd32(fat_buf+32);
+    unsigned fsz32 = frd32(fat_buf+36);
+    f_rootclus = frd32(fat_buf+44);
     f_fatsz = fsz16 ? fsz16 : fsz32;
     unsigned tot = tot16 ? tot16 : tot32;
     f_fatbeg = f_part + rsvd;
@@ -144,11 +144,11 @@ static unsigned fat_get(unsigned c){
     if (f_type == 16){
         unsigned off = c*2;
         if (disk_read(f_fatbeg + off/512, fat_buf)) return 0x0FFFFFFF;
-        return rd16(fat_buf + (off%512));
+        return frd16(fat_buf + (off%512));
     } else {
         unsigned off = c*4;
         if (disk_read(f_fatbeg + off/512, fat_buf)) return 0x0FFFFFFF;
-        return rd32(fat_buf + (off%512)) & 0x0FFFFFFF;
+        return frd32(fat_buf + (off%512)) & 0x0FFFFFFF;
     }
 }
 static int fat_set(unsigned c, unsigned v){
@@ -156,7 +156,7 @@ static int fat_set(unsigned c, unsigned v){
     unsigned sec = off/512, o = off%512;
     for (i=0; i<f_nfats; i++){
         if (disk_read(f_fatbeg + i*f_fatsz + sec, fat_buf)) return -1;
-        if (f_type==16) wr16(fat_buf+o, v & 0xFFFF); else wr32(fat_buf+o, v & 0x0FFFFFFF);
+        if (f_type==16) fwr16(fat_buf+o, v & 0xFFFF); else fwr32(fat_buf+o, v & 0x0FFFFFFF);
         if (disk_write(f_fatbeg + i*f_fatsz + sec, fat_buf)) return -1;
     }
     return 0;
@@ -195,8 +195,8 @@ static int root_scan(const unsigned char *want, FFILE *fp, int want_free){
                     int k, ok=1;
                     for (k=0;k<11;k++) if (d[k]!=want[k]) { ok=0; break; }
                     if (ok){
-                        fp->clus = (rd16(d+0x14)<<16) | rd16(d+0x1A);
-                        fp->size = rd32(d+0x1C);
+                        fp->clus = (frd16(d+0x14)<<16) | frd16(d+0x1A);
+                        fp->size = frd32(d+0x1C);
                         fp->dir_lba = lba+s; fp->dir_off = e;
                         return 0;
                     }
@@ -239,9 +239,9 @@ static int write_dir(FFILE *fp, const unsigned char *name11){
     unsigned char *d = fat_buf + fp->dir_off;
     int k; if (name11) for (k=0;k<11;k++) d[k]=name11[k];
     d[0x0B] = 0x20;                                 /* Archiv */
-    wr16(d+0x14, (fp->clus>>16)&0xFFFF);
-    wr16(d+0x1A, fp->clus&0xFFFF);
-    wr32(d+0x1C, fp->size);
+    fwr16(d+0x14, (fp->clus>>16)&0xFFFF);
+    fwr16(d+0x1A, fp->clus&0xFFFF);
+    fwr32(d+0x1C, fp->size);
     return disk_write(fp->dir_lba, fat_buf);
 }
 
@@ -449,16 +449,15 @@ function fwTerminal() { return RT_C + TERM_C; }
 // nur teilweise. Das ZX80-ROM ist urheberrechtlich geschützt und NICHT enthalten
 // – hier läuft ein eigenes Testprogramm; ersetze z80rom[] durch deinen Dump.
 const Z80_C = `
-/* Z80-Speicher: ROM (4K, gespiegelt bis 0x3FFF) + RAM (16K ab 0x4000).
-   z80rom[]/z80rom_len definiert jede Firmware selbst (eigenes Testprogramm bzw.
-   später der eigene ROM-Dump). */
+/* Z80-Speicher: ROM-Bereich (4K beschreibbar, gespiegelt bis 0x3FFF) + RAM
+   (16K ab 0x4000). z80rombuf füllt die Firmware – aus dem eingebauten Test-
+   programm ODER aus dem virtuellen Datenspeicher (seriell/SD). */
 static unsigned char z80ram[16384];
-extern const unsigned char z80rom[];
-extern const int z80rom_len;
+unsigned char z80rombuf[4096];
 
 static unsigned char rd8(unsigned a){
     a &= 0xFFFF;
-    if (a < 0x4000){ unsigned o = a & 0x0FFF; return (o < (unsigned)z80rom_len) ? z80rom[o] : 0xFF; }
+    if (a < 0x4000) return z80rombuf[a & 0x0FFF];
     return z80ram[(a - 0x4000) & 0x3FFF];
 }
 static void wr8(unsigned a, unsigned v){
@@ -859,15 +858,51 @@ int main(void){
 `;
 }
 
+// --- Virtueller Datenspeicher: seriell + SD-Karte ---
+// Seriell (Protokoll: Sync 0x7E, 2-Byte-Länge LE, dann die Bytes).
+const STORAGE_SER_C = `
+static void stor_sput(unsigned char c){ volatile unsigned int*s=(volatile unsigned int*)0x0200000C,*t=(volatile unsigned int*)0x02000008; while(*s&1){} *t=c; }
+static int stor_sget(void){ volatile unsigned int*s=(volatile unsigned int*)0x0200000C,*r=(volatile unsigned int*)0x02000014; while(!((*s>>1)&1)){} return *r&0xff; }
+static int stor_sget_to(unsigned long to){ volatile unsigned int*s=(volatile unsigned int*)0x0200000C,*r=(volatile unsigned int*)0x02000014; while(to--){ if((*s>>1)&1) return *r&0xff; } return -1; }
+static int stor_load_serial(unsigned char *buf, int maxlen){
+    if(stor_sget_to(40000000)!=0x7E) return -1;            /* kurz auf Angebot warten */
+    int lo=stor_sget(), hi=stor_sget(); int n=lo|(hi<<8), i;
+    if(n>maxlen) n=maxlen;
+    for(i=0;i<n;i++) buf[i]=stor_sget();
+    return n;
+}
+static void stor_save_serial(const unsigned char *buf, int n){
+    int i; stor_sput(0x7E); stor_sput(n&0xff); stor_sput((n>>8)&0xff);
+    for(i=0;i<n;i++) stor_sput(buf[i]);
+}
+`;
+// SD-Blocktreiber (für die SD-Karten-Speicherung; dazu FAT_C).
+const SD_DRV_C = `
+static int sd_init(void){ volatile unsigned int*c=(volatile unsigned int*)0x02000020; *c=1; while(*c&1){} return (*c&2)?0:-1; }
+static int sd_read_block(unsigned int blk, unsigned char*buf){ volatile unsigned int*c=(volatile unsigned int*)0x02000020,*b=(volatile unsigned int*)0x02000024,*d=(volatile unsigned int*)0x02000028,*ix=(volatile unsigned int*)0x0200002C; int i; *b=blk; *c=2; while(*c&1){} if(*c&4)return -1; *ix=0; for(i=0;i<512;i++) buf[i]=(unsigned char)*d; return 0; }
+static int sd_write_block(unsigned int blk, const unsigned char*buf){ volatile unsigned int*c=(volatile unsigned int*)0x02000020,*b=(volatile unsigned int*)0x02000024,*d=(volatile unsigned int*)0x02000028,*ix=(volatile unsigned int*)0x0200002C; int i; *ix=0; for(i=0;i<512;i++) *d=buf[i]; *b=blk; *c=4; while(*c&1){} return (*c&4)?-1:0; }
+int disk_read(unsigned int lba, unsigned char*buf){ return sd_read_block(lba,buf); }
+int disk_write(unsigned int lba, const unsigned char*buf){ return sd_write_block(lba,buf); }
+`;
+// SD-Datei laden/speichern (benötigt SD_DRV_C + FAT_C).
+const STORAGE_SD_C = `
+static int stor_load_sd(const char*name, unsigned char*buf, int maxlen){
+    FFILE f; if(sd_init()) return -1; if(fat_mount()) return -1; if(fat_open(name,&f)) return -1;
+    return fat_read(&f,buf,maxlen);
+}
+static int stor_save_sd(const char*name, const unsigned char*buf, int n){
+    FFILE f; if(sd_init()||fat_mount()) return -1; if(fat_create(name,&f)) return -1;
+    return fat_write(&f,buf,n);
+}
+`;
+
 function fwZx80() {
   return RT_C + Z80_C + `
-/* Eigenes Z80-Testprogramm statt ZX80-ROM: schreibt eine Meldung nach 0x4000.
-   Ersetze z80rom[] durch deinen ZX80-ROM-Dump. */
-const unsigned char z80rom[] = {
+/* Eigenes Z80-Testprogramm: schreibt eine Meldung nach 0x4000. */
+static const unsigned char zx80prog[] = {
   0x21,0x10,0x00, 0x11,0x00,0x40, 0x7E, 0xB7, 0x28,0x05, 0x12, 0x23, 0x13, 0x18,0xF7, 0x76,
   'Z','8','0','-','E','M','U','L','A','T','O','R',' ','A','U','F',' ','H','D','M','I',0x00
 };
-const int z80rom_len = (int)sizeof(z80rom);
 
 /* ZX80-Emulator: Z80 ausführen, dann den Bildspeicher (0x4000) in den
    HDMI-Video-RAM kopieren. Mit echtem ZX80-ROM würde hier fortlaufend emuliert
@@ -882,6 +917,8 @@ static void uputs(const char*s){ while(*s) uputc(*s++); }
 int main(void){
     int i;
     for(i=0;i<80*60;i++) VRAM[i]=' ';
+    for(i=0;i<4096;i++) z80rombuf[i]=0;
+    for(i=0;i<(int)sizeof(zx80prog);i++) z80rombuf[i]=zx80prog[i];  /* ROM-Puffer füllen */
     uputs("ZX80-Z80-Emulator startet\\r\\n");
     z80_reset();
     z80_run(200000);                 /* Programm laufen lassen (bis HALT) */
@@ -901,37 +938,36 @@ int main(void){
 // enthalten – ersetze z80rom[] durch deinen Dump; volle CPC-Treue (CRTC/Gate-
 // Array/Banking) ist weiterer Aufwand.
 function fwCpc() {
-  return RT_C + Z80_C + `
-/* Eigenes Z80-Grafik-Testprogramm: füllt 0x4000.. mit Mode-1-Pixelbytes (0xE4 =
-   Pixelfolge 3,2,1,0 = weiß,gelb,blau,schwarz). */
-const unsigned char z80rom[] = {
-  0x21,0x00,0x40,  /* LD HL,0x4000 */
-  0x01,0x00,0x02,  /* LD BC,0x0200 (512) */
-  0x36,0xE4,       /* LD (HL),0xE4  <- loop */
-  0x23,            /* INC HL */
-  0x0B,            /* DEC BC */
-  0x78,            /* LD A,B */
-  0xB1,            /* OR C */
-  0x20,0xF8,       /* JR NZ,loop */
-  0x76             /* HALT */
+  return RT_C + Z80_C + SD_DRV_C + FAT_C + STORAGE_SER_C + STORAGE_SD_C + `
+/* Eingebautes Z80-Grafik-Demo (falls kein Programm aus dem Datenspeicher kommt):
+   füllt 0x4000.. mit Mode-1-Pixelbytes (0xE4 = Pixelfolge 3,2,1,0). */
+static const unsigned char cpcdemo[] = {
+  0x21,0x00,0x40, 0x01,0x00,0x02, 0x36,0xE4, 0x23, 0x0B, 0x78, 0xB1, 0x20,0xF8, 0x76
 };
-const int z80rom_len = (int)sizeof(z80rom);
 
 static volatile unsigned char *const FB = (volatile unsigned char*)0x03000000;
-#define UART_ST (*(volatile unsigned int*)0x0200000C)
-#define UART_TX (*(volatile unsigned int*)0x02000008)
-#define LEDR    (*(volatile unsigned int*)0x02000000)
-static void uputc(char c){ while(UART_ST&1){} UART_TX=(unsigned char)c; }
-static void uputs(const char*s){ while(*s) uputc(*s++); }
+static void uputc2(char c){ volatile unsigned int*s=(volatile unsigned int*)0x0200000C,*t=(volatile unsigned int*)0x02000008; while(*s&1){} *t=(unsigned char)c; }
+static void uputs2(const char*s){ while(*s) uputc2(*s++); }
+#define LEDR (*(volatile unsigned int*)0x02000000)
 
 int main(void){
-    int i;
-    for(i=0;i<16000;i++) FB[i]=0;                 /* Framebuffer löschen */
-    uputs("CPC-6128 (Z80) Grafik-Emulator\\r\\n");
+    int i, n;
+    for(i=0;i<4096;i++) z80rombuf[i]=0;
+    uputs2("CPC6128\\r\\n");
+    /* Virtueller Datenspeicher: Z80-Programm laden – erst seriell, dann SD, sonst Demo.
+       0x06 signalisiert dem Host „bereit zum Empfang" (danach 0x7E + Länge + Bytes). */
+    uputc2(6);
+    n = stor_load_serial(z80rombuf, 4096);
+    if(n <= 0) n = stor_load_sd("CPC.ROM", z80rombuf, 4096);
+    if(n <= 0){
+        for(i=0;i<(int)sizeof(cpcdemo);i++) z80rombuf[i]=cpcdemo[i];
+        uputs2("Demo\\r\\n");
+    } else uputs2("geladen\\r\\n");
+    for(i=0;i<16000;i++) FB[i]=0;
     z80_reset();
-    z80_run(20000);                               /* bis HALT */
+    z80_run(400000);                              /* bis HALT */
     for(i=0;i<512;i++) FB[i] = z80ram[i];         /* Z80-Bild -> Framebuffer */
-    uputs("Emulation fertig.\\r\\n");
+    uputs2("Emulation fertig.\\r\\n");
     LEDR = 0x2a;
     for(;;){}
     return 0;

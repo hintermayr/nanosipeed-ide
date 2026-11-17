@@ -671,6 +671,34 @@ $('#serial-connect').onclick = async () => {
 api.onSerial((d) => { serialOut.textContent += d; serialOut.scrollTop = serialOut.scrollHeight; });
 api.onSerialEnd(() => { serialConnected = false; $('#serial-connect').textContent = 'Verbinden'; });
 
+// ----------------------------------------------- Emulator-Datenspeicher (seriell)
+let storageFile = null; // { path, name, size }
+const storageStatus = $('#storage-status');
+if ($('#storage-file')) {
+  $('#storage-file').onclick = async () => {
+    const r = await api.pickStorageFile();
+    if (!r || !r.ok) return;
+    storageFile = r;
+    $('#storage-filename').textContent = `${r.name} (${r.size} Byte)`;
+    $('#storage-filename').className = '';
+  };
+  $('#storage-send').onclick = async () => {
+    if (!storageFile) { storageStatus.textContent = 'Erst eine Datei wählen.'; return; }
+    const device = $('#serial-dev').value;
+    if (!device) { storageStatus.textContent = 'Keine serielle Schnittstelle gewählt.'; return; }
+    const baud = Number($('#serial-baud').value) || 115200;
+    const waitReady = $('#storage-wait').checked;
+    // Monitor belegt den Port – vor dem Upload trennen.
+    if (serialConnected) { await api.stopSerial(); }
+    storageStatus.textContent = 'Sende …';
+    showTab('console');
+    const res = await api.storageUpload({ device, baud, filePath: storageFile.path, waitReady });
+    storageStatus.textContent = res.ok
+      ? `✓ ${res.bytes} Byte übertragen.`
+      : `✗ ${res.error}`;
+  };
+}
+
 // ---------------------------------------------------------------- Toolchain-Status
 async function detectToolchain() {
   const info = await api.detectToolchain();

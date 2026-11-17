@@ -53,7 +53,36 @@ Ein Gerüst mit:
 
 ---
 
-## PS/2-Tastatur / -Maus (`src/cores/ps2_rx.v`)
+## Virtueller Datenspeicher für die Emulatoren (seriell + SD)
+
+Die Emulatoren können ihr Programm/ROM aus einem **virtuellen Datenspeicher**
+laden – so spielst du echte ROMs ein, ohne neu zu kompilieren. Zwei Wege:
+
+- **Seriell (USB-UART):** Protokoll – das Gerät sendet `0x06` („bereit"), dann
+  sendet der Host `0x7E` (Sync) + **2-Byte-Länge (LE)** + die Bytes. Die Firmware
+  lädt sie in den ROM-Bereich. Funktionen: `stor_load_serial`/`stor_save_serial`.
+- **SD-Karte (FAT):** lädt/speichert eine Datei über das FAT-Dateisystem
+  (`stor_load_sd(name,...)`/`stor_save_sd`), nutzt den SD-Blockcontroller.
+
+Umgesetzt in der **CPC-Firmware** (`soc_gfx`): beim Start lädt sie das
+Z80-Programm erst seriell, dann von SD (`CPC.ROM`), sonst das eingebaute Demo.
+Der Z80-ROM-Bereich (`z80rombuf`) ist dafür beschreibbar; ebenso lässt sich der
+6502-Pfad so bauen. Verifiziert: ein über die serielle Schnittstelle geladenes
+Z80-Programm läuft im Emulator und zeichnet aufs HDMI (Framebuffer = gesendetes
+Muster, nicht das Demo). Der Grafik-SoC hat dafür zusätzlich den SD-Controller
+(Pins 81–84); Vollbau 3718 LUT4, 32 BSRAM.
+
+**IDE-Plugin „Emulator-Datenspeicher (seriell)"** (Seriell-Monitor-Tab): Datei
+wählen (`.bin/.rom/.prg/.z80/.com/.dat`), „Senden" – die IDE trennt den Monitor,
+wartet (optional) auf das Bereit-Byte 0x06 und schickt dann den Rahmen
+`0x7E` + 2-Byte-Länge (LE) + Daten in den virtuellen Emulatorspeicher. Umgesetzt
+in `storageUpload` (`src/main/toolchain.js`, IPC `storage:upload`/`storage:pickFile`),
+UI im Seriell-Tab (`index.html`/`app.js`). Ist der Emulator schon im Lade-Warten,
+kann „auf Bereit-Byte warten" abgeschaltet werden, dann sendet die IDE sofort.
+
+---
+
+## PS/2-Tastatur / -Maus (`src/cores/ps2_rx.v` / `ps2_host.v`)
 
 Eingabe über **PS/2** (als realistischer Ersatz für USB – der Tang Nano 20K hat
 keinen USB-Host). `ps2_rx.v` empfängt den PS/2-Rahmen (Start, 8 Datenbits

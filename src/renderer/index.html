@@ -268,6 +268,24 @@
               <button id="serial-clear">Leeren</button>
             </div>
             <pre id="serial-out"></pre>
+
+            <h4 style="margin:14px 0 4px">Emulator-Datenspeicher (seriell)</h4>
+            <p class="hint">Spielt ein Programm/ROM über die serielle Schnittstelle in den
+              virtuellen Speicher des emulierten Rechners (CPC, Apple&nbsp;II …) ein.
+              Ablauf: Datei wählen, Emulator starten/flashen, „Senden“. Der Emulator
+              meldet sich mit dem Bereit-Byte (0x06); dann überträgt die IDE
+              Sync&nbsp;0x7E&nbsp;+&nbsp;Länge&nbsp;+&nbsp;Daten.</p>
+            <div class="row">
+              <button id="storage-file">📄 Datei wählen …</button>
+              <span id="storage-filename" class="muted">keine Datei</span>
+            </div>
+            <div class="row">
+              <label title="erst auf das Bereit-Byte 0x06 warten (empfohlen)">
+                <input id="storage-wait" type="checkbox" checked /> auf Bereit-Byte warten
+              </label>
+              <button id="storage-send" class="accent">▶ Senden</button>
+              <span id="storage-status" class="muted"></span>
+            </div>
           </div>
         </div>
       </div>

@@ -463,8 +463,91 @@ function uploadProgram({ device, programHex }, log) {
   });
 }
 
+// ---- Emulator-Datenspeicher: Programm seriell einspielen -------------------
+// Protokoll (passt zu STORAGE_SER_C in soc.js): der Emulator meldet mit dem
+// Bereit-Byte 0x06, dass er auf Daten wartet. Danach sendet der Host den
+// Rahmen: 0x7E (Sync) + 2-Byte-Länge (Little-Endian) + die Nutzdaten.
+// Liest die Datei im Hauptprozess, wartet (optional) auf 0x06 und schreibt den
+// Rahmen. Hält den laufenden Monitor nicht selbst an – der Renderer trennt ihn.
+function storageUpload({ device, baud, filePath, data, waitReady, timeoutMs }, log) {
+  return new Promise((resolve, reject) => {
+    if (!device) return reject(new Error('Keine serielle Schnittstelle gewählt.'));
+    baud = baud || 115200;
+    let payload;
+    try {
+      payload = filePath ? fs.readFileSync(filePath)
+                         : Buffer.from(data || []);
+    } catch (e) {
+      return reject(new Error('Datei konnte nicht gelesen werden: ' + e.message));
+    }
+    if (payload.length === 0) return reject(new Error('Datei ist leer.'));
+    if (payload.length > 0xffff) {
+      return reject(new Error(`Datei zu groß (${payload.length} Byte, max. 65535).`));
+    }
+    const len = payload.length;
+    const frame = Buffer.concat([
+      Buffer.from([0x7e, len & 0xff, (len >> 8) & 0xff]),
+      payload,
+    ]);
+    log && log(`Emulator-Speicher: ${len} Byte an ${device} (${baud} Baud)\n`);
+
+    // 8N1 roh, keine Flusskontrolle.
+    const stty = spawn('bash', ['-c',
+      `stty -F ${device} ${baud} cs8 -cstopb -parenb -crtscts raw -echo -ixon -ixoff`]);
+    let sttyErr = '';
+    stty.stderr.on('data', (d) => { sttyErr += d.toString(); });
+    stty.on('error', (e) => reject(e));
+    stty.on('close', (code) => {
+      if (code !== 0) return reject(new Error(sttyErr.trim() || 'stty fehlgeschlagen.'));
+
+      const rs = fs.createReadStream(device);
+      let done = false;
+      const fail = (msg) => { if (done) return; done = true; try { rs.destroy(); } catch (_) {} reject(msg instanceof Error ? msg : new Error(msg)); };
+
+      const sendFrame = () => {
+        const ws = fs.createWriteStream(device);
+        ws.on('error', (e) => fail(e));
+        ws.write(frame, (err) => {
+          if (err) return fail(err);
+          log && log(`Rahmen gesendet: Sync 0x7E + Länge ${len} + ${len} Byte Programm.\n`);
+          ws.end();
+          // Kurz warten, damit der Treiber alles rausschiebt.
+          setTimeout(() => {
+            if (done) return; done = true;
+            try { rs.destroy(); } catch (_) {}
+            log && log('Übertragung abgeschlossen.\n');
+            resolve({ ok: true, bytes: len });
+          }, 400);
+        });
+      };
+
+      rs.on('error', (e) => fail(e));
+
+      if (!waitReady) {
+        log && log('Sende sofort (ohne auf Bereit-Byte zu warten).\n');
+        // Dem Leser kurz Zeit geben, sich zu öffnen.
+        setTimeout(sendFrame, 150);
+        return;
+      }
+
+      log && log('Warte auf Bereit-Byte 0x06 vom Emulator …\n');
+      const to = setTimeout(() => {
+        fail('Timeout: kein Bereit-Byte (0x06) empfangen. Emulator (z. B. CPC) neu starten und erneut senden.');
+      }, timeoutMs || 15000);
+      rs.on('data', (chunk) => {
+        if (done) return;
+        if (chunk.includes(0x06)) {
+          clearTimeout(to);
+          log && log('Bereit-Byte 0x06 empfangen – sende Programm.\n');
+          sendFrame();
+        }
+      });
+    });
+  });
+}
+
 module.exports = {
   detect, detectRiscv, build, buildFirmware, flash, simulate, simulateFiles, detectBoard,
-  listSerial, startSerial, stopSerial, uploadProgram, analyze,
+  listSerial, startSerial, stopSerial, uploadProgram, storageUpload, analyze,
   DEVICE, FAMILY, BOARD, TOOLS, SIM_TOOLS,
 };
