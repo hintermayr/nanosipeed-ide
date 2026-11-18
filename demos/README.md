@@ -76,6 +76,30 @@ Oder in der IDE: Firmware „C64-6502-Emulator → HDMI" wählen → „SoC baue
 Der PS/2→Firmware→Emulator-Pfad ist in der SoC-Simulation verifiziert (ein
 getipptes 'X' erscheint im Zeichen-RAM); auf echter PS/2-Hardware noch ungetestet.
 
+## `soc_hdmi_zx80_tastatur.fs` — ZX80 (Z80) mit PS/2-Tastatur über HDMI
+
+RISC-V-Text-SoC (`soc_hdmi`) mit der Firmware **„ZX80-Z80-Emulator → HDMI"**.
+Der emulierte Z80 liest die **PS/2-Tastatur** (Pin 71/72) über die echte
+ZX80/ZX81-Tastaturmatrix (`IN A,(0xFE)`, Zeilenauswahl A8..A15) und zeigt die
+getippten Zeichen im HDMI-Textbild. Beim Start erscheint ein Banner mit
+Bedien-Prompt – auch ohne Tastatur sofort sichtbar.
+
+### Verdrahtung (PS/2-Tastatur, Open-Drain, 5 V)
+
+| Gerät    | CLK    | DATA   | VCC | GND |
+|----------|--------|--------|-----|-----|
+| Tastatur | Pin 71 | Pin 72 | 5 V | GND |
+
+### Flashen
+
+```bash
+openFPGALoader -b tangnano20k demos/soc_hdmi_zx80_tastatur.fs       # SRAM, flüchtig
+openFPGALoader -b tangnano20k -f demos/soc_hdmi_zx80_tastatur.fs    # SPI-Flash, dauerhaft
+```
+
+Auslastung: 2883 LUT4 (13 %), 23 BSRAM (50 %), ~88 MHz. Banner-/Tastatur-Pfad
+in Sim+Host verifiziert; auf echter PS/2-Hardware noch ungetestet.
+
 ## `soc_gfx_cpc_tastatur.fs` — CPC 6128 (Z80) mit PS/2-Tastatur über HDMI
 
 RISC-V-Grafik-SoC (`soc_gfx`) mit der Firmware **„CPC 6128 (Z80) → HDMI-Grafik"**.
