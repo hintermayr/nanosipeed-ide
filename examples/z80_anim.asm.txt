@@ -1,0 +1,29 @@
+; Animiertes Beispiel fuer ZX80 UND CPC (Z80): ein '*' wandert ueber die Zeile.
+; Laden ueber IDE -> Datenspeicher (seriell) -> Ziel "Emulator-RAM".
+; Programm ab 0x0000, Bildspeicher ab 0x4000. Prinzip: '*' zeichnen,
+; kurz warten, wieder loeschen, Position +1 (mit Umlauf bei 40), wiederholen.
+;
+; Adr   Bytes        Assembler
+; 0000  0E 00        LD   C,0          ; C = Position (0..39)
+; 0002  21 00 40     main: LD HL,0x4000
+; 0005  06 00        LD   B,0
+; 0007  09           ADD  HL,BC        ; HL = 0x4000 + Position
+; 0008  36 2A        LD   (HL),'*'     ; Stern zeichnen
+; 000A  11 00 10     LD   DE,0x1000    ; Verzoegerung (groesser = langsamer)
+; 000D  1B           d1: DEC DE
+; 000E  7A           LD   A,D
+; 000F  B3           OR   E
+; 0010  20 FB        JR   NZ,d1
+; 0012  36 20        LD   (HL),' '     ; Stern loeschen
+; 0014  0C           INC  C
+; 0015  79           LD   A,C
+; 0016  FE 28        CP   40
+; 0018  20 02        JR   NZ,now
+; 001A  0E 00        LD   C,0          ; Umlauf
+; 001C  18 E4        now: JR main
+;
+; Tempo anpassen: das LD DE,0x1000 in Bytes 0x0A..0x0C aendern
+; (z. B. 11 00 08 = schneller, 11 00 20 = langsamer).
+;
+; Vollstaendige Bytes (entspricht z80_anim.bin):
+; 0E 00 21 00 40 06 00 09 36 2A 11 00 10 1B 7A B3 20 FB 36 20 0C 79 FE 28 20 02 0E 00 18 E4

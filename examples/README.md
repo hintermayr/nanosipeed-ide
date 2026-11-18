@@ -28,6 +28,7 @@ ausgeführt, Bildinhalt geprüft).
 | Datei | CPU | Rechner | Lädt nach | Zeigt |
 |-------|-----|---------|-----------|-------|
 | `zx80_cpc_hallo.bin` | Z80 | ZX80 **und** CPC | 0x0000 | „HALLO VOM Z80 PROGRAMM" |
+| `z80_anim.bin` | Z80 | ZX80 **und** CPC | 0x0000 | **animiert:** ein „*" wandert über die Zeile |
 | `c64_hallo.bin` | 6502 | C64 | 0xE000 | „HALLO VOM 6502 C64" |
 | `apple2_hallo.bin` | 6502 | Apple II | 0xE000 | „HALLO VOM APPLE II 6502" |
 
