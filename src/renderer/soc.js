@@ -907,6 +907,10 @@ static unsigned char sc2a(unsigned char c){
     if(c>=0x20 && c<=0x3F) return c;
     return ' ';
 }
+/* Festen Text direkt in den HDMI-Textspeicher schreiben (für Banner/Hinweise). */
+static void vputs(int row, int col, const char*s, unsigned char color){
+    int i=0; while(s[i]){ VRAM[row*80+col+i]=(unsigned char)s[i]; CRAM[row*80+col+i]=color; i++; }
+}
 
 /* PS/2-Scancode -> C64-Matrixposition: 0x40 | (Zeile<<3 | Spalte); 0 = keine.
    Nur Codes < 0x80 belegt. */
@@ -954,6 +958,10 @@ int main(void){
     for(i=0;i<8;i++) kmat[i]=0xFF;
     for(i=0;i<8192;i++) m6502rombuf[i]=0;
     for(i=0;i<M6502_RAM;i++) c64ram[i]=0x20;    /* Bildspeicher mit Space (Screen-Code 0x20) */
+    /* Festes Banner, damit auch ohne Tastatur sofort etwas sichtbar ist. */
+    vputs(0, 0, "C64 6502-EMULATOR", 0x0E);
+    vputs(1, 0, "PS/2-TASTATUR AN PIN 71(CLK) 72(DATA) 5V GND", 0x0D);
+    vputs(2, 0, "EINFACH TIPPEN:", 0x0A);
     uputs("C64-6502-Emulator startet\\r\\n");
     /* Virtueller Datenspeicher (seriell): 0x06 = bereit, dann 0x7E + Länge + Bytes.
        Kommt nichts (Timeout), läuft das eingebaute Echo-Demo. */
@@ -962,13 +970,13 @@ int main(void){
     if(n <= 0){ for(i=0;i<(int)sizeof(c64prog);i++) m6502rombuf[i]=c64prog[i]; uputs("Demo (tippen)\\r\\n"); }
     else uputs("geladen\\r\\n");
     m6502_reset();
-    /* Dauerbetrieb: Tastatur pollen, CPU-Scheibe, Bild aktualisieren. */
+    /* Dauerbetrieb: Tastatur pollen, CPU-Scheibe, getippten Text (ab Zeile 4) zeigen. */
     for(;;){
         kbd_tick();
         m6502_run(4000);
-        for(r=0;r<7;r++) for(c=0;c<40;c++){
-            VRAM[r*80+c] = sc2a(c64ram[0x0400 + r*40 + c]);
-            CRAM[r*80+c] = 0x0E;
+        for(r=0;r<6;r++) for(c=0;c<40;c++){
+            VRAM[(r+4)*80+c] = sc2a(c64ram[0x0400 + r*40 + c]);
+            CRAM[(r+4)*80+c] = 0x0E;
         }
         LEDR = ascii_last ? 0x3f : 0x01;
     }
