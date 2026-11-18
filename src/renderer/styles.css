@@ -89,10 +89,18 @@ aside h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .5px; col
 
 /* Dock-Resizer (Splitter) */
 #dock-resizer {
-  flex: 0 0 7px; height: 7px; cursor: ns-resize; background: #1b212c;
+  flex: 0 0 11px; height: 11px; cursor: ns-resize; background: #1b212c;
   border-top: 1px solid #262e3b; border-bottom: 1px solid #262e3b;
+  position: relative; z-index: 5; touch-action: none; user-select: none;
 }
-#dock-resizer:hover, #dock-resizer.active { background: #2d6cdf; }
+/* sichtbarer Griff in der Mitte */
+#dock-resizer::after {
+  content: ""; position: absolute; left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+  width: 46px; height: 3px; border-radius: 2px; background: #3a475a;
+}
+#dock-resizer:hover, #dock-resizer.active { background: #233046; }
+#dock-resizer:hover::after, #dock-resizer.active::after { background: #2d6cdf; }
 
 /* Dock */
 #dock { height: 300px; flex: 0 0 auto; display: flex; flex-direction: column; background: #141922; min-height: 0; }

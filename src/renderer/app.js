@@ -868,21 +868,30 @@ Pinout.renderPinout($('#pinout'));
 // ---------------------------------------------------------------- Canvas-Zoom & Schwenken
 const canvasWrap = $('#canvas-wrap');
 function updateZoomLabel() { $('#cz-label').textContent = Math.round(editor.getZoom() * 100) + ' %'; updateStatus(); saveUI(); }
-$('#cz-in').onclick = () => { editor.zoomBy(1.2); updateZoomLabel(); };
-$('#cz-out').onclick = () => { editor.zoomBy(1 / 1.2); updateZoomLabel(); };
+// Zoom um einen festen Punkt (px,py = Pixel relativ zum Canvas-Fenster): der
+// Punkt unter dem Cursor bleibt an Ort und Stelle (Zoommittelpunkt = Cursor).
+function zoomAtPoint(factor, px, py) {
+  const old = editor.getZoom();
+  const cx = canvasWrap.scrollLeft + px, cy = canvasWrap.scrollTop + py;
+  const nz = editor.zoomBy(factor);
+  const k = nz / old;
+  if (k !== 1) {
+    canvasWrap.scrollLeft = cx * k - px;
+    canvasWrap.scrollTop = cy * k - py;
+  }
+  updateZoomLabel();
+}
+function zoomAtCenter(factor) { zoomAtPoint(factor, canvasWrap.clientWidth / 2, canvasWrap.clientHeight / 2); }
+$('#cz-in').onclick = () => zoomAtCenter(1.2);
+$('#cz-out').onclick = () => zoomAtCenter(1 / 1.2);
 $('#cz-fit').onclick = () => { editor.setZoom(1); updateZoomLabel(); canvasWrap.scrollTo(0, 0); };
+// Mausrad über der Zeichenfläche zoomt auf den Mauszeiger.
+// Umschalt (Shift) + Mausrad bzw. die Scrollleisten/mittlere Maustaste zum Schwenken.
 canvasWrap.addEventListener('wheel', (e) => {
-  if (!e.ctrlKey) return;              // nur mit Strg zoomen, sonst normal scrollen
+  if (e.shiftKey) return;              // Shift+Rad = normal scrollen
   e.preventDefault();
   const rect = canvasWrap.getBoundingClientRect();
-  const px = e.clientX - rect.left, py = e.clientY - rect.top;
-  const cx = canvasWrap.scrollLeft + px, cy = canvasWrap.scrollTop + py;
-  const old = editor.getZoom();
-  const nz = editor.zoomBy(e.deltaY < 0 ? 1.1 : 1 / 1.1);
-  const k = nz / old;
-  canvasWrap.scrollLeft = cx * k - px;
-  canvasWrap.scrollTop = cy * k - py;
-  updateZoomLabel();
+  zoomAtPoint(e.deltaY < 0 ? 1.1 : 1 / 1.1, e.clientX - rect.left, e.clientY - rect.top);
 }, { passive: false });
 // Schwenken mit mittlerer Maustaste
 let panning = null;
