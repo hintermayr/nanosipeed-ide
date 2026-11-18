@@ -475,6 +475,16 @@ Ist der Emulator schon im Lade-Warten, kann „auf Bereit-Byte warten“ abgesch
 werden (dann sendet die IDE sofort). Details zu den Emulatoren, zum HDMI-Grafik-
 ausgang und zur PS/2-Maus siehe `RETRO.md`.
 
+### Tastatur in den Emulatoren
+
+Alle vier emulierten Rechner (ZX80, C64, CPC, Apple II) nehmen die **PS/2-Tastatur**
+entgegen – jeweils über die **echte Tastatur-Schnittstelle der Originalmaschine**
+(ZX80/ZX81-Matrix, C64-CIA1, CPC-PSG/PPI, Apple-II-`$C000`), sodass eingespielte
+Original-ROMs ohne Änderung funktionieren. Die eingebauten Demos zeigen das
+Getippte sofort auf dem Bild. Verdrahtung wie bei der Maus (CLK/DATA + 3,3 V +
+GND); auf `soc_hdmi` an Pin 71/72, auf `soc_gfx` liegt die Tastatur an Pin 73/74.
+Details siehe `RETRO.md`.
+
 ### SoC-Typ (HDMI/Grafik aus der IDE bauen)
 
 Im Tab „RISC-V“ bestimmt die gewählte Firmware automatisch den **SoC-Typ**:

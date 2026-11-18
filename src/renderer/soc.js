@@ -650,7 +650,10 @@ static void z80_run(long n){ while(n-- > 0 && !Zhalt) z80_step(); }
 // und die Reset-Vektor-Behandlung durch deine KERNAL/BASIC-Dumps. Der
 // C64-Bildspeicher (0x0400, Screen-Codes) wird in den HDMI-Video-RAM umgesetzt.
 const M6502_C = `
-static unsigned char c64ram[16384];     /* 0x0000-0x3FFF (enthält Bildspeicher) */
+#ifndef M6502_RAM
+#define M6502_RAM 16384                 /* Arbeitsspeicher 0x0000.. (konfigurierbar) */
+#endif
+static unsigned char c64ram[M6502_RAM]; /* 0x0000.. (enthält Bildspeicher 0x0400) */
 /* Programm/ROM ab 0xE000 (8 KiB, beschreibbar – für den virtuellen Datenspeicher
    ladbar). Die Firmware füllt m6502rombuf (aus eigenem Programm oder von Seriell/
    SD). Reset-Vektor 0xFFFC/FD -> 0xE000. */
@@ -663,14 +666,14 @@ void mach_wr(unsigned a, unsigned v);
 
 static unsigned m_rd(unsigned a){
     a&=0xFFFF;
-    if(a<0x4000) return c64ram[a];
+    if(a<M6502_RAM) return c64ram[a];
     { unsigned o; if(mach_rd(a,&o)) return o&0xFF; }   /* IO (z. B. Tastatur) */
     if(a==0xFFFC) return 0x00;              /* Reset-Vektor -> 0xE000 */
     if(a==0xFFFD) return 0xE0;
     if(a>=0xE000) return m6502rombuf[a-0xE000];
     return 0x00;
 }
-static void m_wr(unsigned a, unsigned v){ a&=0xFFFF; if(a<0x4000){ c64ram[a]=v&0xFF; return; } mach_wr(a,v); }
+static void m_wr(unsigned a, unsigned v){ a&=0xFFFF; if(a<M6502_RAM){ c64ram[a]=v&0xFF; return; } mach_wr(a,v); }
 static unsigned m_rd16(unsigned a){ return m_rd(a)|(m_rd((a&0xFF00)|((a+1)&0xFF))<<8); }
 
 static unsigned mA,mX,mY,mSP,mPC,mP;
@@ -866,7 +869,9 @@ static const unsigned char kb_ascii[128] = {
 }
 
 function fwC64() {
-  return RT_C + M6502_C + kbdLayer('0x02000018') + STORAGE_SER_C + `
+  // 8-KiB-Arbeitsspeicher (statt 16): soc_hdmi hat nur 32 KiB RAM; mit dem
+  // Tastatur-Code bliebe sonst zu wenig Stack. Bildspeicher 0x0400 liegt drin.
+  return '#define M6502_RAM 8192\n' + RT_C + M6502_C + kbdLayer('0x02000018') + STORAGE_SER_C + `
 /* Eingebautes 6502-Echo-Demo (ab 0xE000): liest den Komfort-Tastaturport $DF00
    (ASCII des zuletzt gedrückten Zeichens, 0 = keins), wandelt in einen C64-
    Screen-Code und schreibt ihn fortlaufend in den Bildspeicher ab 0x0400 –
@@ -948,7 +953,7 @@ int main(void){
     for(i=0;i<80*60;i++) VRAM[i]=' ';
     for(i=0;i<8;i++) kmat[i]=0xFF;
     for(i=0;i<8192;i++) m6502rombuf[i]=0;
-    for(i=0;i<16384;i++) c64ram[i]=0x20;        /* Bildspeicher mit Space (Screen-Code 0x20) */
+    for(i=0;i<M6502_RAM;i++) c64ram[i]=0x20;    /* Bildspeicher mit Space (Screen-Code 0x20) */
     uputs("C64-6502-Emulator startet\\r\\n");
     /* Virtueller Datenspeicher (seriell): 0x06 = bereit, dann 0x7E + Länge + Bytes.
        Kommt nichts (Timeout), läuft das eingebaute Echo-Demo. */
@@ -1786,13 +1791,21 @@ const FIRMWARES = [
 ];
 
 function startS() {
-  return `/* Startup für PicoRV32: Stackpointer setzen, main() aufrufen */
+  return `/* Startup für PicoRV32: Stackpointer setzen, .bss nullen, main() aufrufen.
+   Das Nullen ist nötig, weil firmware.hex nur die geladenen Abschnitte abdeckt –
+   uninitialisierte C-Globals (z. B. Tastaturzustand) wären sonst undefiniert. */
     .section .text.init
     .global _start
 _start:
     la   sp, _stack_top
-    call main
-1:  j    1b
+    la   t0, _sbss
+    la   t1, _ebss
+1:  bgeu t0, t1, 2f
+    sw   zero, 0(t0)
+    addi t0, t0, 4
+    j    1b
+2:  call main
+3:  j    3b
 `;
 }
 
@@ -1808,8 +1821,13 @@ SECTIONS {
     .text   : { *(.text.init) *(.text*) } > RAM
     .rodata : { *(.rodata*) *(.srodata*) } > RAM
     .data   : { *(.data*) *(.sdata*) } > RAM
-    .bss    : { *(.bss*) *(.sbss*) *(COMMON) } > RAM
-    . = ALIGN(4);
+    .bss (NOLOAD) : {
+        . = ALIGN(4);
+        _sbss = .;
+        *(.bss*) *(.sbss*) *(COMMON)
+        . = ALIGN(4);
+        _ebss = .;
+    } > RAM
     _stack_top = ORIGIN(RAM) + LENGTH(RAM);
 }
 `;

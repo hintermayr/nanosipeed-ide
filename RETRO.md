@@ -156,6 +156,61 @@ Maus+Tastatur synthetisiert+P&R (4016 LUT4, 32 BSRAM, ~93 MHz).
 
 ---
 
+## Tastatureingabe IN die Emulatoren (ZX80 / C64 / CPC / Apple II)
+
+Die PS/2-Tastatur geht nicht nur an die Firmware, sondern **in die emulierte
+CPU**: jeder Rechner liest sie über die **authentische Tastatur-Hardware seiner
+Originalmaschine**, damit später eingespielte Original-ROMs ohne Patch
+funktionieren. Zusätzlich gibt es einen **Komfort-ASCII-Port** für die
+eingebauten Tipp-Demos. Dafür laufen die Emulatoren jetzt **durchgehend**
+(Tastatur abfragen → CPU-Scheibe ausführen → Bild aktualisieren) statt einmalig
+durchzulaufen und einzufrieren.
+
+Gemeinsame Schicht `kbdLayer(addr)` in `soc.js`: liest den PS/2-Scancode-Port
+der SoC-Variante (`soc_hdmi` 0x02000018, `soc_gfx` 0x02000040), erzeugt
+Make-/Break-Ereignisse (behandelt die Präfixe `F0` Break und `E0` Extended) und
+führt eine Scancode→ASCII-Tabelle (Satz 2, Großbuchstaben). Der Z80-Kern
+(`Z80_C`) ruft echte `z80_in`/`z80_out` auf (`IN A,(n)` mit A auf A8..A15,
+`ED`-`IN/OUT r,(C)`); der 6502-Kern (`M6502_C`) hat IO-Hooks `mach_rd`/`mach_wr`.
+
+| Rechner | Authentische Tastatur-Schnittstelle | Komfort-Port (Demo) |
+|---------|-------------------------------------|---------------------|
+| **ZX80** (Z80) | ZX80/ZX81-Matrix: `IN A,(0xFE)`, Halbzeilen-Auswahl über A8..A15, Bit=0 gedrückt | `IN A,(0x1F)` → ASCII |
+| **C64** (6502) | CIA1-Matrix: `$DC00` Zeilenauswahl (aktiv-low) / `$DC01` Spalten lesen (0=gedrückt) | `$DF00` → ASCII |
+| **CPC** (Z80) | PSG-Register 14 über PPI-Port-C (Zeilenauswahl Bits 0–3, PSG-Steuerung Bits 6/7) | `IN A,(0x1F)` → ASCII |
+| **Apple II** (6502) | `$C000` (Bit7 = Taste bereit + 7-Bit-ASCII), `$C010` (Strobe löschen) | – (`$C000` ist schon ASCII) |
+
+Die eingebauten Demos sind kleine CPU-Programme, die den Komfort-Port lesen und
+die getippten Zeichen in den Bildspeicher schreiben – auf den Text-SoCs (ZX80,
+C64) direkt, auf den Grafik-SoCs (CPC, Apple II) über den gemeinsamen 8×8-Font
+(`GFXFONT_C`, `draw_char`). So erscheint Getipptes sofort auf dem Bild. Nur
+Großbuchstaben, Ziffern, Leertaste, Enter und Punkt sind gemappt (Shift,
+Cursor- und Sondertasten sind bewusst minimal gehalten).
+
+**Build (zwei wichtige Korrekturen, von der RTL-Sim aufgedeckt):**
+- `start.S` **nullt jetzt den `.bss`** vor `main()` (`_sbss`/`_ebss` aus dem
+  Linker-Script). `firmware.hex` deckt nur die geladenen Abschnitte ab – ohne
+  dieses Nullen wären uninitialisierte C-Globals (hier der Tastaturzustand
+  `kb_brk`/`ascii_last`) undefiniert; ein Make-Code wurde dann fälschlich als
+  Break gewertet. (Die Firmwares nullen ihre Arrays weiterhin explizit, wo ein
+  anderer Startwert als 0 gebraucht wird, z. B. Matrix = 0xFF.)
+- Übersetzung mit `-ffunction-sections -fdata-sections -Wl,--gc-sections`
+  (ungenutzte Laufzeithelfer wie `__udivsi3` fallen weg); zusätzlich nutzt der
+  C64 nur **8 KiB** Arbeitsspeicher (Makro `M6502_RAM`), damit auf dem 32-KiB-
+  `soc_hdmi` neben Code+Daten genügend **Stack** bleibt – sonst lief der
+  Emulator-Aufrufkeller in den Tastaturzustand. Der Apple II auf dem 48-KiB-
+  `soc_gfx` behält 16 KiB.
+
+**Verifiziert:** Host-Unit-Tests aller vier Tastaturpfade (Echo-Demo tippt
+sichtbar `HI 42` / `APPLE` / `VATER` / `CPC`, und die authentische Matrix-/
+Port-Semantik ist geprüft – z. B. C64 „H" auf Zeile 3/Spalte 5, Apple-II-Strobe
+nach `$C010`); RISC-V-Build aller 14 Firmwares passt in den jeweiligen SoC-RAM.
+C64 zusätzlich auf **RTL-Ebene** (SoC-Sim `soc_hdmi` mit `ps2_rx`): ein per
+PS/2 getipptes 'X' erscheint über CPU-Emulator im Zeichen-RAM. Noch keine
+PS/2-Tastatur-Hardware beim Nutzer → nur Sim/Host, nicht auf dem Board getestet.
+
+---
+
 ## HDMI-GRAFIKausgang (`src/cores/gfx_gen.v` + `gfx_hdmi.v` / `soc_gfx.v`)
 
 Bitmap-Framebuffer über HDMI: **320×200, 4 Farben** (2 Bit/Pixel, 4 Pixel/Byte),
