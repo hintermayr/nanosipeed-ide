@@ -102,3 +102,27 @@ openFPGALoader -b tangnano20k -f demos/soc_gfx_cpc_tastatur.fs    # SPI-Flash, d
 
 Auslastung: 3997 LUT4 (19 %), 32 BSRAM (69 %), ~75 MHz. Banner-/Tastatur-Pfad
 in Sim+Host verifiziert; auf echter PS/2-Hardware noch ungetestet.
+
+## `soc_gfx_apple2_tastatur.fs` — Apple II (6502) mit PS/2-Tastatur über HDMI
+
+RISC-V-Grafik-SoC (`soc_gfx`) mit der Firmware **„Apple II (6502) → HDMI-Grafik"**.
+Der emulierte 6502 liest die **PS/2-Tastatur** (Pin 73/74) über die echte
+Apple-II-Schnittstelle (`$C000` Daten+Strobe, `$C010` Strobe löschen) und zeigt
+die getippten Zeichen über den 8×8-Font im Framebuffer. Beim Start erscheint ein
+Banner mit Bedien-Prompt – auch ohne Tastatur sofort sichtbar.
+
+### Verdrahtung (PS/2-Tastatur, Open-Drain, 5 V)
+
+| Gerät    | CLK    | DATA   | VCC | GND |
+|----------|--------|--------|-----|-----|
+| Tastatur | Pin 73 | Pin 74 | 5 V | GND |
+
+### Flashen
+
+```bash
+openFPGALoader -b tangnano20k demos/soc_gfx_apple2_tastatur.fs       # SRAM, flüchtig
+openFPGALoader -b tangnano20k -f demos/soc_gfx_apple2_tastatur.fs    # SPI-Flash, dauerhaft
+```
+
+Auslastung: 3997 LUT4 (19 %), 32 BSRAM (69 %), ~75 MHz. Banner-/Tastatur-Pfad
+in Sim+Host verifiziert; auf echter PS/2-Hardware noch ungetestet.
