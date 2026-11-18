@@ -466,7 +466,8 @@ Firmware/Emulator starten, **Senden**. Die IDE trennt den Monitor, wartet
 Zwei Ziele:
 
 - **Emulator-RAM:** `0x7E` + 2-Byte-Länge (LE) + Daten in den virtuellen Speicher
-  des emulierten Rechners (CPC/Apple II laden so ihr Programm/ROM).
+  des emulierten Rechners (CPC/Apple II laden so ihr Programm/ROM). Fertige
+  Beispielprogramme zum Hochladen liegen in `examples/` (siehe `examples/README.md`).
 - **SD-Karte:** `0x7E` + Namenslänge + Name (8.3) + 4-Byte-Länge (LE) + Daten;
   das Board (Firmware **„Seriell → SD-Karte“**) legt die Datei per FAT ab und
   antwortet mit `0x06` (ok) / `0x15` (Fehler).

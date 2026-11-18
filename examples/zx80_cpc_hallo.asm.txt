@@ -1,0 +1,21 @@
+; HALLO-Beispiel fuer ZX80 UND CPC (Z80).
+; Laden ueber IDE -> Datenspeicher (seriell) -> Ziel "Emulator-RAM".
+; Programm liegt ab 0x0000, kopiert den Text nach 0x4000 (Bildspeicher)
+; und bleibt dann stehen (die Firmware rendert fortlaufend weiter).
+;
+; Adr   Bytes        Assembler
+; 0000  21 11 00     LD   HL,msg      ; Quelle = Text ab 0x0011
+; 0003  11 00 40     LD   DE,0x4000   ; Ziel   = Bildspeicher
+; 0006  7E           loop: LD A,(HL)
+; 0007  B7           OR   A           ; Textende (0) erreicht?
+; 0008  28 05        JR   Z,done
+; 000A  12           LD   (DE),A      ; Zeichen ins Bild
+; 000B  23           INC  HL
+; 000C  13           INC  DE
+; 000D  18 F7        JR   loop
+; 000F  18 FE        done: JR done    ; Endlosschleife
+; 0011  msg:         "HALLO VOM Z80 PROGRAMM", 0
+;
+; Vollstaendige Bytes (entspricht zx80_cpc_hallo.bin):
+; 21 11 00 11 00 40 7E B7 28 05 12 23 13 18 F7 18 FE
+; 48 41 4C 4C 4F 20 56 4F 4D 20 5A 38 30 20 50 52 4F 47 52 41 4D 4D 00

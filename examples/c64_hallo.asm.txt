@@ -1,0 +1,22 @@
+; HALLO-Beispiel fuer den C64 (6502). Schreibt C64-SCREEN-CODES nach 0x0400.
+; Laden ueber IDE -> Datenspeicher (seriell) -> Ziel "Emulator-RAM".
+; Programm liegt ab 0xE000 (Reset-Vektor zeigt auf 0xE000).
+;
+; Adr   Bytes        Assembler
+; E000  A2 00        LDX  #0
+; E002  BD 10 E0     loop: LDA msg,X
+; E005  F0 06        BEQ  done
+; E007  9D 00 04     STA  $0400,X     ; Screen-Code ins Bild
+; E00A  E8           INX
+; E00B  D0 F5        BNE  loop
+; E00D  4C 0D E0     done: JMP done   ; Endlosschleife
+; E010  msg:         Screen-Codes "HALLO VOM 6502 C64", 0
+;
+; C64-Screen-Code: A-Z = 1..26, Ziffern/Space = wie ASCII (0x20-0x3F).
+; "HALLO VOM 6502 C64" ->
+;   H=08 A=01 L=0C L=0C O=0F ' '=20 V=16 O=0F M=0D ' '=20
+;   6=36 5=35 0=30 2=32 ' '=20 C=03 6=36 4=34
+;
+; Vollstaendige Bytes (entspricht c64_hallo.bin):
+; A2 00 BD 10 E0 F0 06 9D 00 04 E8 D0 F5 4C 0D E0
+; 08 01 0C 0C 0F 20 16 0F 0D 20 36 35 30 32 20 03 36 34 00
