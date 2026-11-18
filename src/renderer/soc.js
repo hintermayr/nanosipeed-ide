@@ -1045,11 +1045,16 @@ static const unsigned char zx80prog[] = {
    Zeichen als ASCII). Der Bildspeicher (0x4000) wird fortlaufend in den
    HDMI-Video-RAM kopiert. */
 static volatile unsigned char *const VRAM = (volatile unsigned char*)0x03000000;
+static volatile unsigned char *const CRAM = (volatile unsigned char*)0x03010000;
 #define UART_ST (*(volatile unsigned int*)0x0200000C)
 #define UART_TX (*(volatile unsigned int*)0x02000008)
 #define LEDR    (*(volatile unsigned int*)0x02000000)
 static void uputc(char c){ while(UART_ST&1){} UART_TX=(unsigned char)c; }
 static void uputs(const char*s){ while(*s) uputc(*s++); }
+/* Festen Text in den HDMI-Textspeicher schreiben (Banner/Prompt). */
+static void vputs(int row, int col, const char*s, unsigned char color){
+    int i=0; while(s[i]){ VRAM[row*80+col+i]=(unsigned char)s[i]; CRAM[row*80+col+i]=color; i++; }
+}
 
 /* PS/2-Scancode -> ZX80-Matrix: 0x40 | (Halbzeile<<3 | Spalte 0..4); 0 = keine.
    Nur Codes < 0x80 belegt. */
@@ -1094,6 +1099,11 @@ int main(void){
     for(i=0;i<8;i++) zxrow[i]=0x1F;
     for(i=0;i<4096;i++) z80rombuf[i]=0;
     for(i=0;i<16384;i++) z80ram[i]=0;
+    /* Start-Banner/Prompt – auch ohne Tastatur sofort sichtbar. */
+    vputs(0, 0, "ZX80  Z80-EMULATOR", 0x0E);
+    vputs(1, 0, "PS/2-TASTATUR: PIN 71 CLK  72 DATA", 0x0D);
+    vputs(2, 0, "BEREIT - PROGRAMM PER DATENSPEICHER", 0x0B);
+    vputs(3, 0, "ODER TIPPEN:", 0x0A);
     uputs("ZX80-Z80-Emulator startet\\r\\n");
     /* Virtueller Datenspeicher (seriell): 0x06 = bereit, dann 0x7E + Länge + Bytes.
        Kommt nichts (Timeout), läuft das eingebaute Tipp-Demo. */
@@ -1102,11 +1112,11 @@ int main(void){
     if(n <= 0){ for(i=0;i<(int)sizeof(zx80prog);i++) z80rombuf[i]=zx80prog[i]; uputs("Demo (tippen)\\r\\n"); }
     else uputs("geladen\\r\\n");
     z80_reset();
-    /* Dauerbetrieb: Tastatur pollen, CPU-Scheibe, Bildspeicher (0x4000) -> HDMI. */
+    /* Dauerbetrieb: Tastatur pollen, CPU-Scheibe, getippten Text (ab Zeile 5) -> HDMI. */
     for(;;){
         kbd_tick();
         z80_run(4000);
-        for(i=0;i<64;i++){ unsigned char c=z80ram[i]; VRAM[80*2+i] = (c>=32&&c<127)?c:' '; }
+        for(i=0;i<64;i++){ unsigned char c=z80ram[i]; VRAM[80*5+i] = (c>=32&&c<127)?c:' '; CRAM[80*5+i]=0x0E; }
         LEDR = ascii_last ? 0x3f : 0x01;
     }
     return 0;
@@ -1229,6 +1239,10 @@ static void draw_char(int col, int row, int ch){
         FB[idx]=left; FB[idx+1]=right;
     }
 }
+/* Zeichenkette ab (col,row) in den Framebuffer (für Banner/Prompt). col 0..39. */
+static void gputs(int col, int row, const char*s){
+    int i=0; while(s[i]){ draw_char(col+i, row, (unsigned char)s[i]); i++; }
+}
 `;
 
 // Amstrad/Schneider CPC 6128: Z80-Emulator -> HDMI-GRAFIK (Mode-1-Framebuffer).
@@ -1313,6 +1327,12 @@ int main(void){
     for(i=0;i<16;i++) cpcrow[i]=0xFF;
     for(i=0;i<4096;i++) z80rombuf[i]=0;
     for(i=0;i<16384;i++) z80ram[i]=0;
+    for(i=0;i<16000;i++) FB[i]=0;
+    /* Start-Banner/Prompt – auch ohne Tastatur sofort sichtbar. */
+    gputs(0, 0, "CPC 6128  Z80-EMULATOR");
+    gputs(0, 1, "PS/2-TASTATUR: PIN 73 CLK  74 DATA");
+    gputs(0, 2, "BEREIT - PROGRAMM PER DATENSPEICHER/SD");
+    gputs(0, 3, "ODER TIPPEN:");
     uputs2("CPC6128\\r\\n");
     /* Virtueller Datenspeicher: Z80-Programm laden – erst seriell, dann SD, sonst Demo.
        0x06 signalisiert dem Host „bereit zum Empfang" (danach 0x7E + Länge + Bytes). */
@@ -1323,15 +1343,14 @@ int main(void){
         for(i=0;i<(int)sizeof(cpcdemo);i++) z80rombuf[i]=cpcdemo[i];
         uputs2("Demo (tippen)\\r\\n");
     } else uputs2("geladen\\r\\n");
-    for(i=0;i<16000;i++) FB[i]=0;
     z80_reset();
-    /* Dauerbetrieb: Tastatur pollen, CPU-Scheibe, Textpuffer (0x4000) rendern. */
+    /* Dauerbetrieb: Tastatur pollen, CPU-Scheibe, getippten Text (ab Zeile 5) rendern. */
     for(;;){
         kbd_tick();
         z80_run(4000);
         for(row=0;row<6;row++) for(col=0;col<40;col++){
             unsigned char ch=z80ram[row*40 + col];
-            draw_char(col,row, (ch>=0x20 && ch<0x7F)?ch:' ');
+            draw_char(col,row+5, (ch>=0x20 && ch<0x7F)?ch:' ');
         }
         LEDR = ascii_last ? 0x3f : 0x01;
     }
@@ -1387,6 +1406,12 @@ int main(void){
     int i, n, col, row;
     for(i=0;i<8192;i++) m6502rombuf[i]=0;
     for(i=0;i<16384;i++) c64ram[i]=0;      /* Textpuffer leeren */
+    for(i=0;i<16000;i++) FB[i]=0;
+    /* Start-Banner/Prompt – auch ohne Tastatur sofort sichtbar. */
+    gputs(0, 0, "APPLE II  6502-EMULATOR");
+    gputs(0, 1, "PS/2-TASTATUR: PIN 73 CLK  74 DATA");
+    gputs(0, 2, "BEREIT - PROGRAMM PER DATENSPEICHER/SD");
+    gputs(0, 3, "ODER TIPPEN:");
     uputs2("Apple II (6502)\\r\\n");
     /* Virtueller Datenspeicher: 6502-Programm laden – erst seriell, dann SD, sonst Demo.
        0x06 signalisiert dem Host „bereit zum Empfang" (danach 0x7E + Länge + Bytes). */
@@ -1397,15 +1422,14 @@ int main(void){
         for(i=0;i<(int)sizeof(apple2demo);i++) m6502rombuf[i]=apple2demo[i];
         uputs2("Demo (tippen)\\r\\n");
     } else uputs2("geladen\\r\\n");
-    for(i=0;i<16000;i++) FB[i]=0;
     m6502_reset();
-    /* Dauerbetrieb: Tastatur pollen, CPU-Scheibe, Textpuffer ($0400) rendern. */
+    /* Dauerbetrieb: Tastatur pollen, CPU-Scheibe, getippten Text (ab Zeile 5) rendern. */
     for(;;){
         kbd_tick();
         m6502_run(3000);
         for(row=0;row<6;row++) for(col=0;col<40;col++){
             unsigned char ch=c64ram[0x0400 + row*40 + col];
-            draw_char(col,row, (ch>=0x20 && ch<0x7F)?ch:' ');
+            draw_char(col,row+5, (ch>=0x20 && ch<0x7F)?ch:' ');
         }
         LEDR = a2key ? 0x3f : 0x01;
     }
