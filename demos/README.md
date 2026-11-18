@@ -75,3 +75,30 @@ Oder in der IDE: Firmware „C64-6502-Emulator → HDMI" wählen → „SoC baue
 „Flash (SRAM)". Auslastung: 2883 LUT4 (13 %), 23 BSRAM (50 %), ~88 MHz.
 Der PS/2→Firmware→Emulator-Pfad ist in der SoC-Simulation verifiziert (ein
 getipptes 'X' erscheint im Zeichen-RAM); auf echter PS/2-Hardware noch ungetestet.
+
+## `soc_gfx_cpc_tastatur.fs` — CPC 6128 (Z80) mit PS/2-Tastatur über HDMI
+
+RISC-V-Grafik-SoC (`soc_gfx`) mit der Firmware **„CPC 6128 (Z80) → HDMI-Grafik"**.
+Der emulierte Z80 liest die **PS/2-Tastatur** (hier an **Pin 73/74**, da der
+Grafik-SoC die Maus an 71/72 hat) und zeigt die getippten Zeichen über den
+eingebauten 8×8-Font im Grafik-Framebuffer. Beim Start erscheint ein Banner mit
+Bedien-Prompt – auch ohne Tastatur sofort sichtbar.
+
+Die Tastatur spricht den Emulator über den **echten CPC-Weg** an (PSG-Register 14
+über PPI-Port C) plus einen Komfort-ASCII-Port (`IN A,(0x1F)`, vom Demo genutzt).
+
+### Verdrahtung (PS/2-Tastatur, Open-Drain, 5 V)
+
+| Gerät    | CLK    | DATA   | VCC | GND |
+|----------|--------|--------|-----|-----|
+| Tastatur | Pin 73 | Pin 74 | 5 V | GND |
+
+### Flashen
+
+```bash
+openFPGALoader -b tangnano20k demos/soc_gfx_cpc_tastatur.fs       # SRAM, flüchtig
+openFPGALoader -b tangnano20k -f demos/soc_gfx_cpc_tastatur.fs    # SPI-Flash, dauerhaft
+```
+
+Auslastung: 3997 LUT4 (19 %), 32 BSRAM (69 %), ~75 MHz. Banner-/Tastatur-Pfad
+in Sim+Host verifiziert; auf echter PS/2-Hardware noch ungetestet.
