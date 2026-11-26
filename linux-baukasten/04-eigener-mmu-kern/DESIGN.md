@@ -43,7 +43,7 @@ Page-Table-Walker) – plus einen **SDRAM-Controller** für die 8 MB des Boards.
 | **M3 ✅** | **+ A-Extension (lr/sc, amo) — FERTIG (`rv32ima_core.v`)** | **selbstprüfende Atomic-TB: 10/10 (swap/add/xor/and/or/min/max/minu/maxu + lr/sc), `sim_m3.sh`** |
 | **M4 ✅** | **CSRs, Traps, M/S/U, mret/sret, Delegation — FERTIG (`rv32ima_priv_core.v`)** | **selbstprüfend 13/13: CSR-Semantik, ECALL(11/9/8)/EBREAK(3)/illegal(2)+mtval, mret, M→U, Deleg U→S & S→M, `sim_m4.sh`** |
 | **M5 ✅** | **Sv32-MMU + PTW + A/D + SFENCE.VMA — FERTIG (`rv32ima_mmu_core.v`)** | **selbstprüfend 5/5: 4-KB-Übersetzung, 4-MB-Megapage, Store-/Load-Page-Fault (Ursache+stval), `sim_m5.sh`** (ohne TLB: Walk je Zugriff) |
-| M6 | CLINT + PLIC | Timer-/Ext-IRQ-TB |
+| **M6 ✅** | **CLINT + PLIC — FERTIG (`clint.v`, `plic.v`)** | **selbstprüfend 3/3: Timer- (0x80000007), Software- (…003) und externer PLIC-IRQ (…00b) mit Claim/Complete, `sim_m6.sh`** |
 | M7 | SDRAM-Controller | Lese-/Schreib-/Refresh-TB, dann On-Board |
 | M8 | OpenSBI bootet bis S-Mode-Sprung | UART-Log |
 | M9 | Linux bootet bis BusyBox-Prompt | UART-Log (Image aus Variante B) |
@@ -77,6 +77,10 @@ MMU/PTW-Hardware und ist ein deutlich näheres Ziel als volles Sv32-Linux.
   schreiben, Page-Faults (12/13/15). Fetch + Daten werden übersetzt, wenn
   satp.MODE=1 und Priv<M. Selbstprüfend 5/5: `sim_m5.sh` (+ `tb_mmu.v`,
   `test_mmu.c`, `link_mmu.ld`). Dies ist der aktuell vollständigste Kern.
+- `clint.v` / `plic.v` – **CLINT + PLIC (M6)**: Maschinen-Timer (mtime/
+  mtimecmp), Software-IRQ (msip) und minimaler PLIC (Priorität/Enable/
+  Threshold/Claim/Complete, Quellen 1..7). Treiben irq_timer/soft/ext des
+  Kerns. Selbstprüfend 3/3: `sim_m6.sh` (+ `tb_m6.v`, `test_m6.c`).
 - `rv32ima_skeleton.v` – früheres Start-Skelett (nur Dekodier-Gerüst), durch
   `rv32i_core.v` überholt; bleibt als knapp kommentierte Lernvariante liegen.
 
