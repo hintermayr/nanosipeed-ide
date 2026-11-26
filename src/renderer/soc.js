@@ -1794,6 +1794,100 @@ int main(void){
 `;
 }
 
+// Mini-Kernel: winziges kooperatives Multitasking auf dem generischen SoC.
+// Einstieg main() (startS() ruft main); ctx_switch als top-level asm-Block.
+// Auf echtem PicoRV32 (iverilog-SoC-Sim) verifiziert. Siehe linux-baukasten/.
+function fwMiniKernel() {
+  return `/* NanoSipeed Mini-Kernel – kooperatives Multitasking auf PicoRV32 (RV32I).
+   Drei Tasks laufen unabhaengig: A=LED-Blinken, B=Lauflicht, C=UART-Zaehler.
+   Kontextwechsel in ctx_switch (unten als asm). Kein Linux – ein eigener,
+   kleiner Kernel, der in die BRAM passt. Details: linux-baukasten/01-minikernel. */
+${FW_HEADER}
+
+/* --- Kontextwechsel (RV32I): sichert ra+s0..s11, tauscht sp --- */
+asm(
+".global ctx_switch\\n"
+"ctx_switch:\\n"
+"  addi sp,sp,-52\\n"
+"  sw ra,0(sp)\\n  sw s0,4(sp)\\n  sw s1,8(sp)\\n  sw s2,12(sp)\\n"
+"  sw s3,16(sp)\\n sw s4,20(sp)\\n sw s5,24(sp)\\n sw s6,28(sp)\\n"
+"  sw s7,32(sp)\\n sw s8,36(sp)\\n sw s9,40(sp)\\n sw s10,44(sp)\\n sw s11,48(sp)\\n"
+"  sw sp,0(a0)\\n"
+"  mv sp,a1\\n"
+"  lw ra,0(sp)\\n  lw s0,4(sp)\\n  lw s1,8(sp)\\n  lw s2,12(sp)\\n"
+"  lw s3,16(sp)\\n lw s4,20(sp)\\n lw s5,24(sp)\\n lw s6,28(sp)\\n"
+"  lw s7,32(sp)\\n lw s8,36(sp)\\n lw s9,40(sp)\\n lw s10,44(sp)\\n lw s11,48(sp)\\n"
+"  addi sp,sp,52\\n"
+"  ret\\n"
+);
+extern void ctx_switch(unsigned **old_sp, unsigned *new_sp);
+
+#define CLK_HZ   27000000u
+#ifndef MS_TICKS
+#define MS_TICKS (CLK_HZ / 1000u)
+#endif
+
+static void uart_dec(unsigned v) {
+    static const unsigned pow10[10] = {
+        1000000000u,100000000u,10000000u,1000000u,100000u,10000u,1000u,100u,10u,1u };
+    int started = 0;
+    for (int i = 0; i < 10; i++) {
+        unsigned d = 0;
+        while (v >= pow10[i]) { v -= pow10[i]; d++; }
+        if (d || started || i == 9) { uart_putc('0' + d); started = 1; }
+    }
+}
+
+#define MAXTASKS 4
+#define STACKW   256
+typedef void (*taskfn)(void);
+static unsigned task_stack[MAXTASKS][STACKW];
+static unsigned *task_sp[MAXTASKS];
+static int ntasks = 0;
+static int cur = 0;
+static unsigned *boot_sp;
+
+static void task_create(taskfn entry) {
+    int i = ntasks++;
+    unsigned *sp = &task_stack[i][STACKW];
+    sp -= 13;
+    sp[0] = (unsigned)entry;
+    for (int k = 1; k < 13; k++) sp[k] = 0;
+    task_sp[i] = sp;
+}
+void yield(void) {
+    int prev = cur;
+    cur = cur + 1;
+    if (cur >= ntasks) cur = 0;
+    if (cur == prev) return;
+    ctx_switch(&task_sp[prev], task_sp[cur]);
+}
+void k_sleep_ms(unsigned ms) {
+    while (ms--) { unsigned t0 = TIMER; while ((TIMER - t0) < MS_TICKS) yield(); }
+}
+static void sched_start(void) { cur = 0; ctx_switch(&boot_sp, task_sp[0]); }
+
+static volatile unsigned leds = 0;
+static void set_led(int bit, int on) {
+    if (on) leds |= (1u << bit); else leds &= ~(1u << bit);
+    GPIO_OUT = leds & 0x3f;
+}
+static void task_a(void) { int on=0; for(;;){ on=!on; set_led(0,on); uart_puts("[A] blink\\n"); k_sleep_ms(200);} }
+static void task_b(void) { int p=1; for(;;){ set_led(1,p==1); set_led(2,p==2); set_led(3,p==3); p=(p==3)?1:p+1; uart_puts("[B] run\\n"); k_sleep_ms(120);} }
+static void task_c(void) { unsigned n=0; for(;;){ uart_puts("[C] tick "); uart_dec(n++); uart_putc('\\n'); k_sleep_ms(300);} }
+
+void main(void) {
+    uart_puts("\\nNanoSipeed Mini-Kernel (kooperativ) auf PicoRV32\\n");
+    uart_puts("Tasks: A=blink B=lauflicht C=zaehler\\n\\n");
+    task_create(task_a);
+    task_create(task_b);
+    task_create(task_c);
+    sched_start();
+    for (;;) { }
+}
+`;
+}
+
 // SoC-Varianten: generic (nur Logik, UI-RAM) / hdmi (Textbildschirm) / gfx (Grafik).
 // Die HDMI-/Grafik-Tops sind feste Core-Dateien mit fester RAM-Größe (WORDS).
 const SOC_VARIANTS = {
@@ -1813,6 +1907,7 @@ const FIRMWARES = [
   { id: 'sdblock', name: 'SD-Karte: Block schreiben + lesen', soc: 'generic', code: fwSdBlock() },
   { id: 'fat', name: 'SD-Karte: FAT – Datei schreiben + lesen', soc: 'generic', code: fwFat() },
   { id: 'ser2sd', name: 'Seriell → SD-Karte (Datei vom PC empfangen)', soc: 'generic', code: fwSer2Sd() },
+  { id: 'minikernel', name: 'Mini-Kernel (Multitasking, kooperativ)', soc: 'generic', code: fwMiniKernel() },
   { id: 'terminal', name: 'HDMI-Terminal (UART → Bildschirm)', soc: 'hdmi', code: fwTerminal() },
   { id: 'zx80', name: 'ZX80-Z80-Emulator → HDMI', soc: 'hdmi', code: fwZx80() },
   { id: 'c64', name: 'C64-6502-Emulator → HDMI', soc: 'hdmi', code: fwC64() },
