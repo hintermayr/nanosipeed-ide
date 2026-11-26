@@ -1,0 +1,56 @@
+# Linux-/OS-Baukasten für den RISC-V (Tang Nano 20K)
+
+Vier Wege, auf dem RISC-V des Tang Nano 20K ein Betriebssystem laufen zu lassen –
+von „läuft sofort" bis „echtes Linux". **Ehrlich wichtig vorweg:** der
+Standard-RISC-V der IDE ist **PicoRV32** (RV32I, **keine MMU**, keine Atomics) mit
+nur **32–48 KB On-Chip-BRAM**. Darauf bootet **kein echtes Linux**. Deshalb gibt
+es die Varianten – je nachdem, was dir wichtiger ist: sofort lauffähig,
+nur-eigener-Code, oder echtes Linux.
+
+## Die vier Varianten im Überblick
+
+| # | Variante | Was es ist | Eigencode? | Läuft sofort? | Echtes Linux? |
+|---|----------|------------|------------|---------------|----------------|
+| **D** | [`01-minikernel/`](01-minikernel/) | Eigener kooperativer Multitasking-Mini-Kernel auf PicoRV32 | ✅ ja | ✅ **ja, verifiziert** | ❌ nein |
+| **B** | [`02-buildkit/`](02-buildkit/) | Software-Baukasten: baut RISC-V-Linux-Image (Buildroot) | ✅ Scripts | ⚙️ baut lokal | nur mit SoC aus A |
+| **A** | [`03-vexriscv/`](03-vexriscv/) | Linux-fähiger VexRiscv/LiteX-SoC + SDRAM | ❌ externe IP | ⚙️ generieren | ✅ ja (bewährt) |
+| **C** | [`04-eigener-mmu-kern/`](04-eigener-mmu-kern/) | Eigener Linux-fähiger Kern – **M1–M4 (RV32IMA + Zicsr + M/S/U-Priv) fertig+verifiziert**, Rest Fahrplan | ✅ ja | ⚙️ M1–M4 laufen | Ziel (MMU) |
+
+## Empfohlene Reihenfolge
+
+1. **Jetzt etwas Laufendes sehen → Variante D.** Vollständig eigener Mini-Kernel,
+   auf dem echten PicoRV32 (iverilog-Sim) verifiziert: drei Tasks laufen
+   kooperativ nebeneinander. Fertig zum Flashen über den generischen SoC.
+2. **Echtes Linux wirklich booten → A + B.** VexRiscv/LiteX bringt MMU + SDRAM
+   (Variante A), Buildroot baut Kernel+Rootfs (Variante B). Nutzt externe IP,
+   ist aber der erprobte Weg zu einem BusyBox-Prompt auf dem Board.
+3. **Alles selbst, auch den Linux-Kern → Variante C.** Großes Projekt mit klarem
+   Milestone-Plan (RV32I → M → A → CSRs/Traps → Sv32-MMU → SDRAM → Linux).
+
+## Warum kein Linux auf dem vorhandenen SoC?
+
+| Linux braucht … | PicoRV32-SoC der IDE | Lösung |
+|-----------------|----------------------|--------|
+| MMU (Sv32) | fehlt | VexRiscv (A) oder eigener Kern (C) |
+| Atomics (A-Ext) | fehlt | dito |
+| mehrere MB RAM | nur 32–48 KB BRAM | SDRAM-Controller (8 MB des Boards) |
+| Timer/IRQ-Controller | minimal | CLINT/PLIC im Linux-SoC |
+
+Der Mini-Kernel (D) ist genau so gebaut, dass er **mit** diesen Grenzen gut lebt
+und trotzdem echtes Multitasking zeigt.
+
+## Status (Stand dieser Lieferung)
+
+- **D:** fertig, in SoC-Sim auf PicoRV32 verifiziert **und in die IDE eingehängt**
+  (Firmware „Mini-Kernel (Multitasking, kooperativ)" auf dem generischen SoC,
+  Standard-RAM 16 KiB genügt).
+- **B:** reale, gepinnte Build-Scripts + Buildroot-Config/DTS – lokaler Buildroot-
+  Lauf nötig (hier nicht ausgeführt: lädt GB-weise Quellen).
+- **A:** Fetch-Script + Schritt-für-Schritt-Integration (LiteX) – Boot nicht hier
+  verifiziert (externer Generator, langer Build).
+- **C:** Design-/Fahrplan + **M1–M4 fertig**: eigene Kerne `rv32i_core.v` /
+  `rv32im_core.v` / `rv32ima_core.v` / `rv32ima_priv_core.v`, je in Sim verifiziert
+  (`sim_m2.sh` differenziell gegen PicoRV32, `sim_m3.sh` 10/10 Atomics, `sim_m4.sh`
+  13/13 CSR/Trap/Privileg inkl. Delegation). Damit steht die komplette Privileg-
+  Architektur für OpenSBI/Linux – es fehlt noch die **Sv32-MMU (M5)**, dann
+  CLINT/PLIC (M6) und SDRAM (M7).

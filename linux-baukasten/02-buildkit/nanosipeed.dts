@@ -1,0 +1,74 @@
+/dts-v1/;
+// Device-Tree-SKELETT für den VexRiscv-SoC auf dem Tang Nano 20K.
+// Adressen/Takt an die konkrete SoC-Konfiguration (Variante 03-vexriscv)
+// anpassen! Die hier eingetragenen Werte sind typische Platzhalter im Stil der
+// LiteX/VexRiscv-SoCs.
+/ {
+    #address-cells = <1>;
+    #size-cells = <1>;
+    compatible = "nanosipeed,tangnano20k";
+    model = "NanoSipeed Tang Nano 20K (VexRiscv)";
+
+    chosen {
+        bootargs = "console=liteuart earlycon=liteuart,0xf0001000 rootwait";
+        stdout-path = "serial0:115200n8";
+    };
+
+    cpus {
+        #address-cells = <1>;
+        #size-cells = <0>;
+        timebase-frequency = <27000000>;   // CLINT-Takt (an SoC anpassen)
+
+        cpu0: cpu@0 {
+            device_type = "cpu";
+            compatible = "riscv";
+            reg = <0>;
+            riscv,isa = "rv32ima";          // Linux-fähig: M + A + Sv32-MMU
+            mmu-type = "riscv,sv32";
+            clock-frequency = <50000000>;
+
+            cpu0_intc: interrupt-controller {
+                #interrupt-cells = <1>;
+                interrupt-controller;
+                compatible = "riscv,cpu-intc";
+            };
+        };
+    };
+
+    // 8 MB SDRAM des Tang Nano 20K (Basisadresse an SoC anpassen)
+    memory@40000000 {
+        device_type = "memory";
+        reg = <0x40000000 0x00800000>;      // 8 MiB
+    };
+
+    soc {
+        #address-cells = <1>;
+        #size-cells = <1>;
+        compatible = "simple-bus";
+        ranges;
+
+        clint@f0010000 {
+            compatible = "riscv,clint0";
+            interrupts-extended = <&cpu0_intc 3 &cpu0_intc 7>;
+            reg = <0xf0010000 0x10000>;
+        };
+
+        plic: interrupt-controller@f0c00000 {
+            compatible = "riscv,plic0";
+            #interrupt-cells = <1>;
+            interrupt-controller;
+            interrupts-extended = <&cpu0_intc 11 &cpu0_intc 9>;
+            reg = <0xf0c00000 0x400000>;
+            riscv,ndev = <4>;
+        };
+
+        liteuart0: serial@f0001000 {
+            compatible = "litex,liteuart";
+            reg = <0xf0001000 0x100>;
+        };
+    };
+
+    aliases {
+        serial0 = &liteuart0;
+    };
+};
