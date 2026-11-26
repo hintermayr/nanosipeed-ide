@@ -150,3 +150,34 @@ openFPGALoader -b tangnano20k -f demos/soc_gfx_apple2_tastatur.fs    # SPI-Flash
 
 Auslastung: 3997 LUT4 (19 %), 32 BSRAM (69 %), ~75 MHz. Banner-/Tastatur-Pfad
 in Sim+Host verifiziert; auf echter PS/2-Hardware noch ungetestet.
+
+## `soc_hdmi_bitcoin_miner.fs` — Bitcoin-Miner (SHA-256d) mit HDMI-Anzeige
+
+Reines **Hardware-Demo** (kein RISC-V, kein Emulator): ein eigener
+**SHA-256d-Miner** rechnet `SHA256(SHA256(Blockheader))` und sucht die Nonce mit
+den meisten führenden Nullen. Der 80-Byte-Header ist der kanonische Bitcoin-Block
+**#125552**; die Suche läuft ab Nonce 0. Auf dem HDMI-Textbild (640×480, grün)
+erscheinen live:
+
+- **NONCE** – aktuell geprüfte Nonce
+- **HASHES** – Anzahl berechneter Doppel-Hashes (hex)
+- **BEST ZEROS** – bestes Ergebnis (führende Null-Bits der Anzeige) + zugehörige Nonce
+- **HASH** – zuletzt berechneter Hash (Anfang … Ende)
+- **TREFFER!** – sobald 24 niederwertige Null-Bits erreicht sind (≈ alle paar Minuten)
+
+Eigener Code (`sha256.v` + `sha256d_miner.v` + `miner_hdmi.v`), gegen echte
+Bitcoin-Testvektoren verifiziert: SHA-256(„abc") und der komplette Doppel-Hash
+von Block #125552 (Nonce-Wort `0x42a14695`, 64 Null-Bits) stimmen bit-genau.
+**Hinweis:** reines Lehr-/Demozweck – der Tang Nano 20K schafft nur ~200 000
+Hashes/s und ist gegen echte ASIC-Miner (≈10¹⁴ H/s) chancenlos.
+
+### Flashen
+
+```bash
+openFPGALoader -b tangnano20k demos/soc_hdmi_bitcoin_miner.fs       # SRAM, flüchtig
+openFPGALoader -b tangnano20k -f demos/soc_hdmi_bitcoin_miner.fs    # SPI-Flash, dauerhaft
+```
+
+HDMI am Board-HDMI-Anschluss; keine weitere Verdrahtung nötig. Auslastung:
+4159 LUT4 (20 %), 2832 DFF (18 %), 4 BSRAM (8 %), Miner-Takt bis ~85 MHz
+(läuft mit 27 MHz). SHA-256-Kern + Miner in iverilog gegen Block #125552 verifiziert.
