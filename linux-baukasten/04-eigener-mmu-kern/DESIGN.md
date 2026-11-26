@@ -42,7 +42,7 @@ Page-Table-Walker) – plus einen **SDRAM-Controller** für die 8 MB des Boards.
 | **M2 ✅** | **+ M-Extension (mul/div/rem) — FERTIG (`rv32im_core.v`)** | **differenziell vs. PicoRV32(mul/div): alle 8 M-Befehle × 8 Operanden identisch, inkl. Div-durch-0 & INT_MIN/-1** |
 | **M3 ✅** | **+ A-Extension (lr/sc, amo) — FERTIG (`rv32ima_core.v`)** | **selbstprüfende Atomic-TB: 10/10 (swap/add/xor/and/or/min/max/minu/maxu + lr/sc), `sim_m3.sh`** |
 | **M4 ✅** | **CSRs, Traps, M/S/U, mret/sret, Delegation — FERTIG (`rv32ima_priv_core.v`)** | **selbstprüfend 13/13: CSR-Semantik, ECALL(11/9/8)/EBREAK(3)/illegal(2)+mtval, mret, M→U, Deleg U→S & S→M, `sim_m4.sh`** |
-| M5 | Sv32-MMU + PTW + TLB + SFENCE.VMA | eigene MMU-TB (Mapping/Fault/Dirty) |
+| **M5 ✅** | **Sv32-MMU + PTW + A/D + SFENCE.VMA — FERTIG (`rv32ima_mmu_core.v`)** | **selbstprüfend 5/5: 4-KB-Übersetzung, 4-MB-Megapage, Store-/Load-Page-Fault (Ursache+stval), `sim_m5.sh`** (ohne TLB: Walk je Zugriff) |
 | M6 | CLINT + PLIC | Timer-/Ext-IRQ-TB |
 | M7 | SDRAM-Controller | Lese-/Schreib-/Refresh-TB, dann On-Board |
 | M8 | OpenSBI bootet bis S-Mode-Sprung | UART-Log |
@@ -72,6 +72,11 @@ MMU/PTW-Hardware und ist ein deutlich näheres Ziel als volles Sv32-Linux.
   Interrupt-Logik, Privilegebenen M/S/U, mret/sret, Delegation. Interrupt-
   Eingänge (irq_timer/soft/ext) für CLINT/PLIC (M6) sind verdrahtet+gated.
   Selbstprüfend 13/13: `sim_m4.sh` (+ `tb_priv.v`, `test_priv.c`).
+- `rv32ima_mmu_core.v` – **+ Sv32-MMU (M5)**: Hardware-Page-Table-Walker (2
+  Ebenen, 4-KB + 4-MB-Seiten), Rechteprüfung (R/W/X/U, SUM/MXR), A/D-Rück-
+  schreiben, Page-Faults (12/13/15). Fetch + Daten werden übersetzt, wenn
+  satp.MODE=1 und Priv<M. Selbstprüfend 5/5: `sim_m5.sh` (+ `tb_mmu.v`,
+  `test_mmu.c`, `link_mmu.ld`). Dies ist der aktuell vollständigste Kern.
 - `rv32ima_skeleton.v` – früheres Start-Skelett (nur Dekodier-Gerüst), durch
   `rv32i_core.v` überholt; bleibt als knapp kommentierte Lernvariante liegen.
 

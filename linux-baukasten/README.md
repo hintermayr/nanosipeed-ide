@@ -14,7 +14,7 @@ nur-eigener-Code, oder echtes Linux.
 | **D** | [`01-minikernel/`](01-minikernel/) | Eigener kooperativer Multitasking-Mini-Kernel auf PicoRV32 | ✅ ja | ✅ **ja, verifiziert** | ❌ nein |
 | **B** | [`02-buildkit/`](02-buildkit/) | Software-Baukasten: baut RISC-V-Linux-Image (Buildroot) | ✅ Scripts | ⚙️ baut lokal | nur mit SoC aus A |
 | **A** | [`03-vexriscv/`](03-vexriscv/) | Linux-fähiger VexRiscv/LiteX-SoC + SDRAM | ❌ externe IP | ⚙️ generieren | ✅ ja (bewährt) |
-| **C** | [`04-eigener-mmu-kern/`](04-eigener-mmu-kern/) | Eigener Linux-fähiger Kern – **M1–M4 (RV32IMA + Zicsr + M/S/U-Priv) fertig+verifiziert**, Rest Fahrplan | ✅ ja | ⚙️ M1–M4 laufen | Ziel (MMU) |
+| **C** | [`04-eigener-mmu-kern/`](04-eigener-mmu-kern/) | Eigener Linux-fähiger Kern – **M1–M5 (RV32IMA + Zicsr + M/S/U + Sv32-MMU) fertig+verifiziert**, Rest Fahrplan | ✅ ja | ⚙️ M1–M5 laufen | Ziel (CLINT/SDRAM/Boot) |
 
 ## Empfohlene Reihenfolge
 
@@ -48,9 +48,10 @@ und trotzdem echtes Multitasking zeigt.
   Lauf nötig (hier nicht ausgeführt: lädt GB-weise Quellen).
 - **A:** Fetch-Script + Schritt-für-Schritt-Integration (LiteX) – Boot nicht hier
   verifiziert (externer Generator, langer Build).
-- **C:** Design-/Fahrplan + **M1–M4 fertig**: eigene Kerne `rv32i_core.v` /
-  `rv32im_core.v` / `rv32ima_core.v` / `rv32ima_priv_core.v`, je in Sim verifiziert
-  (`sim_m2.sh` differenziell gegen PicoRV32, `sim_m3.sh` 10/10 Atomics, `sim_m4.sh`
-  13/13 CSR/Trap/Privileg inkl. Delegation). Damit steht die komplette Privileg-
-  Architektur für OpenSBI/Linux – es fehlt noch die **Sv32-MMU (M5)**, dann
-  CLINT/PLIC (M6) und SDRAM (M7).
+- **C:** Design-/Fahrplan + **M1–M5 fertig**: eigene Kerne `rv32i_core.v` /
+  `rv32im_core.v` / `rv32ima_core.v` / `rv32ima_priv_core.v` / `rv32ima_mmu_core.v`,
+  je in Sim verifiziert (`sim_m2` differenziell vs. PicoRV32, `sim_m3` 10/10
+  Atomics, `sim_m4` 13/13 CSR/Trap/Privileg, `sim_m5` 5/5 Sv32-MMU inkl.
+  Page-Faults). Damit ist die **komplette ISA für Linux** da (RV32IMA + Zicsr +
+  M/S/U + Sv32). Es fehlen nur noch CLINT/PLIC (M6), SDRAM-Controller (M7),
+  OpenSBI (M8) und der Linux-Boot (M9).
