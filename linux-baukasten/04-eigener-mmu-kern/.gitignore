@@ -1,0 +1,12 @@
+*.fs
+*.json
+*.vvp
+firmware.hex
+bootlx.*
+bootmp.*
+m9*.elf
+m9*.bin
+board.elf
+board.bin
+sdboard.*
+sbil.*

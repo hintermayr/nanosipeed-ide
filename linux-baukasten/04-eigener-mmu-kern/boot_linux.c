@@ -30,7 +30,7 @@ unsigned m_stack[512];
 #define UART_RX   0x02000014u
 #define MTIMECMP  0x02014000u
 
-#define KERNEL_LOAD 0x80200000u   /* RAM-Basis + 2 MB (text_offset des Image-Headers!) */
+#define KERNEL_LOAD 0x80000000u   /* 4-MB-ausgerichtet (setup_vm verlangt PMD-Align) */
 #define DTB_LOAD    0x807F0000u
 
 static inline void muart_putc(unsigned c){
@@ -175,7 +175,11 @@ void main(void){
     CSRW(mscratch,(unsigned)mctx);
     CSRW(mtvec,(unsigned)&m_trap);
     CSRW(mideleg,0x222);        /* SSIP(1)+STIP(5)+SEIP(9) an S delegieren */
-    CSRW(medeleg,0);            /* DIAGNOSE: nichts delegieren -> jeder Fault -> M (mdiag) */
+    /* Page Faults (12/13/15) an S delegieren -> relocate_enable_mmu-Trick des
+       Kernels funktioniert (bewusster Page Fault -> stvec -> virtueller Raum).
+       Plus U-ecall(8)/misaligned(0,4,6). mdiag faengt nur NICHT-delegierte
+       Exceptions (illegal 2, access 1/5/7) = echte Crashes. */
+    CSRW(medeleg,(1u<<12)|(1u<<13)|(1u<<15)|(1u<<8)|(1u<<0)|(1u<<4)|(1u<<6));
     load_and_boot();
     for(;;){}
 }

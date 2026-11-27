@@ -32,20 +32,23 @@ except Exception:
     def wr(b):
         os.write(f, b)
 
-# Auf "SENDKERNEL" warten (und alles davor anzeigen)
-print("[host] warte auf SENDKERNEL vom Board ...")
+# Auf "SENDKERNEL" warten – aber nach kurzer Zeit TROTZDEM senden. Das Board
+# schickt SENDKERNEL nur EINMAL beim Boot; haben wir den Port zu spaet geoeffnet,
+# wartet es bereits auf die Kernel-Bytes. Also: 6 s lauschen; bei SENDKERNEL sofort
+# weiter, sonst einfach senden (das Board liest die Groessen dann direkt).
+print("[host] lausche kurz (6 s), sende dann auf jeden Fall ...")
 line = b""
-deadline = time.time() + 30
+deadline = time.time() + 6
+seen = False
 while time.time() < deadline:
     c = rd(1)
     if not c: continue
     sys.stdout.write(c.decode("latin1")); sys.stdout.flush()
     line = (line + c)[-80:]
     if b"SENDKERNEL" in line:
+        seen = True
         break
-else:
-    print("\n[host] FEHLER: kein SENDKERNEL. Board zuruecksetzen/neu flashen?")
-    sys.exit(1)
+print(f"\n[host] {'SENDKERNEL gesehen' if seen else 'kein SENDKERNEL – sende trotzdem (Board wartet vermutlich schon)'}.")
 
 # Header + Daten senden
 print("\n[host] sende Groessen + Image + DTB ...")
