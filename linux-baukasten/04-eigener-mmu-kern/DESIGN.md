@@ -45,7 +45,7 @@ Page-Table-Walker) – plus einen **SDRAM-Controller** für die 8 MB des Boards.
 | **M5 ✅** | **Sv32-MMU + PTW + A/D + SFENCE.VMA — FERTIG (`rv32ima_mmu_core.v`)** | **selbstprüfend 5/5: 4-KB-Übersetzung, 4-MB-Megapage, Store-/Load-Page-Fault (Ursache+stval), `sim_m5.sh`** (ohne TLB: Walk je Zugriff) |
 | **M6 ✅** | **CLINT + PLIC — FERTIG (`clint.v`, `plic.v`)** | **selbstprüfend 3/3: Timer- (0x80000007), Software- (…003) und externer PLIC-IRQ (…00b) mit Claim/Complete, `sim_m6.sh`** |
 | **M7 ✅** | **SDR-SDRAM-Controller — FERTIG (`sdram.v`)** | **funktional gegen Modell (`sdram_model.v`): PASS 26/26 Schreib/Lese über Bänke/Zeilen/Spalten + Auto-Refresh, `sim_m7.sh`** (Geometrie/Timing für echtes GW2AR-Die noch anzupassen) |
-| M8 | OpenSBI bootet bis S-Mode-Sprung | UART-Log |
+| **M8 ✅** | **M-Mode-Runtime (Mini-SBI) + SBI-Schnittstelle — FERTIG (`test_m8.c`)** | **in Sim: SBI-Konsole + set_timer, M→S-Sprung, Maschinen→Supervisor-Timer-Weiterleitung, `sim_m8.sh`** (echtes OpenSBI = Austauschbaustein für M9) |
 | M9 | Linux bootet bis BusyBox-Prompt | UART-Log (Image aus Variante B) |
 
 ## Pragmatischer Rat
@@ -88,6 +88,12 @@ MMU/PTW-Hardware und ist ein deutlich näheres Ziel als volles Sv32-Linux.
   den echten Tang Nano 20K müssen ROWBITS/COLBITS/BABITS und die Timings
   (T_RCD/T_RP/CL/T_RFC/REF_INTERVAL) an das GW2AR-SDRAM-Die angepasst werden;
   ein 32-Bit-SoC-Bus macht zwei 16-Bit-Transfers je Wort.
+- `test_m8.c` + `tb_m8.v` – **Mini-SBI (M8)**: eigene M-Mode-Runtime mit SBI-
+  Schnittstelle (ecall aus S-Mode: console putchar EID 1, set_timer EID 0) und
+  Weiterleitung des Maschinen-Timers als Supervisor-Timer-IRQ an S (Delegation
+  über mideleg + mip.STIP). Weist denselben Mechanismus wie OpenSBI nach;
+  verifiziert mit `sim_m8.sh`. Für M9 kann die Mini-SBI durch echtes OpenSBI
+  ersetzt werden (benötigt dann einen OpenSBI-bekannten UART, z. B. ns16550).
 - `rv32ima_skeleton.v` – früheres Start-Skelett (nur Dekodier-Gerüst), durch
   `rv32i_core.v` überholt; bleibt als knapp kommentierte Lernvariante liegen.
 

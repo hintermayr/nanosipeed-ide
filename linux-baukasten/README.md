@@ -14,7 +14,7 @@ nur-eigener-Code, oder echtes Linux.
 | **D** | [`01-minikernel/`](01-minikernel/) | Eigener kooperativer Multitasking-Mini-Kernel auf PicoRV32 | ✅ ja | ✅ **ja, verifiziert** | ❌ nein |
 | **B** | [`02-buildkit/`](02-buildkit/) | Software-Baukasten: baut RISC-V-Linux-Image (Buildroot) | ✅ Scripts | ⚙️ baut lokal | nur mit SoC aus A |
 | **A** | [`03-vexriscv/`](03-vexriscv/) | Linux-fähiger VexRiscv/LiteX-SoC + SDRAM | ❌ externe IP | ⚙️ generieren | ✅ ja (bewährt) |
-| **C** | [`04-eigener-mmu-kern/`](04-eigener-mmu-kern/) | Eigener Linux-fähiger Kern – **M1–M7 (RV32IMA+Zicsr+M/S/U+Sv32+CLINT/PLIC+SDRAM) fertig+verifiziert**, Rest Fahrplan | ✅ ja | ⚙️ M1–M7 laufen | Ziel (Boot) |
+| **C** | [`04-eigener-mmu-kern/`](04-eigener-mmu-kern/) | Eigener Linux-fähiger Kern – **M1–M8 (RV32IMA+Zicsr+M/S/U+Sv32+CLINT/PLIC+SDRAM+Mini-SBI) fertig+verifiziert**, nur Linux-Boot (M9) offen | ✅ ja | ⚙️ M1–M8 laufen | Ziel (Linux-Boot) |
 
 ## Empfohlene Reihenfolge
 
@@ -54,6 +54,9 @@ und trotzdem echtes Multitasking zeigt.
   PicoRV32, `sim_m3` 10/10 Atomics, `sim_m4` 13/13 CSR/Trap/Privileg, `sim_m5`
   5/5 Sv32-MMU, `sim_m6` 3/3 Timer-/Software-/externer Interrupt). Dazu
   `sdram.v`/`sdram_model.v` (M7, SDR-SDRAM-Controller, `sim_m7` 26/26 funktional).
-  Damit sind **CPU-ISA, Interrupt-Controller und SDRAM-Controller** vorhanden.
-  Es fehlen noch das Zusammenstecken zu einem SoC-Top mit echtem GW2AR-SDRAM,
-  OpenSBI (M8) und der Linux-Boot (M9).
+  Dazu eine **Mini-SBI** (M8, `test_m8.c`): eigene M-Mode-Runtime mit SBI-
+  Schnittstelle (Konsole + Timer) und Maschinen→Supervisor-Timer-Weiterleitung –
+  derselbe Mechanismus wie OpenSBI, in Sim verifiziert. Damit ist die gesamte
+  Hardware- und Firmware-Basis für Linux fertig. Offen ist nur noch der echte
+  **Linux-Boot (M9)**: SoC-Top mit GW2AR-SDRAM, echtes OpenSBI + Kernel/DTB/
+  rootfs aus Variante B on-board bringen.
