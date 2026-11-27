@@ -1,5 +1,10 @@
-# Buildroot-Clone und Build-Artefakte (regenerierbar, nicht committen)
+# Regenerierbare Downloads/Build-Artefakte – nicht committen
 buildroot-*/
+linux-[0-9]*/
 build.log
+kernel-build.log
+*.tar.*
 *.elf
 *.bin
+*.dtb
+init

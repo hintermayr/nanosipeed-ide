@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# build-kernel.sh – baut den Linux-Kernel (rv32ima, Sv32, SBI-Konsole) DIREKT mit
+# der vorhandenen riscv-none-elf-gcc (kein Buildroot). Bettet unser statisches
+# /init als initramfs ein. Ergebnis: arch/riscv/boot/Image (+ dessen Größe = der
+# entscheidende 8-MB-Test). Milestone M9b.4d, Teil 1.
+set -euo pipefail
+cd "$(dirname "$0")"
+HERE="$(pwd)"
+TC="${TC:-$HOME/oss-cad-suite/bin}"
+KVER="${KVER:-6.6.52}"
+KDIR="linux-${KVER}"
+KURL="https://cdn.kernel.org/pub/linux/kernel/v6.x/${KDIR}.tar.xz"
+CROSS="${TC}/riscv-none-elf-"
+export PATH="$TC:$PATH"
+JOBS="$(nproc)"
+
+# /init bauen (statisch, ohne libc)
+echo "== /init bauen =="
+"${CROSS}gcc" -march=rv32ima -mabi=ilp32 -Os -ffreestanding -nostdlib -static -fno-pic \
+    -o init init.c
+"${CROSS}strip" init
+echo "   /init: $(wc -c < init) Bytes"
+
+# Kernel-Quelle holen
+if [ ! -d "$KDIR" ]; then
+    echo "== Kernel ${KVER} holen (~140 MB) =="
+    wget -q "$KURL" -O "${KDIR}.tar.xz"
+    tar xf "${KDIR}.tar.xz"
+    rm -f "${KDIR}.tar.xz"
+fi
+
+# Config vorbereiten: initramfs-Liste + init-Pfad absolut einsetzen
+sed "s#REPLACE_INIT_PATH#${HERE}/init#" initramfs.list > "${KDIR}/.initramfs.list"
+sed "s#REPLACE_INITRAMFS_LIST#${HERE}/${KDIR}/.initramfs.list#" kernel-fragment.config \
+    > "${KDIR}/.eigen-fragment.config"
+
+cd "$KDIR"
+export ARCH=riscv CROSS_COMPILE="$CROSS"
+
+echo "== Basis: rv32_defconfig =="
+make rv32_defconfig
+echo "== Fragment mergen =="
+./scripts/kconfig/merge_config.sh -m .config .eigen-fragment.config
+make olddefconfig
+
+echo "== Kernel bauen (Image) =="
+make -j"$JOBS" Image
+
+echo "== DTB kompilieren (eigenkern.dts, mit Kernel-eigenem dtc) =="
+make scripts_dtc >/dev/null 2>&1 || true
+DTC="scripts/dtc/dtc"
+[ -x "$DTC" ] || DTC="$(command -v dtc || true)"
+"$DTC" -I dts -O dtb -o "${HERE}/eigenkern.dtb" "${HERE}/eigenkern.dts"
+echo "   DTB: $(wc -c < "${HERE}/eigenkern.dtb") Bytes"
+
+echo
+echo "=== ERGEBNIS ==="
+ls -l arch/riscv/boot/Image
+echo "Image-Groesse: $(( $(wc -c < arch/riscv/boot/Image) / 1024 )) KiB"
+echo "(8 MB RAM = 8192 KiB; Image + initramfs + Arbeitsspeicher muessen hineinpassen.)"

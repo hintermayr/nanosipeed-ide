@@ -1,0 +1,5 @@
+# gen_init_cpio-Spezifikation für das initramfs (nur /init + /dev/console).
+# Pfad zu 'init' wird vom Build-Skript absolut eingesetzt.
+dir /dev 755 0 0
+nod /dev/console 644 0 0 c 5 1
+file /init REPLACE_INIT_PATH 755 0 0

@@ -69,3 +69,28 @@ Statt eines libc-Userspaces: **Kernel + winziges statisches initramfs ohne libc*
 
 Das ist ein mehrteiliges Board-Projekt – die Firmware-Basis (SBI) steht und ist
 verifiziert, der Kernel-/Boot-Chain-Teil ist der nächste große Brocken.
+
+## Stand Kernel-Build (Teil 1 versucht) – zwei echte Blocker gefunden
+
+`build-kernel.sh` lädt Linux 6.6.52 und versucht einen Direkt-Build. Ergebnis:
+
+1. **Toolchain**: Die vorhandene `riscv-none-elf-gcc` (newlib, bare-metal) kann die
+   **vDSO** nicht bauen → `error: '__vdso_rt_sigreturn_offset' undeclared`. Für
+   den Kernel braucht es eine **Linux-gerichtete** RV32-Toolchain mit `ilp32`-
+   Multilib (z. B. ein Bootlin-`riscv32`-glibc/musl-Toolchain, oder Debians
+   `gcc-riscv64-linux-gnu` **nur** falls es rv32-Multilib mitbringt). Keine solche
+   ist hier installiert.
+2. **Config**: `rv32_defconfig` ist **nicht** minimal – es zieht DRM/nouveau,
+   Netzwerk und hunderte Treiber herein (viel zu groß für 8 MB, langer Build). Für
+   diese Hardware muss die Config **from scratch minimal** sein (Basis
+   `tinyconfig` + nur RV32/MMU/SBI-Konsole/initramfs), nicht `rv32_defconfig`.
+
+### Konkreter nächster Schritt (M9b.4d, Teil 1 – braucht Zutun)
+
+- Eine **rv32-Linux-Toolchain** bereitstellen (Download eines Bootlin-Toolchains
+  **oder** `sudo apt install gcc-riscv64-linux-gnu` + rv32-Multilib prüfen).
+- `CROSS_COMPILE` darauf setzen, Config von `tinyconfig` aus **minimal** aufbauen
+  (nur das Nötige), Image bauen und Größe gegen 8 MB prüfen.
+
+`/init` (statisch, 852 B, ohne libc) und das initramfs-Gerüst stehen bereits und
+sind wiederverwendbar; nur der Kernel selbst fehlt noch.
