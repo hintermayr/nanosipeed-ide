@@ -86,6 +86,11 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 - [E2. PWM, SPI, I2C, I2S (Hardware + Treiber)](E2-pwm-spi-i2c-i2s.md)
 - [E3. Grafik (HDMI/DVI), Tastatur, SD-Karte, Ethernet – Stand & Wege](E3-grafik-tastatur-sd.md)
 
+### Teil VIII – Kommentierte Quelltexte (Code-Durchgänge)
+- [K1. Der RV32I-Basiskern Zeile für Zeile](K1-code-rv32i.md)
+- [K2. Die SBI-Firmware im Code](K2-code-sbi.md)
+- [K3. Der CANopen-Slave im Code](K3-code-canopen.md)
+
 ### Anhänge
 - [A. RISC-V-Befehlsreferenz (das Nötigste)](A-befehlsreferenz.md)
 - [B. Speicherkarte & Register](B-speicherkarte.md)

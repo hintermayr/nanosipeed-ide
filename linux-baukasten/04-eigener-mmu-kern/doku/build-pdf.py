@@ -18,6 +18,7 @@ ORDER = ["00-index",
          "S1-werkzeuge-ide","S2-ide-bedienen","S3-kern-simulieren","S4-bitstream-board",
          "S5-linux-selbst-bauen","S6-micropython",
          "E1-can-canopen","E2-pwm-spi-i2c-i2s","E3-grafik-tastatur-sd",
+         "K1-code-rv32i","K2-code-sbi","K3-code-canopen",
          "A-befehlsreferenz","B-speicherkarte","C-fehlerkatalog","D-glossar"]
 
 MERMAID_RE = re.compile(r"```mermaid\n(.*?)\n```", re.DOTALL)
