@@ -223,9 +223,9 @@ Quelle/Build: [`../linux-baukasten/04-eigener-mmu-kern/`](../linux-baukasten/04-
   `SDRAM FEHLER …`, danach Heartbeat `...`. LED0 = PLL-Lock.
 
 Auslastung: LUT4 5986/20736 (28 %), BSRAM 8/46, rPLL 1/2, fmax 38 MHz (läuft mit
-27 MHz). **Hinweis:** Die SDRAM-Funktion ist nur am echten Board prüfbar (kein
-Die-Modell in der Simulation); ggf. sind CAS-Latenz und `O_sdram_clk`-Phase am
-Board zu justieren.
+27 MHz). **Am Board bestätigt:** UART meldet „SDRAM OK: alle Muster korrekt
+zurueckgelesen" – der eigene Kern + eigene 32-Bit-SDRAM-Controller + rPLL laufen
+auf echtem Silizium (CAS-Latenz 2 und 180°-`O_sdram_clk`-Phase stimmen).
 
 ```bash
 openFPGALoader -b tangnano20k demos/riscv_sdram_board.fs       # SRAM
