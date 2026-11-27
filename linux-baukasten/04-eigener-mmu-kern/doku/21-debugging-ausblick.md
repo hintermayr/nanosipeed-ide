@@ -76,11 +76,27 @@ berechnet daraus die RAM-Basis zurück. Luden wir ihn an die RAM-Basis selbst
 (`0x8000_0000`), stimmt diese Rechnung nicht – die frühen Seitentabellen werden
 falsch aufgebaut, und das MMU-Umschalten scheitert genau wie beobachtet.
 
-Die naheliegende Korrektur: den Kernel an **`0x8020_0000`** laden (und das DTB
-weiterhin oben). Das ist die konventionelle RISC-V-Ladeadresse. Ob sie die letzte
-Meile schließt, ist der nächste Board-Test – und selbst wenn nicht, hat die
-Diagnose-Sonde den Weg frei gemacht, den *nächsten* Fault genauso sichtbar zu
-machen.
+Die Korrektur (Kernel an **`0x8020_0000`** laden) brachte den Kernel tatsächlich
+**deutlich weiter**: Der Fault wanderte von `relocate_enable_mmu` (0x98) nach
+**`setup_vm`** (~3,7 MB in den Kernel) und wurde zu einem **`BUG_ON`** (mcause 3,
+ebreak). Die Diagnose-Sonde löste die Adresse über die `System.map` auf:
+
+```
+   [M-TRAP] mcause=0x00000003  mepc=0x8059081C  →  setup_vm +0x78  (BUG_ON)
+```
+
+Dieses `BUG_ON` verrät die nächste Bedingung: **`setup_vm` verlangt eine
+4-MB-ausgerichtete Ladeadresse** (PMD_SIZE bei Sv32). `0x8020_0000` ist nur
+2-MB-ausgerichtet → BUG. Also muss die Ladeadresse **4-MB-ausgerichtet** sein
+(`0x8000_0000` oder `0x8040_0000`). Bei `0x8000_0000` (4-MB-ausgerichtet) wiederum
+faultet `relocate_enable_mmu` beim satp-Umschalten – ein MMU-Trampolin-Detail. Die
+A/D-Bit-Behandlung der MMU wurde als Ursache **ausgeschlossen** (sie schreibt A/D
+korrekt zurück). Der nächste Schritt ist, `relocate_enable_mmu` und das
+Trampolin-Mapping des Kernels gegen das Verhalten unserer MMU zu prüfen – mehrere
+Board-Iterationen.
+
+So arbeitet sich die Diagnose Fault für Fault vor: Jeder gelöste Fehler legt den
+nächsten frei, und jeder ist dank der Sonde exakt benannt statt „es tut nichts".
 
 💡 **Hintergrund – die eigentliche Lektion.** Der Wert dieses Kapitels liegt nicht
 im einen Fix, sondern in der **Methode**: Aus „es tut nichts" wurde durch eine

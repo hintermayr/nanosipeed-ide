@@ -30,7 +30,7 @@ unsigned m_stack[512];
 #define UART_RX   0x02000014u
 #define MTIMECMP  0x02014000u
 
-#define KERNEL_LOAD 0x80000000u
+#define KERNEL_LOAD 0x80200000u   /* RAM-Basis + 2 MB (text_offset des Image-Headers!) */
 #define DTB_LOAD    0x807F0000u
 
 static inline void muart_putc(unsigned c){
@@ -39,6 +39,21 @@ static inline void muart_putc(unsigned c){
     *(volatile unsigned*)UART_TX = c&0xFFu;
 }
 static void muart_puts(const char*s){ while(*s) muart_putc(*s++); }
+static void muart_puthex(unsigned v){ int i; muart_putc('0'); muart_putc('x');
+    for(i=28;i>=0;i-=4){ unsigned d=(v>>i)&0xF; muart_putc(d<10?'0'+d:'A'+d-10); } }
+
+/* DIAGNOSE: unerwartete M-Mode-Exception sichtbar machen (statt still mepc+=4). */
+void mdiag(void){
+    unsigned c,e,t;
+    __asm__ volatile("csrr %0,mcause":"=r"(c));
+    __asm__ volatile("csrr %0,mepc":"=r"(e));
+    __asm__ volatile("csrr %0,mtval":"=r"(t));
+    muart_puts("\r\n[M-TRAP] mcause="); muart_puthex(c);
+    muart_puts(" mepc="); muart_puthex(e);
+    muart_puts(" mtval="); muart_puthex(t);
+    muart_puts("\r\n");
+    for(;;) __asm__ volatile("wfi");
+}
 static unsigned muart_getc(void){
     volatile unsigned *st=(volatile unsigned*)UART_STAT;
     while(!((*st)&2u)){}
@@ -92,6 +107,7 @@ __asm__(
 "  sw t3,44(t0)\n sw t4,48(t0)\n sw t5,52(t0)\n sw t6,56(t0)\n sw sp,64(t0)\n"
 "  csrr t1, mscratch\n sw t1,60(t0)\n csrw mscratch, t0\n"
 "  csrr t1, mcause\n bltz t1, mt_irq\n"
+"  li t2, 9\n bne t1, t2, mt_diag\n"          /* nur ecall-from-S -> SBI; sonst Diagnose */
 "  la sp, m_stack\n li t1, 2048\n add sp, sp, t1\n"
 "  call sbi_c\n la t0, mctx\n"
 "  csrr t1, mepc\n addi t1,t1,4\n csrw mepc, t1\n"
@@ -100,6 +116,9 @@ __asm__(
 "  lw a4,28(t0)\n lw a5,32(t0)\n lw a6,36(t0)\n lw a7,40(t0)\n"
 "  lw t3,44(t0)\n lw t4,48(t0)\n lw t5,52(t0)\n lw t6,56(t0)\n"
 "  lw sp,64(t0)\n lw t1,4(t0)\n lw t0,60(t0)\n mret\n"
+"mt_diag:\n"
+"  la sp, m_stack\n li t1, 2048\n add sp, sp, t1\n"
+"  call mdiag\n"                               /* druckt cause/epc/tval, haelt */
 "mt_irq:\n"
 "  andi t1, t1, 0xff\n li t2, 7\n bne t1, t2, mt_idone\n"
 "  li t1, 0x80\n csrc mie, t1\n li t1, 0x20\n csrs mip, t1\n"
@@ -156,7 +175,7 @@ void main(void){
     CSRW(mscratch,(unsigned)mctx);
     CSRW(mtvec,(unsigned)&m_trap);
     CSRW(mideleg,0x222);        /* SSIP(1)+STIP(5)+SEIP(9) an S delegieren */
-    CSRW(medeleg,(1u<<12)|(1u<<13)|(1u<<15)|(1u<<8)|(1u<<0)|(1u<<3));
+    CSRW(medeleg,0);            /* DIAGNOSE: nichts delegieren -> jeder Fault -> M (mdiag) */
     load_and_boot();
     for(;;){}
 }

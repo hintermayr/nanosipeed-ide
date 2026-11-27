@@ -128,14 +128,21 @@ Ursache und Lösung. Wer nachbaut, spart sich damit Stunden.
 
 ## C.6 Linux-Boot (letzte Meile)
 
-### Kernel stumm, Instruction Page Fault bei ~0x80000098
+### Kernel stumm, Instruction Page Fault in relocate_enable_mmu (0x98)
 - **Symptom:** nach „Starte Linux" nichts; SBI-Diagnose zeigt
-  `mcause=12, mepc=mtval=0x80000098`.
-- **Ursache:** Image an RAM-Basis geladen statt an **RAM-Basis + `text_offset`
-  (2 MB)** → falsche RAM-Basis-Rechnung → MMU-Umschaltung in head.S scheitert.
-- **Lösung (in Erprobung):** Kernel an **`0x8020_0000`** laden. ([Kapitel 20/21](20-linux-boot-intern.md))
-- **Technik:** die SBI als Diagnose-Sonde (`mdiag`, `medeleg=0`) macht den stummen
-  Fault sichtbar. ([Kapitel 21](21-debugging-ausblick.md))
+  `mcause=12, mepc=mtval=0x80000098` (= `relocate_enable_mmu`).
+- **Ursache:** Image an RAM-Basis geladen → MMU-Umschaltung scheitert früh.
+- **Lösung:** Kernel an **`0x8020_0000`** laden → Fault wandert weiter nach
+  `setup_vm` (nächster Eintrag). ([Kapitel 20/21](20-linux-boot-intern.md))
+
+### BUG_ON in setup_vm (mcause 3, ebreak)
+- **Symptom:** SBI-Diagnose zeigt `mcause=3, mepc=0x8059081C` → `setup_vm +0x78`.
+- **Ursache:** `setup_vm` verlangt eine **4-MB-ausgerichtete** Ladeadresse
+  (PMD_SIZE bei Sv32). `0x8020_0000` ist nur 2-MB-ausgerichtet.
+- **Lösung (offen):** 4-MB-ausgerichtete Ladeadresse (`0x8000_0000`/`0x8040_0000`);
+  bei `0x8000_0000` ist dann aber `relocate_enable_mmu` zu prüfen (MMU-Trampolin).
+- **Technik:** SBI-Diagnose-Sonde (`mdiag`, `medeleg=0`) + `System.map`-Auflösung
+  macht jeden Fault exakt benennbar. ([Kapitel 21](21-debugging-ausblick.md))
 
 ---
 
