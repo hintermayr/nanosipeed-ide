@@ -1,0 +1,109 @@
+# Vom Transistor zum Linux-Prompt
+### Ein komplett selbst gebauter RISC-V-Computer auf dem Tang Nano 20K
+
+**Superdetaillierte Dokumentation & Lehrbuch**
+
+---
+
+Dieses Buch beschreibt – von Grund auf und für Neulinge wie Fortgeschrittene
+verständlich – wie auf einem 20-Euro-FPGA-Board ein **kompletter, selbst
+entworfener Computer** entsteht: eigener RISC-V-Prozessor, eigener
+Speichercontroller, eigene Firmware, bis hin zum Versuch, **Linux** darauf zu
+booten. Jeder Baustein wird erklärt – nicht nur *wie*, sondern *warum*.
+
+> **Für wen ist das?** Für alle, die verstehen wollen, wie ein Computer *wirklich*
+> funktioniert – von der Logikzelle im FPGA über den Befehlssatz des Prozessors
+> bis zum Betriebssystem. Vorwissen hilft, ist aber nicht nötig: Die Grundlagen
+> werden in Teil I aufgebaut.
+
+---
+
+## Wie dieses Buch zu lesen ist
+
+Das Buch hat vier Teile plus Anhänge. Jeder Teil baut auf dem vorigen auf, aber
+die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
+(als ASCII-Blockbilder und Mermaid) veranschaulichen Abläufe und Strukturen.
+
+**Symbole im Text:**
+- 💡 **Hintergrund** – vertiefendes Know-how, das man nicht zwingend braucht.
+- ⚠️ **Falle** – ein konkreter Stolperstein, den wir real getroffen haben.
+- 🔧 **Praxis** – ein Befehl oder Schritt zum Selbermachen.
+- 📐 **Diagramm** – eine Skizze.
+
+---
+
+## Inhaltsverzeichnis
+
+### Teil I – Grundlagen (Background-Know-how)
+1. [Einleitung & Projektüberblick](01-einleitung.md)
+2. [Wie ein FPGA funktioniert](02-fpga-grundlagen.md)
+3. [Digitale Logik & Verilog-Crashkurs](03-verilog-crashkurs.md)
+4. [Die Open-Source-FPGA-Toolchain](04-toolchain.md)
+5. [Wie ein Prozessor funktioniert](05-prozessor-grundlagen.md)
+6. [Die RISC-V-Architektur im Detail](06-riscv-isa.md)
+
+### Teil II – Der eigene Prozessor
+7. [RV32I – der Basiskern (M1)](07-rv32i-kern.md)
+8. [Die M-Extension: Multiplizieren & Dividieren (M2)](08-m-extension.md)
+9. [Die A-Extension: Atomics (M3)](09-a-extension.md)
+10. [Privilegien, CSRs & Traps (M4)](10-privilegien-csr-traps.md)
+11. [Die Sv32-MMU: virtueller Speicher (M5)](11-mmu-sv32.md)
+12. [CLINT & PLIC: Timer und Interrupts (M6)](12-clint-plic.md)
+13. [SDRAM: Physik und Controller (M7/M9b.2)](13-sdram.md)
+14. [Der SoC-Top und die Bus-Fabric (M9a)](14-soc-top.md)
+
+### Teil III – Software & Firmware
+15. [Bare-Metal-Programmierung des Kerns](15-bare-metal.md)
+16. [SBI: die Firmware-Schnittstelle (M8/M9b.4)](16-sbi.md)
+17. [Der Boot-Prozess und die Boot-Chain](17-boot-chain.md)
+
+### Teil IV – Linux
+18. [Was Linux vom System verlangt](18-linux-anforderungen.md)
+19. [Den Linux-Kernel bauen](19-kernel-bauen.md)
+20. [Der Linux-Boot-Vorgang von innen](20-linux-boot-intern.md)
+21. [Debugging, Grenzen und Ausblick](21-debugging-ausblick.md)
+
+### Anhänge
+- [A. RISC-V-Befehlsreferenz (das Nötigste)](A-befehlsreferenz.md)
+- [B. Speicherkarte & Register](B-speicherkarte.md)
+- [C. Fehlerkatalog (alle Fallen)](C-fehlerkatalog.md)
+- [D. Glossar](D-glossar.md)
+
+---
+
+## Das Ergebnis in einem Bild
+
+```
+     ┌──────────────────────────────────────────────────────────────┐
+     │  Tang Nano 20K  (FPGA Gowin GW2AR-18C)                        │
+     │                                                               │
+     │   ┌───────────────── unser SoC (alles Eigenbau) ──────────┐  │
+     │   │                                                        │  │
+     │   │   ┌──────────┐   ┌────────┐   ┌───────┐   ┌────────┐   │  │
+     │   │   │ RV32IMA  │   │ CLINT  │   │ PLIC  │   │ UART   │◄──┼──┼─► PC
+     │   │   │  +Sv32   │   │ Timer  │   │ IRQ   │   │ Konsole│   │  │  (115200)
+     │   │   │  CPU     │   └────────┘   └───────┘   └────────┘   │  │
+     │   │   └────┬─────┘                                         │  │
+     │   │        │  Bus-Fabric                                   │  │
+     │   │   ┌────┴─────┐          ┌──────────────┐               │  │
+     │   │   │ Boot-RAM │          │  SDRAM-Ctrl  │◄──────────────┼──┼─► 8 MB
+     │   │   │ (BRAM)   │          │  (sdram32)   │               │  │  SDRAM-Die
+     │   │   └──────────┘          └──────────────┘               │  │
+     │   └────────────────────────────────────────────────────────┘ │
+     └──────────────────────────────────────────────────────────────┘
+
+        Software-Schichten darauf:
+          U-Mode:  /init, Programme          ← Userspace
+          S-Mode:  Linux-Kernel              ← Betriebssystem
+          M-Mode:  eigene SBI-Firmware       ← „BIOS"
+```
+
+Alles zwischen den Kästchen – jede Logikzelle, jede Zeile Verilog, jede Zeile
+Firmware – ist in diesem Projekt **selbst entworfen**. Dieses Buch erklärt es
+vollständig.
+
+---
+
+*Stand: Kern, SDRAM und Firmware auf echter Hardware verifiziert; Linux-Kernel
+gebaut und ins SDRAM geladen; Boot-Übergabe an den Kernel funktioniert. Siehe
+[Kapitel 21](21-debugging-ausblick.md) für den aktuellen Stand des Linux-Boots.*

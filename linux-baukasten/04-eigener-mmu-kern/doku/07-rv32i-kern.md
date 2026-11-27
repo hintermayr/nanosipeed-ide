@@ -1,0 +1,187 @@
+# Kapitel 7 – RV32I: der Basiskern (Meilenstein M1)
+
+Jetzt bauen wir den ersten echten Prozessor: einen **RV32I-Kern**, der die
+Basis-Integer-Befehle ausführt. Datei: `rv32i_core.v`. Alles Spätere (M, A, CSRs,
+MMU) baut darauf auf.
+
+## 7.1 Das Ziel von M1
+
+Ein Kern, der ein echtes Programm korrekt ausführt – nachgewiesen, indem er **denselben** Mini-Kernel ausführt wie ein erprobter Referenzprozessor (PicoRV32) und
+**dieselbe** Ausgabe erzeugt. Das ist der differenzielle Test: Stimmt die Ausgabe
+Byte für Byte, arbeitet unser Kern korrekt.
+
+## 7.2 Architekturentscheidung: Mehrzyklen
+
+Wie in [Kapitel 5](05-prozessor-grundlagen.md) erklärt, ist unser Kern
+**mehrzyklig**: Ein Befehl durchläuft mehrere Zustände (Takte). Das ist einfacher
+und sicherer als eine Pipeline. Der Kern spricht den **PicoRV32-Speicherbus**
+(`mem_valid/mem_ready/…`), damit wir ihn direkt gegen PicoRV32 austauschen und
+vergleichen können.
+
+## 7.3 Die Zustandsmaschine
+
+Das Herz ist eine FSM. Die wichtigsten Zustände (später kommen für M/A/MMU weitere
+hinzu):
+
+```
+   S_FETCH  → Befehl anfordern (mem_valid=1, addr=PC)
+   S_FWAIT  → auf mem_ready warten, Befehl in 'ir' übernehmen
+   S_EXEC   → dekodieren + ausführen (ALU, Register schreiben, PC setzen)
+   S_LWAIT  → bei Lade-Befehlen: auf Daten warten
+   S_SWAIT  → bei Speicher-Befehlen: auf Quittung warten
+```
+
+📐 **Diagramm – die M1-FSM:**
+
+```mermaid
+stateDiagram-v2
+    [*] --> S_FETCH
+    S_FETCH --> S_FWAIT: mem_valid
+    S_FWAIT --> S_EXEC: mem_ready (ir geladen)
+    S_EXEC --> S_FETCH: Rechen-/Sprungbefehl
+    S_EXEC --> S_LWAIT: Ladebefehl (LW/LB/...)
+    S_EXEC --> S_SWAIT: Speicherbefehl (SW/SB/...)
+    S_LWAIT --> S_FETCH: Daten da
+    S_SWAIT --> S_FETCH: quittiert
+```
+
+## 7.4 FETCH – den Befehl holen
+
+Im Zustand `S_FETCH` legt die CPU den PC als Adresse an und fordert einen Zugriff
+an:
+```verilog
+S_FETCH: begin
+    mem_addr  <= pc;
+    mem_wstrb <= 4'b0;     // 0 = Lesen
+    mem_valid <= 1'b1;
+    mem_instr <= 1'b1;     // "das ist ein Befehlsabruf"
+    state     <= S_FWAIT;
+end
+```
+In `S_FWAIT` wartet sie, bis `mem_ready` kommt, und übernimmt den Befehl:
+```verilog
+S_FWAIT: if (mem_ready) begin
+    ir        <= mem_rdata;   // der 32-Bit-Befehl
+    mem_valid <= 1'b0;
+    state     <= S_EXEC;
+end
+```
+
+## 7.5 DECODE – den Befehl zerlegen
+
+Das Dekodieren ist reine Bit-Auswahl (siehe [Kapitel 6](06-riscv-isa.md)):
+```verilog
+wire [6:0] opcode = ir[6:0];
+wire [4:0] rd     = ir[11:7];
+wire [2:0] funct3 = ir[14:12];
+wire [4:0] rs1    = ir[19:15];
+wire [4:0] rs2    = ir[24:20];
+wire [6:0] funct7 = ir[31:25];
+```
+Dazu werden die **Immediate-Werte** je nach Format zusammengesetzt (I/S/B/U/J).
+Beispiel I-Format (vorzeichenerweitert auf 32 Bit):
+```verilog
+wire [31:0] imm_i = {{20{ir[31]}}, ir[31:20]};
+```
+`{20{ir[31]}}` wiederholt das Vorzeichenbit 20-mal – so wird aus 12 Bit eine
+korrekte vorzeichenbehaftete 32-Bit-Zahl.
+
+## 7.6 Die Registerdatei
+
+```verilog
+reg [31:0] regs [0:31];
+wire [31:0] x_rs1 = regs[rs1];
+wire [31:0] x_rs2 = regs[rs2];
+```
+Beim Schreiben wird `x0` geschützt (bleibt 0):
+```verilog
+if (rd != 5'd0) regs[rd] <= ergebnis;
+```
+
+## 7.7 EXECUTE – ausführen
+
+In `S_EXEC` wird je nach `opcode` gehandelt. Vier Beispiele:
+
+**Rechnen mit Konstante (ADDI etc., opcode 0010011):**
+```verilog
+case (funct3)
+  3'b000: ergebnis = x_rs1 + imm_i;              // ADDI
+  3'b111: ergebnis = x_rs1 & imm_i;              // ANDI
+  3'b110: ergebnis = x_rs1 | imm_i;              // ORI
+  // ... Schieben, Vergleichen ...
+endcase
+regs[rd] <= ergebnis;
+pc <= pc + 4;
+```
+
+**Bedingter Sprung (BEQ etc., opcode 1100011):**
+```verilog
+if (bedingung_erfüllt) pc <= pc + imm_b;   // springen
+else                   pc <= pc + 4;       // normal weiter
+```
+
+**Laden (LW etc., opcode 0000011):** Adresse berechnen, Zugriff starten, in
+`S_LWAIT` die Daten übernehmen (und bei LB/LH passend vorzeichenerweitern).
+
+**Speichern (SW etc., opcode 0100011):** Adresse + Daten + Byte-Maske anlegen,
+Zugriff starten, in `S_SWAIT` die Quittung abwarten.
+
+💡 **Hintergrund – die Byte-Maske (`mem_wstrb`).** Beim Speichern eines einzelnen
+Bytes (`SB`) soll nur *ein* von vier Bytes im 32-Bit-Wort geschrieben werden.
+`mem_wstrb` ist eine 4-Bit-Maske: Bit *i* = „schreibe Byte *i*". Für `SW` ist sie
+`1111`, für `SB` z. B. `0001`. Diese Maske begleitet uns bis zum SDRAM-Controller,
+der sie in „DQM"-Signale übersetzt ([Kapitel 13](13-sdram.md)).
+
+## 7.8 Der Reset
+
+Beim Reset (aktiv-low `resetn=0`) wird alles in einen definierten Anfangszustand
+gebracht:
+```verilog
+if (!resetn) begin
+    pc    <= 32'd0;        // Programm startet bei Adresse 0
+    state <= S_FETCH;
+    // Register auf 0 ...
+end
+```
+So beginnt die CPU nach dem Einschalten garantiert bei Adresse 0 im Fetch.
+
+## 7.9 Verifikation: differenziell gegen PicoRV32
+
+Der Test (`tb_rv32i.v`): Lade denselben Mini-Kernel (`firmware.hex`) in unseren
+Kern *und* mental in PicoRV32, lass beide laufen, vergleiche die UART-Ausgabe. Der
+Mini-Kernel ist ein kleines kooperatives Multitasking-Programm, das `[A]`, `[B]`,
+`[C]` verschachtelt ausgibt. Erzeugt unser Kern **exakt** dieselbe Zeichenfolge wie
+PicoRV32, führt er alle vorkommenden RV32I-Befehle korrekt aus.
+
+🔧 **Praxis – M1 nachstellen:**
+```bash
+iverilog -g2012 -o tb tb_rv32i.v rv32i_core.v && vvp tb
+# erwartet: [A]/[B]/[C]-Multitasking, identisch zu PicoRV32
+```
+
+## 7.10 Eine typische Falle: Laufzeit-Multiplikation ohne M
+
+Der Mini-Kernel für M1 darf **keine** Multiplikation/Division zur Laufzeit nutzen –
+denn M1 hat die M-Extension noch nicht, und ohne Standardbibliothek gibt es auch
+keine Software-Emulation (`__mulsi3` & Co.). Darum wurde der Mini-Kernel so
+geschrieben, dass er Dezimalzahlen per Zehnerpotenz-Subtraktion ausgibt und Modulo
+durch „Hochzählen mit Umbruch" ersetzt. Das ist typisch Bare-Metal: Man muss sich
+bewusst sein, was die Hardware *nicht* kann.
+
+## 7.11 Zusammenfassung
+
+- M1 ist ein **mehrzykliger RV32I-Kern** (`rv32i_core.v`) mit PicoRV32-Speicherbus.
+- Kern-FSM: **FETCH → FWAIT → EXEC (→ LWAIT/SWAIT) → FETCH**.
+- **Decode** ist nur Bit-Auswahl; **Immediates** werden vorzeichenrichtig
+  zusammengesetzt; `x0` bleibt 0.
+- **EXECUTE** behandelt Rechnen, Sprünge, Laden/Speichern; `mem_wstrb` ist die
+  Byte-Maske.
+- Verifiziert **differenziell gegen PicoRV32** (identische Mini-Kernel-Ausgabe).
+- Bare-Metal-Falle: ohne M-Extension keine Laufzeit-Multiplikation.
+
+M1 ist das Fundament. Im nächsten Kapitel geben wir dem Kern das Rechnen mit
+Multiplikation und Division – die **M-Extension**.
+
+---
+
+*Weiter mit [Kapitel 8 – Die M-Extension (M2)](08-m-extension.md).*
