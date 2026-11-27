@@ -49,9 +49,11 @@ Page-Table-Walker) – plus einen **SDRAM-Controller** für die 8 MB des Boards.
 | **M9a ✅** | **Integrierter, synthetisierbarer SoC-Top — FERTIG (`soc_linux_top.v`)**: CPU + Boot-BRAM + UART + CLINT + PLIC + SDRAM + 32↔16-Brücke | **End-zu-End in Sim 11/11 (`sim_m9.sh`): UART-Konsole über echten TX-Pin, SDRAM-Vollwort + Byte-RMW über die Brücke, CLINT-Timer-IRQ; Yosys `synth_gowin` fehlerfrei, Logik ~5,6k LUT4 (passt in GW2AR-18)** |
 | **M9b.1 ✅** | **Flashbarer Bitstream des eigenen Kerns — FERTIG (`soc_core_board.v` + `build_board.sh`)**: CPU + BRAM + UART + CLINT + PLIC + GPIO/LEDs auf dem Tang Nano 20K (ohne externen SDRAM) | **voller Flow yosys→nextpnr→gowin_pack → `soc_core_board.fs`; passt: LUT4 5758/20736 (27 %), BSRAM 8/46, fmax 36,5 MHz > 27 MHz. Fabric in Sim verifiziert (`tb_board.v`): Banner + UART-RX-Echo** |
 | **M9b.2 ✅** | **Nativer 32-Bit-SDRAM-Controller für den echten GW2AR-Die — FERTIG (`sdram32.v`)**: 2M×32, byte-genau über DQM (Brücke/RMW entfallen) | **selbstprüfend 25/25 gegen `sdram32_model.v` (`sim_sdram32` via `tb_sdram32.v`): Vollwort über Bänke/Zeilen/Spalten, DQM-Byte-Masken, Refresh-Überleben. SoC-Integration `soc_linux_top32.v` End-zu-End 11/11 (`sim_m9b2.sh`). Synthese fehlerfrei: 32 IOBUF (sd_dq), ~5,5k LUT4** |
-| **M9b.3 ✅** | **Board-Bitstream mit eigenem Kern + eigenem 32-Bit-SDRAM am GW2AR-Die — FERTIG (`soc_sdram_board.v`)**: rPLL (27 MHz + 180°-SDRAM-Takt) + magische SDRAM-Ports | **voller Flow → `riscv_sdram_board.fs`; passt: LUT4 5986/20736 (28 %), BSRAM 8/46, rPLL 1/2, fmax 38,0 MHz > 27 MHz. SDRAM-Silizium nur am Board validierbar (kein Die-Modell in Sim)** |
-| **M9b.4a ✅** | **Bootfähige Runtime: SBI + S-Mode unter Sv32-MMU — FERTIG (`test_m9b4.c`)**: M-Mode-SBI (putchar/getchar/set_timer/shutdown) → mret nach S-Mode (a0=hartid, a1=dtb), S-Mode mit aktiver MMU, I/O nur über SBI, delegierter Supervisor-Timer | **in Sim 3/3 (`sim_m9b4.sh`): M→S-Boot, MMU-Übersetzung VA 0x40000000→PA, SBI-Konsole, SBI set_timer→S-Timer-IRQ, SBI shutdown. Das ist exakt Linux' Laufzeitumgebung** |
-| M9b.4b | Linux bootet bis BusyBox-Prompt | UART-Log (OpenSBI/erweiterte SBI + Kernel+DTB aus Variante B, on-board) |
+| **M9b.3 ✅** | **Board-Bitstream mit eigenem Kern + eigenem 32-Bit-SDRAM am GW2AR-Die — FERTIG (`soc_sdram_board.v`)**: rPLL (27 MHz + 180°-SDRAM-Takt) + magische SDRAM-Ports | **voller Flow → `riscv_sdram_board.fs`; LUT4 5986/20736 (28 %), BSRAM 8/46, rPLL 1/2, fmax 38,0 MHz > 27 MHz. ✅ AM BOARD VALIDIERT: UART meldet „SDRAM OK: alle Muster korrekt zurueckgelesen" (CL=2 + 180°-Phase stimmen auf Anhieb)** |
+| **M9b.4a ✅** | **Bootfähige Runtime: SBI + S-Mode unter Sv32-MMU — FERTIG (`test_m9b4.c`)**: M-Mode-SBI (putchar/getchar/set_timer/shutdown) → mret nach S-Mode (a0=hartid, a1=dtb), S-Mode mit aktiver MMU, I/O nur über SBI, delegierter Supervisor-Timer | **in Sim 3/3 (`sim_m9b4.sh`): M→S-Boot, MMU-Übersetzung VA 0x40000000→PA, SBI-Konsole, SBI set_timer→S-Timer-IRQ, SBI shutdown** |
+| **M9b.4b ✅** | **Linux-taugliche SBI (OpenSBI-Ersatz) — FERTIG (`test_sbi_linux.c`)**: voller Kontext-Trampolin + M-Stack; SBI v0.2 Base/probe, TIME (absolut), IPI, RFENCE, HSM, SRST + Legacy-Konsole | **selbstprüfend 8/8 (`sim_sbi_linux.sh`): S-Mode-Testkern unter MMU prüft alle SBI-Rückgaben. Linux-Readiness des Kerns bestätigt (rdtime, misa=RV32IMASU, permissive CSRs, SBI-Konsole)** |
+| **M9b.4c** | **Linux-Build-Eingaben für den eigenen Kern (`linux/`)** | DTS @0x80000000 + SBI-Konsole + rv32ima-ohne-C + Buildroot-defconfig. **Erkenntnis: Buildroot RV32 = nur glibc (zu groß für 8 MB) → Weg: Kernel + statisches initramfs ohne libc** |
+| M9b.4d | Linux bootet bis /init | UART-Log: Kernel + statisches initramfs ins SDRAM (SPI-Flash-Boot-Chain), on-board |
 
 ## Pragmatischer Rat
 
@@ -145,6 +147,16 @@ MMU/PTW-Hardware und ist ein deutlich näheres Ziel als volles Sv32-Linux.
   (fmax 38 MHz > 27 MHz). Bauen: `./build_sdram_board.sh` (**ohne**
   `--vopt ioreg_in_iob` – bekannter Bug). SDRAM-Silizium nur am Board prüfbar.
 
+- `test_sbi_linux.c` + `sim_sbi_linux.sh` – **Linux-taugliche SBI (M9b.4b)**: der
+  OpenSBI-Ersatz aus Eigencode. Voller M-Mode-Kontext-Trampolin mit eigenem
+  M-Stack ruft den C-Dispatcher `sbi_c`: SBI v0.2 Base (spec_version, probe), TIME
+  (absoluter Timer), IPI, RFENCE, HSM, SRST + Legacy-Konsole/Timer. Verifiziert
+  8/8 durch einen S-Mode-Testkern unter MMU, der alle SBI-Rückgaben prüft.
+- `linux/` – **Linux-Build-Eingaben (M9b.4c)** für den eigenen Kern: `eigenkern.dts`
+  (Speicher @0x80000000, SBI-Konsole, rv32ima-ohne-C, timebase 27 MHz),
+  `linux-fragment.config`, `eigenkern_defconfig`, `build-eigenkern-linux.sh`,
+  `README.md`. Enthält die Erkenntnis, dass Buildroot für RV32 nur glibc bietet
+  (zu groß für 8 MB) und den revidierten Weg (Kernel + statisches initramfs).
 - `test_m9b4.c` + `sim_m9b4.sh` – **bootfähige Runtime (M9b.4a)**: eigene M-Mode-
   SBI (console putchar/getchar, set_timer, shutdown; Dispatch über `a7`) springt
   per `mret` nach S-Mode (a0=hartid, a1=dtb – Linux-Konvention). Der S-Mode-

@@ -1,0 +1,5 @@
+# Buildroot-Clone und Build-Artefakte (regenerierbar, nicht committen)
+buildroot-*/
+build.log
+*.elf
+*.bin

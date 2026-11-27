@@ -1,0 +1,45 @@
+/dts-v1/;
+// Device-Tree für den EIGENEN RISC-V-SoC (soc_sdram_board) auf dem Tang Nano 20K.
+// Passend zu: rv32ima + Sv32-MMU, 8 MB SDRAM ab 0x80000000, Konsole über SBI
+// (kein Linux-Treiber für den Custom-UART nötig – hvc0 / earlycon=sbi).
+// Der S-Mode-Timer läuft über die SBI-TIME-Schnittstelle (set_timer), daher
+// KEIN CLINT-Node nötig; nur timebase-frequency (= mtime-Takt = 27 MHz).
+/ {
+    #address-cells = <1>;
+    #size-cells = <1>;
+    compatible = "nanosipeed,eigenkern";
+    model = "NanoSipeed Tang Nano 20K (eigener RV32IMA-Kern)";
+
+    chosen {
+        // Konsole komplett über SBI (hvc0). earlycon=sbi gibt schon vor dem
+        // Treiber-Start aus. rdinit startet das initramfs-/init direkt.
+        bootargs = "console=hvc0 earlycon=sbi rdinit=/init keep_bootcon loglevel=8";
+    };
+
+    cpus {
+        #address-cells = <1>;
+        #size-cells = <0>;
+        timebase-frequency = <27000000>;   // mtime zählt 1/Takt @ 27 MHz
+
+        cpu0: cpu@0 {
+            device_type = "cpu";
+            compatible = "riscv";
+            reg = <0>;
+            riscv,isa = "rv32ima";          // OHNE C! Kern kann keine Compressed-Befehle
+            mmu-type = "riscv,sv32";
+            clock-frequency = <27000000>;
+
+            cpu0_intc: interrupt-controller {
+                #interrupt-cells = <1>;
+                interrupt-controller;
+                compatible = "riscv,cpu-intc";
+            };
+        };
+    };
+
+    // 8 MB SDRAM des Tang Nano 20K, ab 0x80000000 (Linux-RAM-Basis)
+    memory@80000000 {
+        device_type = "memory";
+        reg = <0x80000000 0x00800000>;      // 8 MiB
+    };
+};
