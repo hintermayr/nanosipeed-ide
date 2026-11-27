@@ -8,13 +8,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 # Reihenfolge der Kapitel
 ORDER = ["00-index",
-         "01-einleitung","02-fpga-grundlagen","03-verilog-crashkurs","04-toolchain",
+         "01-einleitung","01b-board-detail","02-fpga-grundlagen","03-verilog-crashkurs","04-toolchain",
          "05-prozessor-grundlagen","06-riscv-isa",
          "07-rv32i-kern","08-m-extension","09-a-extension","10-privilegien-csr-traps",
          "11-mmu-sv32","12-clint-plic","13-sdram","14-soc-top",
          "15-bare-metal","16-sbi","17-boot-chain",
          "18-linux-anforderungen","19-kernel-bauen","20-linux-boot-intern","21-debugging-ausblick",
          "V1-datenpfad-detail","V2-mmu-walk-beispiel","V3-sdram-timing","V4-sbi-aufruf-detail",
+         "S1-werkzeuge-ide","S2-ide-bedienen","S3-kern-simulieren","S4-bitstream-board",
+         "S5-linux-selbst-bauen","S6-micropython",
+         "E1-can-canopen","E2-pwm-spi-i2c-i2s","E3-grafik-tastatur-sd",
          "A-befehlsreferenz","B-speicherkarte","C-fehlerkatalog","D-glossar"]
 
 MERMAID_RE = re.compile(r"```mermaid\n(.*?)\n```", re.DOTALL)
@@ -74,7 +77,7 @@ MERMAID_JS = """
 """
 
 doc = f"""<!doctype html><html lang="de"><head><meta charset="utf-8">
-<title>Vom Transistor zum Linux-Prompt</title><style>{CSS}</style></head>
+<title>Vom Transistor zum Linux - ich baue meinen Prozessor selbst (von Mammut)</title><style>{CSS}</style></head>
 <body>{''.join(parts)}{MERMAID_JS}</body></html>"""
 
 out_html = os.path.join(HERE, "buch.html")
@@ -82,7 +85,7 @@ open(out_html, "w", encoding="utf-8").write(doc)
 print("HTML geschrieben:", out_html, f"({len(doc)//1024} KB)")
 
 # HTML -> PDF via headless Chrome
-out_pdf = os.path.join(HERE, "Vom-Transistor-zum-Linux-Prompt.pdf")
+out_pdf = os.path.join(HERE, "Vom-Transistor-zum-Linux.pdf")
 chrome = next((c for c in ["google-chrome","google-chrome-stable","chromium","chromium-browser"]
                if subprocess.run(["which",c],capture_output=True).returncode==0), None)
 if not chrome:

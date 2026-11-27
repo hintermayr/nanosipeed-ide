@@ -1,7 +1,10 @@
-# Vom Transistor zum Linux-Prompt
-### Ein komplett selbst gebauter RISC-V-Computer auf dem Tang Nano 20K
+# Vom Transistor zum Linux
+### oder: ich baue meinen Prozessor selbst
+#### Ein komplett selbst gebauter RISC-V-Computer auf dem Tang Nano 20K
 
-**Superdetaillierte Dokumentation & Lehrbuch**
+**von Mammut**
+
+*Superdetailliertes Lehrbuch & Schritt-für-Schritt-Anleitung zum Selbermachen*
 
 ---
 
@@ -36,6 +39,7 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 
 ### Teil I – Grundlagen (Background-Know-how)
 1. [Einleitung & Projektüberblick](01-einleitung.md)
+1b. [Das Tang Nano 20K im Detail (Board, Schaltplan, Daten)](01b-board-detail.md)
 2. [Wie ein FPGA funktioniert](02-fpga-grundlagen.md)
 3. [Digitale Logik & Verilog-Crashkurs](03-verilog-crashkurs.md)
 4. [Die Open-Source-FPGA-Toolchain](04-toolchain.md)
@@ -68,6 +72,19 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 - [V2. Sv32-Übersetzung Schritt für Schritt](V2-mmu-walk-beispiel.md)
 - [V3. SDRAM-Timing im Detail](V3-sdram-timing.md)
 - [V4. Ein SBI-Aufruf Takt für Takt](V4-sbi-aufruf-detail.md)
+
+### Teil VI – Selbermachen: Schritt für Schritt
+- [S1. Werkzeuge installieren & die NanoSipeed IDE](S1-werkzeuge-ide.md)
+- [S2. Die NanoSipeed IDE bedienen](S2-ide-bedienen.md)
+- [S3. Den eigenen Kern simulieren (M1–M9 nachstellen)](S3-kern-simulieren.md)
+- [S4. Vom Kern zum Bitstream aufs Board](S4-bitstream-board.md)
+- [S5. Linux komplett selbst bauen und booten](S5-linux-selbst-bauen.md)
+- [S6. MicroPython bauen und aufspielen](S6-micropython.md)
+
+### Teil VII – Erweiterungen (Peripherien & Stacks)
+- [E1. CAN-Bus & CANopen-Stack](E1-can-canopen.md)
+- [E2. PWM, SPI, I2C, I2S (Hardware + Treiber)](E2-pwm-spi-i2c-i2s.md)
+- [E3. Grafik (HDMI/DVI), Tastatur, SD-Karte, Ethernet – Stand & Wege](E3-grafik-tastatur-sd.md)
 
 ### Anhänge
 - [A. RISC-V-Befehlsreferenz (das Nötigste)](A-befehlsreferenz.md)
