@@ -46,7 +46,12 @@ Page-Table-Walker) – plus einen **SDRAM-Controller** für die 8 MB des Boards.
 | **M6 ✅** | **CLINT + PLIC — FERTIG (`clint.v`, `plic.v`)** | **selbstprüfend 3/3: Timer- (0x80000007), Software- (…003) und externer PLIC-IRQ (…00b) mit Claim/Complete, `sim_m6.sh`** |
 | **M7 ✅** | **SDR-SDRAM-Controller — FERTIG (`sdram.v`)** | **funktional gegen Modell (`sdram_model.v`): PASS 26/26 Schreib/Lese über Bänke/Zeilen/Spalten + Auto-Refresh, `sim_m7.sh`** (Geometrie/Timing für echtes GW2AR-Die noch anzupassen) |
 | **M8 ✅** | **M-Mode-Runtime (Mini-SBI) + SBI-Schnittstelle — FERTIG (`test_m8.c`)** | **in Sim: SBI-Konsole + set_timer, M→S-Sprung, Maschinen→Supervisor-Timer-Weiterleitung, `sim_m8.sh`** (echtes OpenSBI = Austauschbaustein für M9) |
-| M9 | Linux bootet bis BusyBox-Prompt | UART-Log (Image aus Variante B) |
+| **M9a ✅** | **Integrierter, synthetisierbarer SoC-Top — FERTIG (`soc_linux_top.v`)**: CPU + Boot-BRAM + UART + CLINT + PLIC + SDRAM + 32↔16-Brücke | **End-zu-End in Sim 11/11 (`sim_m9.sh`): UART-Konsole über echten TX-Pin, SDRAM-Vollwort + Byte-RMW über die Brücke, CLINT-Timer-IRQ; Yosys `synth_gowin` fehlerfrei, Logik ~5,6k LUT4 (passt in GW2AR-18)** |
+| **M9b.1 ✅** | **Flashbarer Bitstream des eigenen Kerns — FERTIG (`soc_core_board.v` + `build_board.sh`)**: CPU + BRAM + UART + CLINT + PLIC + GPIO/LEDs auf dem Tang Nano 20K (ohne externen SDRAM) | **voller Flow yosys→nextpnr→gowin_pack → `soc_core_board.fs`; passt: LUT4 5758/20736 (27 %), BSRAM 8/46, fmax 36,5 MHz > 27 MHz. Fabric in Sim verifiziert (`tb_board.v`): Banner + UART-RX-Echo** |
+| **M9b.2 ✅** | **Nativer 32-Bit-SDRAM-Controller für den echten GW2AR-Die — FERTIG (`sdram32.v`)**: 2M×32, byte-genau über DQM (Brücke/RMW entfallen) | **selbstprüfend 25/25 gegen `sdram32_model.v` (`sim_sdram32` via `tb_sdram32.v`): Vollwort über Bänke/Zeilen/Spalten, DQM-Byte-Masken, Refresh-Überleben. SoC-Integration `soc_linux_top32.v` End-zu-End 11/11 (`sim_m9b2.sh`). Synthese fehlerfrei: 32 IOBUF (sd_dq), ~5,5k LUT4** |
+| **M9b.3 ✅** | **Board-Bitstream mit eigenem Kern + eigenem 32-Bit-SDRAM am GW2AR-Die — FERTIG (`soc_sdram_board.v`)**: rPLL (27 MHz + 180°-SDRAM-Takt) + magische SDRAM-Ports | **voller Flow → `riscv_sdram_board.fs`; passt: LUT4 5986/20736 (28 %), BSRAM 8/46, rPLL 1/2, fmax 38,0 MHz > 27 MHz. SDRAM-Silizium nur am Board validierbar (kein Die-Modell in Sim)** |
+| **M9b.4a ✅** | **Bootfähige Runtime: SBI + S-Mode unter Sv32-MMU — FERTIG (`test_m9b4.c`)**: M-Mode-SBI (putchar/getchar/set_timer/shutdown) → mret nach S-Mode (a0=hartid, a1=dtb), S-Mode mit aktiver MMU, I/O nur über SBI, delegierter Supervisor-Timer | **in Sim 3/3 (`sim_m9b4.sh`): M→S-Boot, MMU-Übersetzung VA 0x40000000→PA, SBI-Konsole, SBI set_timer→S-Timer-IRQ, SBI shutdown. Das ist exakt Linux' Laufzeitumgebung** |
+| M9b.4b | Linux bootet bis BusyBox-Prompt | UART-Log (OpenSBI/erweiterte SBI + Kernel+DTB aus Variante B, on-board) |
 
 ## Pragmatischer Rat
 
@@ -94,8 +99,74 @@ MMU/PTW-Hardware und ist ein deutlich näheres Ziel als volles Sv32-Linux.
   über mideleg + mip.STIP). Weist denselben Mechanismus wie OpenSBI nach;
   verifiziert mit `sim_m8.sh`. Für M9 kann die Mini-SBI durch echtes OpenSBI
   ersetzt werden (benötigt dann einen OpenSBI-bekannten UART, z. B. ns16550).
+- `soc_linux_top.v` – **integrierter SoC-Top (M9a)**: führt CPU
+  (`rv32ima_mmu_core`), Boot-BRAM, UART (`uart_tx`/`uart_rx`), CLINT, PLIC und
+  den SDRAM-Controller (`sdram.v`) über eine Bus-Fabric + **32↔16-Brücke**
+  zusammen. Die Brücke macht aus jedem 32-Bit-Zugriff zwei 16-Bit-Transfers;
+  byte-genaue Schreibzugriffe laufen als Read-Modify-Write (Vollwort direkt).
+  Speicherkarte im Dateikopf. Parametrierbar (UART-Teiler, BRAM-Größe, SDRAM-
+  Geometrie/Timing). Synthetisiert mit `synth_gowin` fehlerfrei.
+- `tb_soc_linux.v` + `test_m9soc.c` + `link_m9.ld` – **Verifikation M9a**: Boot-
+  Firmware prüft im BRAM End-zu-End UART-Konsole, SDRAM (Vollwort + Byte-RMW über
+  die Brücke, gegen `sdram_model.v`) und CLINT-Timer-IRQ → „PASS 11/11". Die UART-
+  Ausgabe wird im Testbench über den **echten seriellen TX-Pin** dekodiert.
+  Repro: `./sim_m9.sh`.
 - `rv32ima_skeleton.v` – früheres Start-Skelett (nur Dekodier-Gerüst), durch
   `rv32i_core.v` überholt; bleibt als knapp kommentierte Lernvariante liegen.
+
+- `soc_core_board.v` + `soc_core_board.cst` + `board_boot.c` + `link_board.ld` +
+  `build_board.sh` – **board-fertiger SoC (M9b.1)**: der eigene Kern + BRAM + UART
+  + CLINT + PLIC + GPIO/LEDs, als **flashbarer Bitstream** `soc_core_board.fs`
+  (voller Open-Source-Flow). Power-On-Reset intern, Konsole 115200 8N1, LEDs als
+  Timer-Lauflicht, UART-Echo. Fabric in Sim geprüft (`tb_board.v`). Bauen:
+  `./build_board.sh`; flashen: `openFPGALoader -b tangnano20k soc_core_board.fs`
+  (SRAM) bzw. `-f` (SPI-Flash).
+
+- `sdram32.v` + `sdram32_model.v` + `tb_sdram32.v` – **nativer 32-Bit-SDRAM-
+  Controller (M9b.2)** für den eingebetteten GW2AR-Die (64 Mbit, 4 Bänke,
+  2M×32-Bit, `IO_sdram_dq[31:0]`). Aus `sdram.v` (M7) auf 32-Bit + 4-Bit-DQM
+  verbreitert: byte-genaue Schreibzugriffe laufen direkt über die DQM-Masken
+  (`wmask`), die 32↔16-Brücke und das Read-Modify-Write entfallen. Selbstprüfend
+  25/25 (`iverilog -g2012 tb_sdram32.v sdram32.v sdram32_model.v`).
+- `soc_linux_top32.v` + `tb_soc_linux32.v` + `sim_m9b2.sh` – **SoC-Top mit
+  nativem 32-Bit-SDRAM**: wie `soc_linux_top`, aber ohne Brücke (ein 32-Bit-Bus-
+  zugriff = ein SDRAM-Zugriff, nur ein kleiner Request/Ready-Adapter). Gleiche
+  Boot-Firmware (`test_m9soc.c`), End-zu-End 11/11. Synthese fehlerfrei (32 IOBUF
+  für `sd_dq`, ~5,5k LUT4).
+
+- `soc_sdram_board.v` + `soc_sdram_board.cst` + `board_sdram.c` +
+  `build_sdram_board.sh` – **Board-Top mit eigenem SDRAM (M9b.3)**: eigener Kern
+  (via `soc_linux_top32`) + eigener 32-Bit-Controller (`sdram32`) am eingebetteten
+  GW2AR-Die. rPLL erzeugt den 27-MHz-Systemtakt und einen **180°-phasen-
+  verschobenen SDRAM-Takt** (`O_sdram_clk` ← CLKOUTP). Die SDRAM-Ports
+  (`O_sdram_*`, `IO_sdram_dq[31:0]`, 11-Bit-Adresse) sind „magisch" – **keine CST**.
+  Boot-Firmware `board_sdram.c` testet den SDRAM on-board (Muster über Bänke/
+  Zeilen, UART-Bericht + Heartbeat). Bitstream `../../demos/riscv_sdram_board.fs`
+  (fmax 38 MHz > 27 MHz). Bauen: `./build_sdram_board.sh` (**ohne**
+  `--vopt ioreg_in_iob` – bekannter Bug). SDRAM-Silizium nur am Board prüfbar.
+
+- `test_m9b4.c` + `sim_m9b4.sh` – **bootfähige Runtime (M9b.4a)**: eigene M-Mode-
+  SBI (console putchar/getchar, set_timer, shutdown; Dispatch über `a7`) springt
+  per `mret` nach S-Mode (a0=hartid, a1=dtb – Linux-Konvention). Der S-Mode-
+  „Kernel" baut Sv32-Seitentabellen, schaltet `satp` ein und läuft **übersetzt**;
+  alle I/O laufen **nur über SBI** (keine direkte MMIO, wie ein echter Kernel).
+  Der Maschinen-Timer wird als **Supervisor-Timer-IRQ** an S delegiert. Vereint
+  M5 (MMU) + M6 (CLINT) + M8 (SBI). Verifiziert 3/3 (Nutzt die SoC-TB `tb_m8.v`).
+  Vereinfachung: `set_timer` relativ (M liest `mtime`), damit S die CLINT nicht
+  direkt braucht; echtes SBI ist absolut (Kernel nutzt `rdtime`).
+
+## Weg zum echten Linux-Boot (M9b.4b – braucht Board + Downloads)
+
+Alles, was ohne Board/Downloads geht, steht und ist verifiziert: eigener Kern +
+32-Bit-SDRAM-Controller + rPLL als Board-Bitstream (M9b.3) und die vollständige
+SBI-/S-Mode-/MMU-Laufzeitumgebung (M9b.4a). Für den echten Linux-Boot bleibt:
+1. **SDRAM am Board validieren**: `riscv_sdram_board.fs` flashen, UART-Bericht von
+   `board_sdram.c` prüfen; ggf. CAS-Latenz (CL) und `O_sdram_clk`-Phase justieren.
+2. **SBI erweitern/ersetzen**: die Mini-SBI (M8/M9b.4a) um die von Linux genutzten
+   SBI-Funktionen (Timer absolut via `rdtime`, IPI, rfence, hart-Infos) ergänzen
+   **oder** echtes **OpenSBI** bauen (Repo + `ns16550`-UART an die Konsolenadresse).
+3. **Linux-Image** aus Variante B (`../02-buildkit`, Buildroot) + DTB + rootfs ins
+   SPI-Flash/SD; vom Bootloader nach S-Mode übergeben. UART-Boot-Log prüfen.
 
 ## M1 selbst nachstellen
 

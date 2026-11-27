@@ -14,7 +14,7 @@ nur-eigener-Code, oder echtes Linux.
 | **D** | [`01-minikernel/`](01-minikernel/) | Eigener kooperativer Multitasking-Mini-Kernel auf PicoRV32 | ✅ ja | ✅ **ja, verifiziert** | ❌ nein |
 | **B** | [`02-buildkit/`](02-buildkit/) | Software-Baukasten: baut RISC-V-Linux-Image (Buildroot) | ✅ Scripts | ⚙️ baut lokal | nur mit SoC aus A |
 | **A** | [`03-vexriscv/`](03-vexriscv/) | Linux-fähiger VexRiscv/LiteX-SoC + SDRAM | ❌ externe IP | ⚙️ generieren | ✅ ja (bewährt) |
-| **C** | [`04-eigener-mmu-kern/`](04-eigener-mmu-kern/) | Eigener Linux-fähiger Kern – **M1–M8 (RV32IMA+Zicsr+M/S/U+Sv32+CLINT/PLIC+SDRAM+Mini-SBI) fertig+verifiziert**, nur Linux-Boot (M9) offen | ✅ ja | ⚙️ M1–M8 laufen | Ziel (Linux-Boot) |
+| **C** | [`04-eigener-mmu-kern/`](04-eigener-mmu-kern/) | Eigener Linux-fähiger Kern – **M1–M8 + M9a (integrierter, synthetisierbarer SoC-Top) fertig+verifiziert**, nur echter Linux-Boot (M9b) offen | ✅ ja | ⚙️ M1–M9a laufen | Ziel (Linux-Boot) |
 
 ## Empfohlene Reihenfolge
 
@@ -56,7 +56,12 @@ und trotzdem echtes Multitasking zeigt.
   `sdram.v`/`sdram_model.v` (M7, SDR-SDRAM-Controller, `sim_m7` 26/26 funktional).
   Dazu eine **Mini-SBI** (M8, `test_m8.c`): eigene M-Mode-Runtime mit SBI-
   Schnittstelle (Konsole + Timer) und Maschinen→Supervisor-Timer-Weiterleitung –
-  derselbe Mechanismus wie OpenSBI, in Sim verifiziert. Damit ist die gesamte
-  Hardware- und Firmware-Basis für Linux fertig. Offen ist nur noch der echte
-  **Linux-Boot (M9)**: SoC-Top mit GW2AR-SDRAM, echtes OpenSBI + Kernel/DTB/
-  rootfs aus Variante B on-board bringen.
+  derselbe Mechanismus wie OpenSBI, in Sim verifiziert. Dazu der **integrierte
+  SoC-Top** (M9a, `soc_linux_top.v`): CPU + Boot-BRAM + UART + CLINT + PLIC +
+  SDRAM über eine Bus-Fabric mit **32↔16-Brücke** zusammengeführt, End-zu-End in
+  Sim verifiziert (`sim_m9` → 11/11: UART-Konsole, SDRAM-Vollwort + Byte-RMW,
+  Timer-IRQ) und mit `synth_gowin` fehlerfrei synthetisiert (Logik ~5,6k LUT4,
+  passt in den GW2AR-18). Damit ist die gesamte Hardware- und Firmware-Basis für
+  Linux fertig. Offen ist nur noch der echte **Linux-Boot (M9b)**: echte
+  GW2AR-SDRAM-Timings + BSRAM-Mapping, Bitstream aufs Board, echtes OpenSBI +
+  Kernel/DTB/rootfs aus Variante B on-board bringen.

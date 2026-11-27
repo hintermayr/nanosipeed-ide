@@ -181,3 +181,53 @@ openFPGALoader -b tangnano20k -f demos/soc_hdmi_bitcoin_miner.fs    # SPI-Flash,
 HDMI am Board-HDMI-Anschluss; keine weitere Verdrahtung nötig. Auslastung:
 4159 LUT4 (20 %), 2832 DFF (18 %), 4 BSRAM (8 %), Miner-Takt bis ~85 MHz
 (läuft mit 27 MHz). SHA-256-Kern + Miner in iverilog gegen Block #125552 verifiziert.
+
+## Eigener RISC-V-Kern auf dem Board (`riscv_core_board.fs`)
+
+Der **komplett selbst geschriebene** RISC-V (RV32IMA + Zicsr + M/S/U + Sv32-MMU,
+Linux-fähige ISA) als lauffähiger SoC auf dem Tang Nano 20K: eigene CPU
+(`rv32ima_mmu_core`) + Boot-BRAM + UART-Konsole + CLINT + PLIC + GPIO/LEDs.
+Quelle und Build: [`../linux-baukasten/04-eigener-mmu-kern/`](../linux-baukasten/04-eigener-mmu-kern/)
+(`build_board.sh`, `soc_core_board.v`).
+
+- **UART** 115200 8N1 (ttyUSB1): Banner beim Start, tippt man etwas, echot der Kern
+  es eingerahmt zurück (`[A]`) – beweist den RX-Pfad.
+- **LEDs**: der CLINT-Maschinen-Timer-Interrupt treibt ein Lauflicht (~4 Hz).
+
+Auslastung: **LUT4 5758/20736 (27 %), BSRAM 8/46 (17 %), DFF 1557 (10 %)**,
+fmax 36,5 MHz (läuft mit 27 MHz). Fabric in iverilog verifiziert (`tb_board.v`).
+Dies ist die Hardware-Basis für den Linux-Boot (Milestone M9); der externe
+8-MB-SDRAM (32-Bit-Die) folgt als nächster Schritt.
+
+### Flashen
+
+```bash
+openFPGALoader -b tangnano20k demos/riscv_core_board.fs       # SRAM, flüchtig
+openFPGALoader -b tangnano20k -f demos/riscv_core_board.fs    # SPI-Flash, dauerhaft
+```
+
+UART danach z. B. mit `picocom -b 115200 /dev/ttyUSB1` ansehen.
+
+## Eigener RISC-V + eigener 8-MB-SDRAM (`riscv_sdram_board.fs`)
+
+Erweitert `riscv_core_board` um den **selbst geschriebenen 32-Bit-SDRAM-Controller**
+(`sdram32.v`) am eingebetteten GW2AR-Die (64 Mbit, 2M×32). Damit hat der eigene
+RISC-V-Kern seinen vollen **8-MB-Hauptspeicher** – die Basis für Linux.
+Quelle/Build: [`../linux-baukasten/04-eigener-mmu-kern/`](../linux-baukasten/04-eigener-mmu-kern/)
+(`build_sdram_board.sh`, `soc_sdram_board.v`).
+
+- **rPLL** erzeugt den 27-MHz-Systemtakt und einen 180°-phasenverschobenen
+  SDRAM-Takt. SDRAM-Pins sind „magisch" (keine Constraints nötig).
+- **Boot-Firmware** `board_sdram.c` testet den SDRAM (Muster über Bänke/Zeilen)
+  und meldet das Ergebnis über **UART** (ttyUSB1, 115200): `SDRAM OK …` bzw.
+  `SDRAM FEHLER …`, danach Heartbeat `...`. LED0 = PLL-Lock.
+
+Auslastung: LUT4 5986/20736 (28 %), BSRAM 8/46, rPLL 1/2, fmax 38 MHz (läuft mit
+27 MHz). **Hinweis:** Die SDRAM-Funktion ist nur am echten Board prüfbar (kein
+Die-Modell in der Simulation); ggf. sind CAS-Latenz und `O_sdram_clk`-Phase am
+Board zu justieren.
+
+```bash
+openFPGALoader -b tangnano20k demos/riscv_sdram_board.fs       # SRAM
+openFPGALoader -b tangnano20k -f demos/riscv_sdram_board.fs    # SPI-Flash
+```
