@@ -63,6 +63,12 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 20. [Der Linux-Boot-Vorgang von innen](20-linux-boot-intern.md)
 21. [Debugging, Grenzen und Ausblick](21-debugging-ausblick.md)
 
+### Teil V – Vertiefungen (superdetailliert)
+- [V1. Der Datenpfad Takt für Takt](V1-datenpfad-detail.md)
+- [V2. Sv32-Übersetzung Schritt für Schritt](V2-mmu-walk-beispiel.md)
+- [V3. SDRAM-Timing im Detail](V3-sdram-timing.md)
+- [V4. Ein SBI-Aufruf Takt für Takt](V4-sbi-aufruf-detail.md)
+
 ### Anhänge
 - [A. RISC-V-Befehlsreferenz (das Nötigste)](A-befehlsreferenz.md)
 - [B. Speicherkarte & Register](B-speicherkarte.md)

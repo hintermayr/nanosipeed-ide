@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+# build-pdf.py – baut aus den Markdown-Kapiteln ein einziges PDF.
+# MD -> HTML (python-markdown) mit Mermaid-Diagrammen (mermaid.js) -> PDF (headless Chrome).
+import os, re, sys, html, subprocess, glob
+import markdown
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+# Reihenfolge der Kapitel
+ORDER = ["00-index",
+         "01-einleitung","02-fpga-grundlagen","03-verilog-crashkurs","04-toolchain",
+         "05-prozessor-grundlagen","06-riscv-isa",
+         "07-rv32i-kern","08-m-extension","09-a-extension","10-privilegien-csr-traps",
+         "11-mmu-sv32","12-clint-plic","13-sdram","14-soc-top",
+         "15-bare-metal","16-sbi","17-boot-chain",
+         "18-linux-anforderungen","19-kernel-bauen","20-linux-boot-intern","21-debugging-ausblick",
+         "V1-datenpfad-detail","V2-mmu-walk-beispiel","V3-sdram-timing","V4-sbi-aufruf-detail",
+         "A-befehlsreferenz","B-speicherkarte","C-fehlerkatalog","D-glossar"]
+
+MERMAID_RE = re.compile(r"```mermaid\n(.*?)\n```", re.DOTALL)
+
+def convert(md_text):
+    # Mermaid-Bloecke herausnehmen (sonst wuerde fenced_code sie als Code rendern)
+    blocks = []
+    def stash(m):
+        blocks.append(m.group(1))
+        return f"\n@@MERMAID{len(blocks)-1}@@\n"
+    md_text = MERMAID_RE.sub(stash, md_text)
+    htmlbody = markdown.markdown(md_text, extensions=["tables","fenced_code","toc","attr_list","sane_lists"])
+    # Platzhalter durch <pre class="mermaid"> ersetzen (Inhalt escaped -> textContent = Rohtext)
+    for i, b in enumerate(blocks):
+        htmlbody = htmlbody.replace(f"<p>@@MERMAID{i}@@</p>",
+                                    f'<pre class="mermaid">{html.escape(b)}</pre>')
+    return htmlbody
+
+parts = []
+for name in ORDER:
+    path = os.path.join(HERE, name + ".md")
+    if not os.path.exists(path):
+        print("WARN fehlt:", name, file=sys.stderr); continue
+    parts.append('<section class="chapter">' + convert(open(path, encoding="utf-8").read()) + '</section>')
+
+CSS = """
+@page { size: A4; margin: 18mm 15mm 16mm 15mm; }
+body { font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 10.5pt; line-height: 1.45; color:#111; }
+h1 { font-size: 20pt; color:#1a3a6b; border-bottom:2px solid #1a3a6b; padding-bottom:4px; margin-top:0; }
+h2 { font-size: 14pt; color:#1a3a6b; margin-top:1.2em; }
+h3 { font-size: 11.5pt; color:#294e82; }
+section.chapter { page-break-before: always; }
+section.chapter:first-child { page-break-before: avoid; }
+pre { background:#f5f6f8; border:1px solid #dde; border-radius:4px; padding:7px 9px;
+      font-family:'DejaVu Sans Mono','Courier New',monospace; font-size:7.6pt; line-height:1.15;
+      white-space:pre; overflow:hidden; }
+code { font-family:'DejaVu Sans Mono',monospace; font-size:8.5pt; background:#eef; padding:0 2px; }
+pre code { background:none; font-size:7.6pt; padding:0; }
+pre.mermaid { background:#fff; border:none; text-align:center; white-space:normal; }
+table { border-collapse:collapse; width:100%; font-size:9pt; margin:0.6em 0; }
+th,td { border:1px solid #ccd; padding:3px 6px; text-align:left; vertical-align:top; }
+th { background:#eaeef5; }
+blockquote { border-left:4px solid #1a3a6b; margin:0.6em 0; padding:2px 10px; background:#f3f6fb; color:#333; }
+a { color:#1a3a6b; text-decoration:none; }
+img,svg { max-width:100%; }
+"""
+
+MERMAID_JS = """
+<script type="module">
+  import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.esm.min.mjs';
+  mermaid.initialize({ startOnLoad: true, theme: 'neutral', securityLevel: 'loose',
+                       flowchart:{useMaxWidth:true}, themeVariables:{fontSize:'14px'} });
+  window.__mermaidDone = false;
+  await mermaid.run();
+  window.__mermaidDone = true;
+</script>
+"""
+
+doc = f"""<!doctype html><html lang="de"><head><meta charset="utf-8">
+<title>Vom Transistor zum Linux-Prompt</title><style>{CSS}</style></head>
+<body>{''.join(parts)}{MERMAID_JS}</body></html>"""
+
+out_html = os.path.join(HERE, "buch.html")
+open(out_html, "w", encoding="utf-8").write(doc)
+print("HTML geschrieben:", out_html, f"({len(doc)//1024} KB)")
+
+# HTML -> PDF via headless Chrome
+out_pdf = os.path.join(HERE, "Vom-Transistor-zum-Linux-Prompt.pdf")
+chrome = next((c for c in ["google-chrome","google-chrome-stable","chromium","chromium-browser"]
+               if subprocess.run(["which",c],capture_output=True).returncode==0), None)
+if not chrome:
+    print("Kein Chrome gefunden – HTML liegt vor, bitte manuell drucken.", file=sys.stderr); sys.exit(2)
+cmd = [chrome, "--headless=new", "--disable-gpu", "--no-sandbox",
+       "--virtual-time-budget=40000", "--run-all-compositor-stages-before-draw",
+       "--no-pdf-header-footer", f"--print-to-pdf={out_pdf}", "file://"+out_html]
+r = subprocess.run(cmd, capture_output=True, text=True)
+if r.returncode != 0 or not os.path.exists(out_pdf):
+    # Fallback: aeltere Chrome-Flagsyntax
+    cmd2 = [chrome, "--headless", "--disable-gpu", "--no-sandbox",
+            "--virtual-time-budget=40000", f"--print-to-pdf={out_pdf}", "file://"+out_html]
+    r = subprocess.run(cmd2, capture_output=True, text=True)
+if os.path.exists(out_pdf):
+    print("PDF fertig:", out_pdf, f"({os.path.getsize(out_pdf)//1024} KB)")
+else:
+    print("PDF fehlgeschlagen:", r.stderr[-800:], file=sys.stderr); sys.exit(1)
