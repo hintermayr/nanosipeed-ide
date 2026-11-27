@@ -1,0 +1,162 @@
+/* boot_linux.c – M-Mode-Boot-Firmware fuer den echten Linux-Boot (M9b.4d).
+   = Linux-taugliche SBI (wie test_sbi_linux.c) + UART-Kernel-Loader.
+   Laeuft im Boot-BRAM. Ablauf:
+     1) SBI-Runtime einrichten (Trap-Handler, Delegation),
+     2) Kernel-Image + DTB ueber UART ins SDRAM laden (Host schickt sie),
+     3) per mret nach S-Mode an den Kernel-Eintrittspunkt springen
+        (a0 = hartid, a1 = DTB-Adresse) – Linux-Boot-Konvention.
+   Danach bedient die SBI die ecalls des laufenden Kernels (Konsole/Timer/...).
+
+   Lade-Layout im 8-MB-SDRAM (0x80000000..0x807FFFFF): die SBI sitzt im BRAM
+   (nicht im SDRAM), darum ist das komplette SDRAM frei fuer Linux. Kernel-Image
+   an den RAM-Anfang 0x80000000 (2 MB-aligned), DTB ganz oben @ 0x807F0000.
+   march=rv32ima_zicsr. Einstieg main() (M-Mode). */
+
+enum { R_RA=0,R_T1,R_T2,R_A0,R_A1,R_A2,R_A3,R_A4,R_A5,R_A6,R_A7,R_T3,R_T4,R_T5,R_T6,R_T0,R_SP };
+volatile unsigned mctx[20];
+unsigned m_stack[512];
+
+#define EXT_BASE  0x10u
+#define EXT_TIME  0x54494D45u
+#define EXT_IPI   0x735049u
+#define EXT_RFNC  0x52464E43u
+#define EXT_HSM   0x48534Du
+#define EXT_SRST  0x53525354u
+#define SBI_OK          0
+#define SBI_ERR_NOTSUP (-2)
+
+#define UART_TX   0x02000008u
+#define UART_STAT 0x0200000Cu
+#define UART_RX   0x02000014u
+#define MTIMECMP  0x02014000u
+
+#define KERNEL_LOAD 0x80000000u
+#define DTB_LOAD    0x807F0000u
+
+static inline void muart_putc(unsigned c){
+    volatile unsigned *st=(volatile unsigned*)UART_STAT;
+    while((*st)&1u){}
+    *(volatile unsigned*)UART_TX = c&0xFFu;
+}
+static void muart_puts(const char*s){ while(*s) muart_putc(*s++); }
+static unsigned muart_getc(void){
+    volatile unsigned *st=(volatile unsigned*)UART_STAT;
+    while(!((*st)&2u)){}
+    return (*(volatile unsigned*)UART_RX)&0xFFu;
+}
+static void mset_timer(unsigned lo, unsigned hi){
+    volatile unsigned *cmp=(volatile unsigned*)MTIMECMP;
+    cmp[1]=0xFFFFFFFFu; cmp[0]=lo; cmp[1]=hi;
+    __asm__ volatile("csrs mie,%0"::"r"(0x80u));
+    __asm__ volatile("csrc mip,%0"::"r"(0x20u));
+}
+
+/* ---- SBI-Dispatcher (identisch zu test_sbi_linux.c) ---- */
+void sbi_c(void){
+    unsigned eid=mctx[R_A7], fid=mctx[R_A6];
+    unsigned a0=mctx[R_A0], a1=mctx[R_A1];
+    long err=SBI_OK, val=0;
+    switch(eid){
+    case 1: muart_putc(a0); mctx[R_A0]=0; return;
+    case 2: { volatile unsigned *st=(volatile unsigned*)UART_STAT;
+        if((*st)&2u) mctx[R_A0]=(*(volatile unsigned*)UART_RX)&0xFFu;
+        else mctx[R_A0]=(unsigned)-1; return; }
+    case 0: mset_timer(a0,a1); mctx[R_A0]=0; return;
+    case 8: muart_putc('$'); for(;;) __asm__ volatile("wfi");
+    case EXT_BASE:
+        switch(fid){
+        case 0: val=0x00000002; break;
+        case 1: val=0x4E53; break;
+        case 2: val=1; break;
+        case 3: val=(a0==EXT_TIME||a0==EXT_IPI||a0==EXT_RFNC||a0==EXT_HSM||
+                     a0==EXT_SRST||a0==EXT_BASE||a0==0||a0==1||a0==2||a0==8)?1:0; break;
+        default: val=0; break;
+        } break;
+    case EXT_TIME: if(fid==0) mset_timer(a0,a1); else err=SBI_ERR_NOTSUP; break;
+    case EXT_IPI: break;
+    case EXT_RFNC: __asm__ volatile("sfence.vma"); break;
+    case EXT_HSM: if(fid==2) val=0; else err=SBI_ERR_NOTSUP; break;
+    case EXT_SRST: muart_putc('$'); for(;;) __asm__ volatile("wfi");
+    default: err=SBI_ERR_NOTSUP; break;
+    }
+    mctx[R_A0]=(unsigned)err; mctx[R_A1]=(unsigned)val;
+}
+
+__asm__(
+".globl m_trap\n"
+"m_trap:\n"
+"  csrrw t0, mscratch, t0\n"
+"  sw ra,0(t0)\n sw t1,4(t0)\n sw t2,8(t0)\n"
+"  sw a0,12(t0)\n sw a1,16(t0)\n sw a2,20(t0)\n sw a3,24(t0)\n"
+"  sw a4,28(t0)\n sw a5,32(t0)\n sw a6,36(t0)\n sw a7,40(t0)\n"
+"  sw t3,44(t0)\n sw t4,48(t0)\n sw t5,52(t0)\n sw t6,56(t0)\n sw sp,64(t0)\n"
+"  csrr t1, mscratch\n sw t1,60(t0)\n csrw mscratch, t0\n"
+"  csrr t1, mcause\n bltz t1, mt_irq\n"
+"  la sp, m_stack\n li t1, 2048\n add sp, sp, t1\n"
+"  call sbi_c\n la t0, mctx\n"
+"  csrr t1, mepc\n addi t1,t1,4\n csrw mepc, t1\n"
+"  lw ra,0(t0)\n lw t2,8(t0)\n"
+"  lw a0,12(t0)\n lw a1,16(t0)\n lw a2,20(t0)\n lw a3,24(t0)\n"
+"  lw a4,28(t0)\n lw a5,32(t0)\n lw a6,36(t0)\n lw a7,40(t0)\n"
+"  lw t3,44(t0)\n lw t4,48(t0)\n lw t5,52(t0)\n lw t6,56(t0)\n"
+"  lw sp,64(t0)\n lw t1,4(t0)\n lw t0,60(t0)\n mret\n"
+"mt_irq:\n"
+"  andi t1, t1, 0xff\n li t2, 7\n bne t1, t2, mt_idone\n"
+"  li t1, 0x80\n csrc mie, t1\n li t1, 0x20\n csrs mip, t1\n"
+"mt_idone:\n"
+"  la t0, mctx\n"
+"  lw ra,0(t0)\n lw t1,4(t0)\n lw t2,8(t0)\n"
+"  lw a0,12(t0)\n lw a1,16(t0)\n lw a2,20(t0)\n lw a3,24(t0)\n"
+"  lw a4,28(t0)\n lw a5,32(t0)\n lw a6,36(t0)\n lw a7,40(t0)\n"
+"  lw t3,44(t0)\n lw t4,48(t0)\n lw t5,52(t0)\n lw t6,56(t0)\n"
+"  lw sp,64(t0)\n lw t0,60(t0)\n mret\n"
+);
+extern void m_trap(void);
+
+#define CSRR(csr)   ({unsigned r; __asm__ volatile("csrr %0,"#csr:"=r"(r)); r;})
+#define CSRW(csr,v) __asm__ volatile("csrw "#csr",%0"::"r"(v))
+
+/* 4-Byte-Laengenwort (little-endian) ueber UART lesen */
+static unsigned read_u32(void){
+    unsigned b0=muart_getc(), b1=muart_getc(), b2=muart_getc(), b3=muart_getc();
+    return b0 | (b1<<8) | (b2<<16) | (b3<<24);
+}
+/* n Bytes ueber UART an dst empfangen (direkt ins SDRAM).
+   WICHTIG: hier NICHTS senden – der Custom-UART hat kein FIFO, ein TX-putc wuerde
+   waehrend seiner ~87 us ankommende RX-Bytes verschlucken. Fortschritt zeigt der
+   Host. Reine, moeglichst enge Empfangsschleife. */
+static void recv(unsigned char *dst, unsigned n){
+    unsigned i;
+    for(i=0;i<n;i++) dst[i]=(unsigned char)muart_getc();
+}
+
+/* ---- M-Mode: Kernel+DTB laden, dann nach S-Mode springen ---- */
+void load_and_boot(void){
+    unsigned ksz, dsz;
+    muart_puts("\r\nNSBI (eigene SBI) bereit.\r\n");
+    muart_puts("SENDKERNEL\r\n");            /* Host wartet auf diese Zeile */
+
+    ksz = read_u32();                        /* Kernel-Groesse */
+    dsz = read_u32();                        /* DTB-Groesse */
+    recv((unsigned char*)KERNEL_LOAD, ksz);
+    recv((unsigned char*)DTB_LOAD,    dsz);
+
+    muart_puts("\r\nGeladen. Starte Linux (S-Mode)...\r\n");
+
+    /* nach S-Mode: MPP=S, mepc=Kernel, a0=hartid, a1=DTB */
+    { unsigned ms=CSRR(mstatus); ms=(ms&~0x1800u)|0x0800u; CSRW(mstatus,ms); }
+    CSRW(mepc, KERNEL_LOAD);
+    { register unsigned a0r __asm__("a0")=0u;            /* hartid */
+      register unsigned a1r __asm__("a1")=DTB_LOAD;      /* dtb phys */
+      __asm__ volatile("mret"::"r"(a0r),"r"(a1r)); }
+    for(;;){}
+}
+
+void main(void){
+    CSRW(mscratch,(unsigned)mctx);
+    CSRW(mtvec,(unsigned)&m_trap);
+    CSRW(mideleg,0x222);        /* SSIP(1)+STIP(5)+SEIP(9) an S delegieren */
+    CSRW(medeleg,(1u<<12)|(1u<<13)|(1u<<15)|(1u<<8)|(1u<<0)|(1u<<3));
+    load_and_boot();
+    for(;;){}
+}

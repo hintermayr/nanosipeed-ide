@@ -48,8 +48,8 @@ module soc_sdram_board #(
     rPLL #(
         .FCLKIN("27"),
         .IDIV_SEL(0),       // /1
-        .FBDIV_SEL(0),      // x1  -> 27 MHz
-        .ODIV_SEL(16),      // VCO = 27*1*16 = 432 MHz (im gültigen Bereich)
+        .FBDIV_SEL(0),      // x1  -> CLKOUT = 27 MHz
+        .ODIV_SEL(32),      // VCO = 27*32 = 864 MHz (gültig: 500-1250 MHz)
         .PSDA_SEL("1000"),  // CLKOUTP um 180° verschoben (SDRAM-Abtasttakt)
         .DYN_SDIV_SEL(2),
         .DEVICE("GW1N-9C")

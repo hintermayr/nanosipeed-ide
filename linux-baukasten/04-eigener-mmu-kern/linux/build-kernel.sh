@@ -10,15 +10,18 @@ TC="${TC:-$HOME/oss-cad-suite/bin}"
 KVER="${KVER:-6.6.52}"
 KDIR="linux-${KVER}"
 KURL="https://cdn.kernel.org/pub/linux/kernel/v6.x/${KDIR}.tar.xz"
-CROSS="${TC}/riscv-none-elf-"
+# Kernel: Linux-gerichtete Toolchain (baut die vDSO; kompiliert rv32ima).
+KCROSS="${KCROSS:-riscv64-linux-gnu-}"
+# /init: bare-metal-Toolchain reicht (statisch, -nostdlib, keine libc noetig).
+ICROSS="${ICROSS:-${TC}/riscv-none-elf-}"
 export PATH="$TC:$PATH"
 JOBS="$(nproc)"
 
 # /init bauen (statisch, ohne libc)
 echo "== /init bauen =="
-"${CROSS}gcc" -march=rv32ima -mabi=ilp32 -Os -ffreestanding -nostdlib -static -fno-pic \
+"${ICROSS}gcc" -march=rv32ima -mabi=ilp32 -Os -ffreestanding -nostdlib -static -fno-pic \
     -o init init.c
-"${CROSS}strip" init
+"${ICROSS}strip" init
 echo "   /init: $(wc -c < init) Bytes"
 
 # Kernel-Quelle holen
@@ -35,7 +38,7 @@ sed "s#REPLACE_INITRAMFS_LIST#${HERE}/${KDIR}/.initramfs.list#" kernel-fragment.
     > "${KDIR}/.eigen-fragment.config"
 
 cd "$KDIR"
-export ARCH=riscv CROSS_COMPILE="$CROSS"
+export ARCH=riscv CROSS_COMPILE="$KCROSS"
 
 echo "== Basis: rv32_defconfig =="
 make rv32_defconfig
