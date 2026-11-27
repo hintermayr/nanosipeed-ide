@@ -59,7 +59,11 @@ module soc_linux_top32 #(
     uart_tx #(.DIVISOR(UART_DIV)) u_tx (.clk(clk), .start(utx_start), .data(utx_byte), .tx(uart_txd), .busy(utx_busy));
     wire [7:0] urx_byte; wire urx_ready;
     uart_rx #(.DIVISOR(UART_DIV)) u_rx (.clk(clk), .rx(uart_rxd), .data(urx_byte), .ready(urx_ready));
-    reg [7:0] rx_data; reg rx_valid;
+    // 16-tiefer RX-FIFO: entkoppelt Empfang vom CPU-Lesen (Echo blockiert sonst RX)
+    reg [7:0] rxfifo[0:15];
+    reg [3:0] rxw=0, rxr=0; reg [4:0] rxcount=0;
+    wire rx_has  = (rxcount != 5'd0);
+    wire rx_full = (rxcount == 5'd16);
 
     // CLINT / PLIC
     wire        clint_wen = is_clint && sc_access && is_write;
@@ -71,7 +75,7 @@ module soc_linux_top32 #(
     wire [31:0] plic_rdata;
     plic u_plic (.clk(clk), .resetn(resetn), .ren(plic_ren), .wen(plic_wen),
                  .addr(mem_addr), .wdata(mem_wdata), .rdata(plic_rdata),
-                 .src({6'b0, rx_valid}), .meip(irq_ext));
+                 .src({6'b0, rx_has}), .meip(irq_ext));
 
     // Boot-BRAM (eigener Block mit unbedingtem registriertem Leseport -> BSRAM)
     (* syn_ramstyle = "block_ram" *)
@@ -92,21 +96,26 @@ module soc_linux_top32 #(
 
     // Einzeltakt-Antworten (Nicht-BRAM-Slaves)
     reg        sc_ready, sel_ram; reg [31:0] sc_rdata;
+    wire do_pop = sc_access && !is_write && is_urx && rx_has;   // CPU liest UART_RX
     always @(posedge clk) begin
         sc_ready <= 1'b0; utx_start <= 1'b0;
-        if (urx_ready) begin rx_data <= urx_byte; rx_valid <= 1'b1; end
-        if (!resetn) begin rx_valid <= 1'b0; end
-        else if (sc_access) begin
-            sc_ready <= 1'b1; sel_ram <= is_ram;
-            if (is_write) begin
-                if (is_utx) begin utx_byte <= mem_wdata[7:0]; utx_start <= 1'b1; end
-                // BRAM-Schreiben läuft über ram_we im BRAM-Block.
-            end else begin
-                if      (is_clint) sc_rdata <= clint_rdata;
-                else if (is_plic)  sc_rdata <= plic_rdata;
-                else if (is_ustat) sc_rdata <= {30'b0, rx_valid, utx_busy};
-                else if (is_urx)   begin sc_rdata <= {24'b0, rx_data}; rx_valid <= 1'b0; end
-                else               sc_rdata <= 32'd0;
+        if (!resetn) begin rxw<=0; rxr<=0; rxcount<=0; end
+        else begin
+            // FIFO befüllen (ankommendes Byte) und leeren (CPU-Lesen) – ggf. gleichzeitig
+            if (urx_ready && !rx_full) begin rxfifo[rxw] <= urx_byte; rxw <= rxw + 4'd1; end
+            if (do_pop) rxr <= rxr + 4'd1;
+            rxcount <= rxcount + ((urx_ready && !rx_full) ? 5'd1 : 5'd0) - (do_pop ? 5'd1 : 5'd0);
+            if (sc_access) begin
+                sc_ready <= 1'b1; sel_ram <= is_ram;
+                if (is_write) begin
+                    if (is_utx) begin utx_byte <= mem_wdata[7:0]; utx_start <= 1'b1; end
+                end else begin
+                    if      (is_clint) sc_rdata <= clint_rdata;
+                    else if (is_plic)  sc_rdata <= plic_rdata;
+                    else if (is_ustat) sc_rdata <= {30'b0, rx_has, utx_busy};
+                    else if (is_urx)   sc_rdata <= {24'b0, rxfifo[rxr]};   // Kopf des FIFO
+                    else               sc_rdata <= 32'd0;
+                end
             end
         end
     end
