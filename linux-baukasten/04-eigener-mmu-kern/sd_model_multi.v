@@ -76,7 +76,7 @@ module sd_model_multi #(parameter BLOCKS = 64) (
 
     task decode(input [7:0] last); begin
         cmd_idx = cmdb[0] & 8'h3F;
-        cmd_arg = {cmdb[1], cmdb[2], cmdb[3], last};
+        cmd_arg = {cmdb[1], cmdb[2], cmdb[3], cmdb[4]};   // Arg = Kommandobyte 1..4 (nicht die CRC!)
         setup_response;
     end endtask
 endmodule

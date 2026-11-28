@@ -71,6 +71,11 @@ void sbi_c(void){
     unsigned eid=mctx[R_A7], fid=mctx[R_A6];
     unsigned a0=mctx[R_A0], a1=mctx[R_A1];
     long err=SBI_OK, val=0;
+    /* DIAGNOSE: beim allerersten ecall einmalig melden, dass der Kernel die SBI
+       erreicht hat (zeigt, ob er bis zur Konsolen-Init kommt). */
+    static int first = 1;
+    if (first) { first = 0;
+        muart_puts("\r\n[SBI: erster ecall eid="); muart_puthex(eid); muart_puts("]\r\n"); }
     switch(eid){
     case 1: muart_putc(a0); mctx[R_A0]=0; return;
     case 2: { volatile unsigned *st=(volatile unsigned*)UART_STAT;
