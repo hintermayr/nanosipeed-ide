@@ -145,13 +145,19 @@ static unsigned read_u32(void){
     unsigned b0=muart_getc(), b1=muart_getc(), b2=muart_getc(), b3=muart_getc();
     return b0 | (b1<<8) | (b2<<16) | (b3<<24);
 }
-/* n Bytes ueber UART an dst empfangen (direkt ins SDRAM).
-   WICHTIG: hier NICHTS senden – der Custom-UART hat kein FIFO, ein TX-putc wuerde
-   waehrend seiner ~87 us ankommende RX-Bytes verschlucken. Fortschritt zeigt der
-   Host. Reine, moeglichst enge Empfangsschleife. */
+/* n Bytes ueber UART an dst empfangen (direkt ins SDRAM), mit Flow-Control:
+   Nach jedem 4096-Byte-Block (und dem letzten Teilblock) senden wir EIN Quittungs-
+   byte '.'. Der Host wartet darauf, bevor er den naechsten Block schickt -> es ist
+   nie RX in Flug, waehrend wir das '.' senden (der 16-tiefe RX-FIFO reicht locker).
+   So kann kein Byte ueberlaufen, und ein Desync faellt sofort als fehlende Quittung
+   auf (statt in stummem Haenger zu enden). */
 static void recv(unsigned char *dst, unsigned n){
     unsigned i;
-    for(i=0;i<n;i++) dst[i]=(unsigned char)muart_getc();
+    for(i=0;i<n;i++){
+        dst[i]=(unsigned char)muart_getc();
+        if(((i+1)&0xFFFu)==0u) muart_putc('.');     /* ACK je 4096 Byte */
+    }
+    if(n & 0xFFFu) muart_putc('.');                  /* ACK fuer den letzten Teilblock */
 }
 
 /* ---- M-Mode: Kernel+DTB laden, dann nach S-Mode springen ---- */
@@ -165,7 +171,15 @@ void load_and_boot(void){
     recv((unsigned char*)KERNEL_LOAD, ksz);
     recv((unsigned char*)DTB_LOAD,    dsz);
 
-    muart_puts("\r\nGeladen. Starte Linux (S-Mode)...\r\n");
+    muart_puts("\r\nGeladen.\r\n");
+    /* DIAGNOSE: Lade-Integritaet pruefen. Kernel-Image beginnt mit j-Befehl
+       (Opcode 0x..6f); DTB-Magic ist d00dfeed (als LE-Wort: 0xEDFE0DD0). */
+    muart_puts("K[0..7]:");
+    { int i; for(i=0;i<8;i++){ muart_putc(' '); muart_puthex(((volatile unsigned*)KERNEL_LOAD)[i]); } }
+    muart_puts("\r\nDTB0=");  muart_puthex(((volatile unsigned*)DTB_LOAD)[0]);
+    muart_puts(" ksz=");      muart_puthex(ksz);
+    muart_puts(" dsz=");      muart_puthex(dsz);
+    muart_puts("\r\nStarte Linux (S-Mode)...\r\n");
 
     /* nach S-Mode: MPP=S, mepc=Kernel, a0=hartid, a1=DTB */
     { unsigned ms=CSRR(mstatus); ms=(ms&~0x1800u)|0x0800u; CSRW(mstatus,ms); }
@@ -184,7 +198,12 @@ void main(void){
        Kernels funktioniert (bewusster Page Fault -> stvec -> virtueller Raum).
        Plus U-ecall(8)/misaligned(0,4,6). mdiag faengt nur NICHT-delegierte
        Exceptions (illegal 2, access 1/5/7) = echte Crashes. */
-    CSRW(medeleg,(1u<<12)|(1u<<13)|(1u<<15)|(1u<<8)|(1u<<0)|(1u<<4)|(1u<<6));
+    /* NORMAL: CSRW(medeleg,(1u<<12)|(1u<<13)|(1u<<15)|(1u<<8)|(1u<<0)|(1u<<4)|(1u<<6)); */
+    /* DIAGNOSE: medeleg=0 -> ALLE Exceptions landen in M-Mode -> mdiag druckt die
+       ERSTE Fehlerursache (mcause/mepc/mtval). Zeigt, wo/warum der Kernel frueh
+       stirbt. (Bricht den relocate_enable_mmu-Page-Fault-Trick -> Kernel haelt dann,
+       aber mcause=0x0c sagt uns, dass er bis zur MMU-Aktivierung lief.) */
+    CSRW(medeleg, 0u);
     load_and_boot();
     for(;;){}
 }

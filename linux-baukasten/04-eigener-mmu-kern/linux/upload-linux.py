@@ -38,7 +38,7 @@ except Exception:
 # weiter, sonst einfach senden (das Board liest die Groessen dann direkt).
 print("[host] lausche kurz (6 s), sende dann auf jeden Fall ...")
 line = b""
-deadline = time.time() + 6
+deadline = time.time() + 30   # DIAGNOSE: laenger lauschen, damit wir waehrend des Fensters flashen und SENDKERNEL sauber abfangen koennen
 seen = False
 while time.time() < deadline:
     c = rd(1)
