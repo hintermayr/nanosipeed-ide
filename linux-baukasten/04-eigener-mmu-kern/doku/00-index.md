@@ -40,6 +40,7 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 ### Teil I – Grundlagen (Background-Know-how)
 1. [Einleitung & Projektüberblick](01-einleitung.md)
 1b. [Das Tang Nano 20K im Detail (Board, Schaltplan, Daten)](01b-board-detail.md)
+- [H1. Die Hardware im Detail: Modul, Schaltplan und der GW2AR-FPGA](H1-hardware-fpga-detail.md)
 
 **Elektronik- & Logik-Grundlagen (vom Transistor aufwärts):**
 - [G1. Vom Transistor zum Logikgatter](G1-transistor-gatter.md)
@@ -51,6 +52,10 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 - [G7. Maschinensprache, Assembler und das ELF-Format](G7-assembler-elf.md)
 - [G8. Vom C-Code zum Programm: Compiler, Linker, Linker-Skript](G8-compiler-linker.md)
 - [G9. Speicherhierarchie und Caches](G9-speicherhierarchie-cache.md)
+- [G10. Memory-mapped I/O und Busprotokolle](G10-mmio-busse.md)
+- [G11. Interrupts und Ausnahmen: das Konzept](G11-interrupts-konzept.md)
+- [G12. Virtueller Speicher: das Konzept](G12-virtueller-speicher-konzept.md)
+- [G13. Was ein Betriebssystem tut: Grundlagen](G13-betriebssystem-grundlagen.md)
 
 2. [Wie ein FPGA funktioniert](02-fpga-grundlagen.md)
 3. [Digitale Logik & Verilog-Crashkurs](03-verilog-crashkurs.md)
@@ -88,6 +93,8 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 - [V6. Atomare Befehle (lr/sc, AMO) Takt für Takt](V6-atomics-detail.md)
 - [V7. Der SoC-Bus und die Adressdekodierung Takt für Takt](V7-soc-bus-detail.md)
 - [V8. Der Boot-Vorgang Takt für Takt: vom Reset bis S-Mode](V8-boot-vorgang-detail.md)
+- [V9. Takterzeugung mit der rPLL (und die SDRAM-Phase)](V9-pll-takt-detail.md)
+- [V10. Multiplizieren und Dividieren in Hardware (M-Extension) Takt für Takt](V10-m-extension-detail.md)
 
 ### Teil VI – Selbermachen: Schritt für Schritt
 - [S1. Werkzeuge installieren & die NanoSipeed IDE](S1-werkzeuge-ide.md)
@@ -98,6 +105,8 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 - [S8. Der Linux-Build superausführlich: vom Quelltext zum Image](S8-linux-build-make-detail.md)
 - [S6. MicroPython bauen und aufspielen](S6-micropython.md)
 - [S7. Kernel-Modul kompilieren (Schritt für Schritt)](S7-kernel-modul.md)
+- [S9. Simulieren, Testen und Fehler finden (Methodik)](S9-simulation-debugging.md)
+- [S10. Eine eigene Peripherie hinzufügen (End-zu-End)](S10-eigene-peripherie.md)
 
 ### Teil VII – Erweiterungen (Peripherien & Stacks)
 - [E1. CAN-Bus & CANopen-Stack](E1-can-canopen.md)
@@ -125,6 +134,9 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 - [B. Speicherkarte & Register](B-speicherkarte.md)
 - [C. Fehlerkatalog (alle Fallen)](C-fehlerkatalog.md)
 - [D. Glossar](D-glossar.md)
+
+### Teil IX – Aufgaben
+- [U1. Aufgaben mit Lösungsbeispielen](U1-aufgaben-loesungen.md)
 
 ---
 
