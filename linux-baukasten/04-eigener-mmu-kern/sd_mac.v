@@ -32,6 +32,8 @@ module sd_mac #(parameter DIV = 34) (
     reg        host_we; reg [8:0] host_waddr; reg [7:0] host_wdata;
     wire [7:0] host_rdata;
     wire       busy, ready, error;
+    wire [7:0] dbg_r1, dbg_rxb, dbg_a41;
+    wire [5:0] dbg_st;
 
     sd_spi #(.DIV(DIV)) u_sd (
         .clk(clk), .rst(~resetn), .init_start(init_s), .read_start(read_s),
@@ -39,7 +41,8 @@ module sd_mac #(parameter DIV = 34) (
         .host_we(host_we), .host_waddr(host_waddr), .host_wdata(host_wdata),
         .host_raddr(bufptr), .host_rdata(host_rdata),
         .busy(busy), .ready(ready), .error(error),
-        .sck(sd_sck), .mosi(sd_mosi), .miso(sd_miso), .cs(sd_cs));
+        .sck(sd_sck), .mosi(sd_mosi), .miso(sd_miso), .cs(sd_cs),
+        .dbg_r1(dbg_r1), .dbg_st(dbg_st), .dbg_rxb(dbg_rxb), .dbg_a41(dbg_a41));
 
     wire rd_bufdata = ren && (off==8'h0C);
     always @(posedge clk) begin
@@ -63,6 +66,8 @@ module sd_mac #(parameter DIV = 34) (
         case (off)
             8'h00: rdata = {29'b0, error, ready, busy};
             8'h0C: rdata = {24'b0, host_rdata};
+            // Debug: [31:24]=rxb, [23:16]=ACMD41-Zaehler(lo), [13:8]=sd_spi-State, [7:0]=R1
+            8'h10: rdata = {dbg_rxb, dbg_a41, 2'b0, dbg_st, dbg_r1};
             default: rdata = 32'd0;
         endcase
     end

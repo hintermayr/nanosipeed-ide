@@ -27,7 +27,12 @@ module sd_spi #(parameter DIV = 34) (
     output reg         sck,
     output reg         mosi,
     input  wire        miso,
-    output reg         cs
+    output reg         cs,
+    // Debug-Sichtbarkeit fuer das Real-Karten-Bring-up (harmlos, nur Beobachtung)
+    output wire [7:0]  dbg_r1,
+    output wire [5:0]  dbg_st,
+    output wire [7:0]  dbg_rxb,
+    output wire [7:0]  dbg_a41
 );
     // -------- 512-Byte-Puffer --------
     // Schreibport gemultiplext (Controller beim Blocklesen, sonst Host).
@@ -116,7 +121,8 @@ module sd_spi #(parameter DIV = 34) (
         end else begin
         case (st)
         S_IDLE: begin
-            busy <= 1'b0; sck <= 1'b0;
+            busy <= 1'b0;   // sck NICHT hier treiben – allein die Byte-Engine steuert sck
+                            // (Mehrfachtreiber brach die Gowin-Synthese -> S_PWR-Haenger am Board)
             if (init_start) begin
                 busy <= 1'b1; error <= 1'b0; ready <= 1'b0; cs <= 1'b1;
                 dcount <= 10'd0; st <= S_PWR; bstart <= 1'b1; bstart_tx <= 8'hFF;
@@ -222,4 +228,9 @@ module sd_spi #(parameter DIV = 34) (
         endcase
         end
     end
+
+    assign dbg_r1  = r1;
+    assign dbg_st  = st;
+    assign dbg_rxb = rxb;
+    assign dbg_a41 = a41to[7:0];
 endmodule

@@ -17,6 +17,7 @@ static void ph(unsigned v){ const char*h="0123456789ABCDEF"; int i; pc('0');pc('
 #define SD_BLK  (*(volatile unsigned*)(SD+0x04u))
 #define SD_PTR  (*(volatile unsigned*)(SD+0x08u))
 #define SD_BUF  (*(volatile unsigned*)(SD+0x0Cu))
+#define SD_DBG  (*(volatile unsigned*)(SD+0x10u))   /* [31:24]rxb [23:16]a41 [13:8]state [7:0]R1 */
 
 /* Rueckgabe: 1=bereit, 0=Init fertig aber nicht bereit, -1=Timeout (Haenger vermieden) */
 static int sd_init(void){
@@ -52,8 +53,10 @@ static void print_name(unsigned char*d){
 
 static void run(void){
     ps("\n== FAT32-Karte am Board mounten + Root listen ==\n");
-    { int r=sd_init(); ps("sd_init r="); pd((unsigned)r); ps(" CTRL="); ph(SD_CTRL); pc('\n');
-      if(r!=1){ ps("SD nicht bereit -> Abbruch (Karte? Pins? Timeout?)\n"); return; } }
+    /* Init mit Wiederholung: eine echte Karte braucht nach dem Einschalten ggf.
+       mehrere Anlaeufe (ACMD41), bis sie bereit meldet. */
+    { int r=-1; for(int t=0; t<8 && r!=1; t++) r=sd_init();
+      if(r!=1){ ps("SD nicht bereit (CTRL="); ph(SD_CTRL); ps(")\n"); return; } }
     ps("Karte initialisiert.\n");
 
     /* Sektor 0 lesen: MBR (Partitionstabelle) oder direkt VBR? */
@@ -127,6 +130,7 @@ static void run(void){
         cluster = next_cluster(cluster);
         guard++;
     }
+    if(files==0u) ps("  (Root ist leer - keine Dateien/Verzeichnisse)\n");
     ps("Eintraege: "); pd(files); pc('\n');
 
     /* Erste regulaere Datei anlesen */
@@ -150,24 +154,8 @@ static void run(void){
 }
 
 void main(void){
-    unsigned round=0;
     for(;;){
-        ps("\n== SD-Init-Monitor Runde "); pd(round++); ps(" ==\n");
-        SD_CTRL = 1u;                       /* Init anstossen (nicht blockierend) */
-        int ready=0, done=0;
-        for(unsigned i=0; i<36u; i++){      /* ~36 x 0,35 s = ~12 s beobachten */
-            unsigned c = SD_CTRL;
-            ps("t"); pd(i); ps("=CTRL="); ph(c); pc('\n');
-            if(!(c & 1u)){                   /* busy weg -> fertig */
-                done=1; ready=(c&2u)?1:0;
-                if(ready) ps("-> KARTE BEREIT\n");
-                else { ps("-> Init fertig, NICHT bereit (error-Bit="); pd((c>>2)&1u); ps(")\n"); }
-                break;
-            }
-            for(volatile unsigned d=0; d<2500000u; d++){}  /* ~0,35 s */
-        }
-        if(!done) ps("-> busy blieb 12 s gesetzt (ACMD41 haengt / Karte antwortet nicht)\n");
-        if(ready) run();                      /* bereit -> mounten + listen */
-        for(volatile unsigned d=0; d<25000000u; d++){}
+        run();                                 /* mounten + Root listen (mit Init-Retry) */
+        for(volatile unsigned d=0; d<25000000u; d++){}  /* ~3 s, dann wiederholen */
     }
 }
