@@ -80,11 +80,14 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 - [S4. Vom Kern zum Bitstream aufs Board](S4-bitstream-board.md)
 - [S5. Linux komplett selbst bauen und booten](S5-linux-selbst-bauen.md)
 - [S6. MicroPython bauen und aufspielen](S6-micropython.md)
+- [S7. Kernel-Modul kompilieren (Schritt für Schritt)](S7-kernel-modul.md)
 
 ### Teil VII – Erweiterungen (Peripherien & Stacks)
 - [E1. CAN-Bus & CANopen-Stack](E1-can-canopen.md)
 - [E2. PWM, SPI, I2C, I2S (Hardware + Treiber)](E2-pwm-spi-i2c-i2s.md)
 - [E3. Grafik (HDMI/DVI), Tastatur, SD-Karte, Ethernet – Stand & Wege](E3-grafik-tastatur-sd.md)
+- [E4. Ethernet & TCP/IP: eine ausführliche Einführung (W5500 + Webserver)](E4-ethernet-tcpip.md)
+- [E5. Socket-Programmierung und Kommunikation](E5-socket-programmierung.md)
 
 ### Teil VIII – Kommentierte Quelltexte (Code-Durchgänge)
 - [K1. Der RV32I-Basiskern Zeile für Zeile](K1-code-rv32i.md)

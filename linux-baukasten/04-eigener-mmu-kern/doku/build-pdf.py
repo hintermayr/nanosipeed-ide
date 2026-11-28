@@ -16,8 +16,9 @@ ORDER = ["00-index",
          "18-linux-anforderungen","19-kernel-bauen","20-linux-boot-intern","21-debugging-ausblick",
          "V1-datenpfad-detail","V2-mmu-walk-beispiel","V3-sdram-timing","V4-sbi-aufruf-detail",
          "S1-werkzeuge-ide","S2-ide-bedienen","S3-kern-simulieren","S4-bitstream-board",
-         "S5-linux-selbst-bauen","S6-micropython",
+         "S5-linux-selbst-bauen","S6-micropython","S7-kernel-modul",
          "E1-can-canopen","E2-pwm-spi-i2c-i2s","E3-grafik-tastatur-sd",
+         "E4-ethernet-tcpip","E5-socket-programmierung",
          "K1-code-rv32i","K2-code-sbi","K3-code-canopen",
          "A-befehlsreferenz","B-speicherkarte","C-fehlerkatalog","D-glossar"]
 
