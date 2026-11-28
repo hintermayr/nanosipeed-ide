@@ -60,7 +60,13 @@ for name in ORDER:
     path = os.path.join(HERE, name + ".md")
     if not os.path.exists(path):
         print("WARN fehlt:", name, file=sys.stderr); continue
-    parts.append('<section class="chapter">' + convert(open(path, encoding="utf-8").read()) + '</section>')
+    parts.append(f'<section class="chapter" id="chap-{name}">'
+                 + convert(open(path, encoding="utf-8").read()) + '</section>')
+
+# Interne Sprünge: alle Links auf "<kapitel>.md" (Inhaltsverzeichnis + Querverweise)
+# in PDF-interne Anker "#chap-<kapitel>" umschreiben, damit sie im PDF klickbar sind.
+body_html = "".join(parts)
+body_html = re.sub(r'href="([^":#]+)\.md(?:#[^"]*)?"', r'href="#chap-\1"', body_html)
 
 CSS = """
 @page { size: A4; margin: 18mm 15mm 16mm 15mm; }
@@ -68,18 +74,25 @@ body { font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 10.5pt; line-he
 h1 { font-size: 20pt; color:#1a3a6b; border-bottom:2px solid #1a3a6b; padding-bottom:4px; margin-top:0; }
 h2 { font-size: 14pt; color:#1a3a6b; margin-top:1.2em; }
 h3 { font-size: 11.5pt; color:#294e82; }
+h1,h2,h3 { break-after: avoid; page-break-after: avoid; }
 section.chapter { page-break-before: always; }
 section.chapter:first-child { page-break-before: avoid; }
 pre { background:#f5f6f8; border:1px solid #dde; border-radius:4px; padding:7px 9px;
-      font-family:'DejaVu Sans Mono','Courier New',monospace; font-size:7.6pt; line-height:1.15;
-      white-space:pre; overflow:hidden; }
+      font-family:'DejaVu Sans Mono','Courier New',monospace; font-size:7.6pt; line-height:1.18;
+      white-space:pre; overflow:hidden; break-inside:avoid; page-break-inside:avoid; }
 code { font-family:'DejaVu Sans Mono',monospace; font-size:8.5pt; background:#eef; padding:0 2px; }
 pre code { background:none; font-size:7.6pt; padding:0; }
-pre.mermaid { background:#fff; border:none; text-align:center; white-space:normal; }
-table { border-collapse:collapse; width:100%; font-size:9pt; margin:0.6em 0; }
+/* Mermaid-Diagramme als zentrierte, abgesetzte Abbildungen (nicht umbrechen) */
+pre.mermaid { background:#f7f9fc; border:1px solid #dbe3f0; border-radius:6px;
+      text-align:center; white-space:normal; padding:12px 10px; margin:1em auto;
+      break-inside:avoid; page-break-inside:avoid; overflow:visible; }
+pre.mermaid svg { max-width:100%; height:auto; }
+table { border-collapse:collapse; width:100%; font-size:9pt; margin:0.6em 0;
+      break-inside:avoid; page-break-inside:avoid; }
 th,td { border:1px solid #ccd; padding:3px 6px; text-align:left; vertical-align:top; }
 th { background:#eaeef5; }
-blockquote { border-left:4px solid #1a3a6b; margin:0.6em 0; padding:2px 10px; background:#f3f6fb; color:#333; }
+blockquote { border-left:4px solid #1a3a6b; margin:0.6em 0; padding:2px 10px; background:#f3f6fb;
+      color:#333; break-inside:avoid; page-break-inside:avoid; }
 a { color:#1a3a6b; text-decoration:none; }
 img,svg { max-width:100%; }
 """
@@ -87,8 +100,19 @@ img,svg { max-width:100%; }
 MERMAID_JS = """
 <script type="module">
   import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.esm.min.mjs';
-  mermaid.initialize({ startOnLoad: true, theme: 'neutral', securityLevel: 'loose',
-                       flowchart:{useMaxWidth:true}, themeVariables:{fontSize:'14px'} });
+  mermaid.initialize({
+    startOnLoad: true, securityLevel: 'loose', theme: 'base',
+    themeVariables: {
+      fontFamily: "'DejaVu Sans', Arial, sans-serif", fontSize: '16px',
+      primaryColor: '#eaf0fa', primaryBorderColor: '#1a3a6b', primaryTextColor: '#10233f',
+      lineColor: '#3a5a8c', secondaryColor: '#eef3fb', tertiaryColor: '#f7faff',
+      noteBkgColor: '#fff6da', noteBorderColor: '#d9c877',
+      clusterBkg: '#f2f6fc', clusterBorder: '#aec3e0'
+    },
+    flowchart: { useMaxWidth: true, htmlLabels: true, curve: 'basis', nodeSpacing: 45, rankSpacing: 48, padding: 10 },
+    sequence: { useMaxWidth: true, mirrorActors: true, actorFontSize: 15, noteFontSize: 14, messageFontSize: 14, boxMargin: 8 },
+    state: { useMaxWidth: true }
+  });
   window.__mermaidDone = false;
   await mermaid.run();
   window.__mermaidDone = true;
@@ -97,7 +121,7 @@ MERMAID_JS = """
 
 doc = f"""<!doctype html><html lang="de"><head><meta charset="utf-8">
 <title>Vom Transistor zum Linux - ich baue meinen Prozessor selbst (von Mammut)</title><style>{CSS}</style></head>
-<body>{''.join(parts)}{MERMAID_JS}</body></html>"""
+<body>{body_html}{MERMAID_JS}</body></html>"""
 
 out_html = os.path.join(HERE, "buch.html")
 open(out_html, "w", encoding="utf-8").write(doc)
@@ -111,10 +135,17 @@ if not chrome:
     print("Kein Chrome gefunden – HTML liegt vor, bitte manuell drucken.", file=sys.stderr); sys.exit(2)
 cmd = [chrome, "--headless=new", "--disable-gpu", "--no-sandbox",
        "--virtual-time-budget=40000", "--run-all-compositor-stages-before-draw",
-       "--no-pdf-header-footer", f"--print-to-pdf={out_pdf}", "file://"+out_html]
+       "--no-pdf-header-footer", "--generate-pdf-document-outline",
+       f"--print-to-pdf={out_pdf}", "file://"+out_html]
 r = subprocess.run(cmd, capture_output=True, text=True)
 if r.returncode != 0 or not os.path.exists(out_pdf):
-    # Fallback: aeltere Chrome-Flagsyntax
+    # Fallback 1: ohne Outline-Flag (aeltere Chrome-Versionen kennen es nicht)
+    cmd1b = [chrome, "--headless=new", "--disable-gpu", "--no-sandbox",
+             "--virtual-time-budget=40000", "--run-all-compositor-stages-before-draw",
+             "--no-pdf-header-footer", f"--print-to-pdf={out_pdf}", "file://"+out_html]
+    r = subprocess.run(cmd1b, capture_output=True, text=True)
+if r.returncode != 0 or not os.path.exists(out_pdf):
+    # Fallback 2: aeltere Chrome-Flagsyntax
     cmd2 = [chrome, "--headless", "--disable-gpu", "--no-sandbox",
             "--virtual-time-budget=40000", f"--print-to-pdf={out_pdf}", "file://"+out_html]
     r = subprocess.run(cmd2, capture_output=True, text=True)
