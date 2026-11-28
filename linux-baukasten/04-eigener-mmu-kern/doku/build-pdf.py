@@ -100,8 +100,10 @@ img,svg { max-width:100%; }
 MERMAID_JS = """
 <script type="module">
   import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.esm.min.mjs';
+  // WICHTIG: htmlLabels:false -> Beschriftungen als SVG-<text> statt <foreignObject>.
+  // Chromes print-to-pdf zeichnet foreignObject (HTML-in-SVG) NICHT -> sonst leere Diagramme.
   mermaid.initialize({
-    startOnLoad: true, securityLevel: 'loose', theme: 'base',
+    startOnLoad: true, securityLevel: 'loose', theme: 'base', htmlLabels: false,
     themeVariables: {
       fontFamily: "'DejaVu Sans', Arial, sans-serif", fontSize: '16px',
       primaryColor: '#eaf0fa', primaryBorderColor: '#1a3a6b', primaryTextColor: '#10233f',
@@ -109,9 +111,10 @@ MERMAID_JS = """
       noteBkgColor: '#fff6da', noteBorderColor: '#d9c877',
       clusterBkg: '#f2f6fc', clusterBorder: '#aec3e0'
     },
-    flowchart: { useMaxWidth: true, htmlLabels: true, curve: 'basis', nodeSpacing: 45, rankSpacing: 48, padding: 10 },
-    sequence: { useMaxWidth: true, mirrorActors: true, actorFontSize: 15, noteFontSize: 14, messageFontSize: 14, boxMargin: 8 },
-    state: { useMaxWidth: true }
+    flowchart: { useMaxWidth: true, htmlLabels: false, curve: 'basis', nodeSpacing: 45, rankSpacing: 48, padding: 10 },
+    sequence: { useMaxWidth: true, htmlLabels: false, mirrorActors: true, actorFontSize: 15, noteFontSize: 14, messageFontSize: 14, boxMargin: 8 },
+    state: { useMaxWidth: true },
+    class: { useMaxWidth: true, htmlLabels: false }
   });
   window.__mermaidDone = false;
   await mermaid.run();
