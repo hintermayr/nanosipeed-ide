@@ -79,6 +79,7 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 - [S3. Den eigenen Kern simulieren (M1–M9 nachstellen)](S3-kern-simulieren.md)
 - [S4. Vom Kern zum Bitstream aufs Board](S4-bitstream-board.md)
 - [S5. Linux komplett selbst bauen und booten](S5-linux-selbst-bauen.md)
+- [S8. Der Linux-Build superausführlich: vom Quelltext zum Image](S8-linux-build-make-detail.md)
 - [S6. MicroPython bauen und aufspielen](S6-micropython.md)
 - [S7. Kernel-Modul kompilieren (Schritt für Schritt)](S7-kernel-modul.md)
 
