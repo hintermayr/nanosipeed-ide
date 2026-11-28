@@ -241,11 +241,11 @@ Jeder Takt macht genau die drei Operationen der schriftlichen Division:
 stateDiagram-v2
     [*] --> S_FETCH
     S_FETCH --> S_FWAIT: mem_valid=1, addr=pc
-    S_FWAIT --> S_EXEC: mem_ready, ir<=rdata
-    S_EXEC --> S_FETCH: MUL* / normaler Befehl (wb<=mul_res/alu)
-    S_EXEC --> S_DIV: DIV/REM, Divisor!=0, kein Überlauf\n(dvd_cnt<=32, dvd_quo<=ua, dvd_div<=ub)
-    S_DIV --> S_DIV: dvd_cnt!=0 : schieben/vergleichen/subtrahieren\ndvd_cnt<=dvd_cnt-1
-    S_DIV --> S_FETCH: dvd_cnt==0 : regs[dvd_rd]<=Ergebnis, pc<=pc+4
+    S_FWAIT --> S_EXEC: mem_ready, ir=rdata
+    S_EXEC --> S_FETCH: MUL oder normaler Befehl
+    S_EXEC --> S_DIV: DIV/REM, Divisor ungleich 0 · dvd_cnt=32
+    S_DIV --> S_DIV: dvd_cnt ungleich 0 · schieben/subtrahieren · dvd_cnt minus 1
+    S_DIV --> S_FETCH: dvd_cnt==0 · Ergebnis schreiben, pc=pc+4
     S_FETCH --> S_FETCH
 ```
 

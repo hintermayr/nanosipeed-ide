@@ -313,23 +313,23 @@ Takte weiter ist, feuert `mtip` erneut, und der Kreis aus V13.1 schließt sich.
 
 ```mermaid
 sequenceDiagram
-    participant T as CLINT (mtime/mtimecmp)
-    participant HW as Kern (Trap-Logik, S_FETCH)
-    participant ISR as m_isr (C, M-Mode)
-    participant M as main (Vordergrund)
-    M->>T: MTIMECMP_H=0; MTIMECMP_L = mtime+400 (scharf stellen)
-    Note over T: mtime zählt 1/Takt hoch ...
-    T->>T: mtime >= mtimecmp -> mtip = 1
-    T->>HW: irq_timer = 1 (-> mip_live Bit 7 = MTIP)
-    HW->>HW: take_irq, irq_num=7: mepc<-pc, mcause<-0x80000007
-    HW->>HW: MPIE<-MIE, MIE<-0, MPP<-M; pc<-mtvec
-    HW->>ISR: Sprung nach m_isr (GCC-Prolog rettet Register)
-    ISR->>ISR: mcause lesen, Bit31 & code==7 -> Timer
-    ISR->>ISR: tcount++
-    ISR->>T: MTIMECMP_L = mtime+400 (REARM -> mtip faellt auf 0)
-    ISR->>HW: GCC-Epilog + mret
-    HW->>M: MIE<-MPIE, pc<-mepc (weiter, als waere nichts gewesen)
-    Note over T: mtime laeuft weiter bis zum naechsten +400 ...
+    participant T as CLINT
+    participant HW as Kern
+    participant ISR as m_isr
+    participant M as main
+    M->>T: MTIMECMP_H=0, MTIMECMP_L = mtime+400 scharf stellen
+    Note over T: mtime zählt 1/Takt hoch
+    T->>T: mtime groesser-gleich mtimecmp, mtip = 1
+    T->>HW: irq_timer = 1, mip_live Bit 7 = MTIP
+    HW->>HW: take_irq, irq_num=7, mepc←pc, mcause←0x80000007
+    HW->>HW: MPIE←MIE, MIE←0, MPP←M, pc←mtvec
+    HW->>ISR: Sprung nach m_isr, GCC-Prolog rettet Register
+    ISR->>ISR: mcause lesen, Bit31 und code==7, Timer
+    ISR->>ISR: tcount erhöhen
+    ISR->>T: MTIMECMP_L = mtime+400 REARM, mtip faellt auf 0
+    ISR->>HW: GCC-Epilog und mret
+    HW->>M: MIE←MPIE, pc←mepc, weiter als waere nichts gewesen
+    Note over T: mtime laeuft weiter bis zum naechsten plus 400
 ```
 
 ## V13.11 Dasselbe als Zeit-/Takt-Diagramm

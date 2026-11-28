@@ -336,13 +336,13 @@ führt dieselbe Bedingung zusammen:
 ```mermaid
 stateDiagram-v2
     [*] --> Trap: Exception oder Interrupt
-    Trap --> PruefePriv: deleg?
+    Trap --> PruefePriv: delegierbar?
     PruefePriv --> NachM: priv == M
-    PruefePriv --> PruefeBit: priv < M
+    PruefePriv --> PruefeBit: priv kleiner M
     PruefeBit --> NachS: medeleg/mideleg Bit = 1
     PruefeBit --> NachM: Bit = 0
-    NachM: mepc,mcause,mtval; MPIE<-MIE; MIE<-0; MPP<-priv; pc<-mtvec; priv=M
-    NachS: sepc,scause,stval; SPIE<-SIE; SIE<-0; SPP<-priv[0]; pc<-stvec; priv=S
+    NachM: mepc,mcause,mtval; MPIE←MIE; MIE←0; MPP←priv; pc←mtvec; priv=M
+    NachS: sepc,scause,stval; SPIE←SIE; SIE←0; SPP←priv0; pc←stvec; priv=S
     NachM --> [*]
     NachS --> [*]
 ```

@@ -175,9 +175,9 @@ oben".
 ```mermaid
 stateDiagram-v2
     direction LR
-    MSB --> Bank: addr[AW-1 -: BABITS]
-    Bank --> Row: addr[COLBITS +: ROWBITS]
-    Row --> Col: addr[0 +: COLBITS]
+    MSB --> Bank: Bankbits BABITS
+    Bank --> Row: Zeilenbits ROWBITS
+    Row --> Col: Spaltenbits COLBITS
     Col --> LSB
 ```
 
@@ -282,17 +282,17 @@ Der Betrieb als Diagramm:
 ```mermaid
 stateDiagram-v2
     [*] --> S_INIT0
-    S_INIT0 --> S_WPRE: C_PRE (A10=1)
+    S_INIT0 --> S_WPRE: C_PRE, A10=1
     S_WPRE --> S_WREF: C_REF
-    S_WREF --> S_WREF: C_REF (bis init_ref=8)
-    S_WREF --> S_WMRS: C_MRS (CL<<4)
+    S_WREF --> S_WREF: C_REF, bis init_ref=8
+    S_WREF --> S_WMRS: C_MRS, CL in Bit4
     S_WMRS --> S_IDLE
 
-    S_IDLE --> S_WRFC: ref_due? C_REF
-    S_IDLE --> S_WRCD: req && armed? C_ACT
-    S_WRCD --> S_WCL: lesen: C_READ, warte CL
-    S_WRCD --> S_WWR: schreiben: C_WRITE + DQM
-    S_WCL --> S_RDPRE: rdata<=sd_dq, ready
+    S_IDLE --> S_WRFC: ref_due, C_REF
+    S_IDLE --> S_WRCD: req und armed, C_ACT
+    S_WRCD --> S_WCL: lesen = C_READ, warte CL
+    S_WRCD --> S_WWR: schreiben = C_WRITE und DQM
+    S_WCL --> S_RDPRE: rdata uebernehmen, ready
     S_RDPRE --> S_IDLE: T_RP
     S_WWR --> S_IDLE: T_RP, ready
     S_WRFC --> S_IDLE: T_RFC

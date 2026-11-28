@@ -103,7 +103,7 @@ MERMAID_JS = """
   // WICHTIG: htmlLabels:false -> Beschriftungen als SVG-<text> statt <foreignObject>.
   // Chromes print-to-pdf zeichnet foreignObject (HTML-in-SVG) NICHT -> sonst leere Diagramme.
   mermaid.initialize({
-    startOnLoad: true, securityLevel: 'loose', theme: 'base', htmlLabels: false,
+    startOnLoad: false, securityLevel: 'loose', theme: 'base', htmlLabels: false,
     themeVariables: {
       fontFamily: "'DejaVu Sans', Arial, sans-serif", fontSize: '16px',
       primaryColor: '#eaf0fa', primaryBorderColor: '#1a3a6b', primaryTextColor: '#10233f',
@@ -116,8 +116,18 @@ MERMAID_JS = """
     state: { useMaxWidth: true },
     class: { useMaxWidth: true, htmlLabels: false }
   });
-  window.__mermaidDone = false;
-  await mermaid.run();
+  // Jedes Diagramm EINZELN rendern: ein Fehler blankt dann nicht die anderen.
+  const esc = s => s.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+  const nodes = [...document.querySelectorAll('pre.mermaid')];
+  for (let i = 0; i < nodes.length; i++) {
+    const el = nodes[i], src = el.textContent;
+    try { const { svg } = await mermaid.render('mmd' + i, src); el.innerHTML = svg; el.setAttribute('data-ok','1'); }
+    catch (e) {
+      el.innerHTML = '<div style="color:#8a1f1f;font-family:monospace;font-size:7.6pt;'
+        + 'text-align:left;white-space:pre-wrap">\\u26a0 Diagramm nicht gerendert:\\n' + esc(src) + '</div>';
+      el.setAttribute('data-fail','1');
+    }
+  }
   window.__mermaidDone = true;
 </script>
 """

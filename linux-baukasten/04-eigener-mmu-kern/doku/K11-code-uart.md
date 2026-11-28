@@ -237,12 +237,12 @@ SoC: „Jetzt liegt ein frisches Byte an `data` – hol es ab!" Als Zustandsmasc
 ```mermaid
 stateDiagram-v2
     [*] --> IDLE
-    IDLE --> START: rx2==0 (fallende Flanke)
-    START --> DATA: nach DIVISOR/2, rx2 noch 0 (gueltig)
-    START --> IDLE: nach DIVISOR/2, rx2==1 (Stoerimpuls)
-    DATA --> DATA: Bit einschieben, bi<7 (je DIVISOR Takte)
-    DATA --> STOP: bi==7 (8 Bit komplett)
-    STOP --> IDLE: Stoppbit; rx2==1 -> ready=1 Puls
+    IDLE --> START: rx2==0, fallende Flanke
+    START --> DATA: nach DIVISOR/2, rx2 noch 0
+    START --> IDLE: nach DIVISOR/2, rx2==1 Stoerimpuls
+    DATA --> DATA: Bit einschieben, bi kleiner 7
+    DATA --> STOP: bi==7, 8 Bit komplett
+    STOP --> IDLE: Stoppbit, rx2==1, ready-Puls
     note right of START
         Halbe Bitzeit = Sprung
         in die Bitmitte
@@ -301,23 +301,25 @@ liegen. Daraus werden zwei Statusleitungen abgeleitet:
 ```mermaid
 stateDiagram-v2
     direction LR
-    state "rxfifo[0:15] – Ringpuffer" as Ring {
-        [*] --> z0
-        z0:  [0]
-        z1:  [1]  belegt
-        z2:  [2]  belegt
-        z3:  [3]  belegt
-        z0 --> z1 --> z2 --> z3 --> z4
-        z4:  [4] ← rxw (naechster Schreibplatz)
-        z4 --> z5 --> zf --> z0
-        z5:  [5]
-        zf:  [15]
+    state "rxfifo 0..15 Ringpuffer" as Ring {
+        z0 --> z1
+        z1 --> z2
+        z2 --> z3
+        z3 --> z4
+        z4 --> z5
+        z5 --> zf
+        zf --> z0
+        z1: Index1 belegt
+        z2: Index2 belegt
+        z3: Index3 belegt
+        z4: Index4, rxw Schreibplatz
+        z5: Index5
+        zf: Index15
     }
-    note right of z1
-        rxr zeigt auf [1]:
-        Kopf, den die CPU liest.
-        rxw-rxr = rxcount belegte Bytes.
-        Beide Zeiger laufen 15->0 um.
+    note right of Ring
+        rxr zeigt auf Index1, den die CPU liest.
+        rxw minus rxr = rxcount belegte Bytes.
+        Beide Zeiger laufen 15 nach 0 um.
     end note
 ```
 

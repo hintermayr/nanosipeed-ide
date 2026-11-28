@@ -316,13 +316,13 @@ DQM-Pins.
 ```mermaid
 stateDiagram-v2
     [*] --> A_IDLE
-    A_IDLE --> A_REQ: mem_valid && is_sdram\n(sd_req=1, Adresse/Daten/Maske latchen)
-    A_IDLE --> A_IDLE: sonst (sd_req=0)
-    A_REQ --> A_REQ: !sd_ready (warten)
-    A_REQ --> A_RESP: sd_ready\n(sdram_rdata<=sd_rdata, sd_req=0)
-    A_RESP --> A_LOW: sdram_ready=1 (1-Takt-Puls an CPU)
-    A_LOW --> A_LOW: mem_valid (warten)
-    A_LOW --> A_IDLE: !mem_valid (Gap: gegen Doppelstart)
+    A_IDLE --> A_REQ: mem_valid und is_sdram · sd_req=1, latchen
+    A_IDLE --> A_IDLE: sonst, sd_req=0
+    A_REQ --> A_REQ: nicht sd_ready, warten
+    A_REQ --> A_RESP: sd_ready · rdata uebernehmen, sd_req=0
+    A_RESP --> A_LOW: sdram_ready=1, 1-Takt-Puls an CPU
+    A_LOW --> A_LOW: mem_valid, warten
+    A_LOW --> A_IDLE: nicht mem_valid, Gap gegen Doppelstart
 ```
 
 ### V7.4.2 Ein SDRAM-Lesezugriff Takt für Takt

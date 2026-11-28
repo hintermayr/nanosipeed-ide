@@ -328,13 +328,13 @@ So kann ein zweites `sc.w` ohne neues `lr.w` nicht fälschlich gelingen.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> S_EXEC_lr: lr.w (f5=00010)
-    S_EXEC_lr --> S_AMO_LD_lr: lesen (mem_wstrb=0)
-    S_AMO_LD_lr --> S_FETCH_a: res_valid=1<br/>res_addr=amo_addr<br/>regs[rd]=mem_rdata
-    S_FETCH_a --> S_EXEC_sc: ... sc.w (f5=00011)
-    S_EXEC_sc --> S_SC_ST: res_valid & res_addr==x_rs1<br/>schreiben, mem_wstrb=1111
-    S_EXEC_sc --> S_FETCH_b: sonst: regs[rd]=1<br/>res_valid=0 (kein Schreiben)
-    S_SC_ST --> S_FETCH_c: regs[rd]=0 (Erfolg)<br/>res_valid=0
+    [*] --> S_EXEC_lr: lr.w, f5=00010
+    S_EXEC_lr --> S_AMO_LD_lr: lesen, mem_wstrb=0
+    S_AMO_LD_lr --> S_FETCH_a: res_valid=1 · res_addr=amo_addr · rd=mem_rdata
+    S_FETCH_a --> S_EXEC_sc: sc.w, f5=00011
+    S_EXEC_sc --> S_SC_ST: res_valid und res_addr==rs1 · schreiben
+    S_EXEC_sc --> S_FETCH_b: sonst, rd=1 · kein Schreiben
+    S_SC_ST --> S_FETCH_c: rd=0 Erfolg · res_valid=0
 ```
 
 ## V6.10 Trace 2 – ein erfolgreiches `lr.w`/`sc.w`-Paar

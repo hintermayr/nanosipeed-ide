@@ -73,15 +73,15 @@ sequenceDiagram
     participant Srv as Server
     participant Cli as Client
     Srv->>Srv: socket()
-    Srv->>Srv: bind(:80)
+    Srv->>Srv: bind Port 80
     Srv->>Srv: listen()
-    Srv->>Srv: accept()  (blockiert)
+    Srv->>Srv: accept blockiert
     Cli->>Cli: socket()
-    Cli->>Srv: connect(192.168.1.50:80)
-    Note over Srv,Cli: TCP-Handschlag; accept() liefert neuen Socket
-    Cli->>Srv: send("GET / ...")
-    Srv->>Cli: send("HTTP/1.1 200 ...")
-    Cli->>Cli: recv() ... close()
+    Cli->>Srv: connect 192.168.1.50:80
+    Note over Srv,Cli: TCP-Handschlag, accept liefert neuen Socket
+    Cli->>Srv: send GET / HTTP/1.1
+    Srv->>Cli: send HTTP/1.1 200 OK
+    Cli->>Cli: recv, dann close
     Srv->>Srv: close()
 ```
 
