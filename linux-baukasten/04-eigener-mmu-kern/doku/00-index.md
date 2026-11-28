@@ -56,6 +56,8 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 - [G11. Interrupts und Ausnahmen: das Konzept](G11-interrupts-konzept.md)
 - [G12. Virtueller Speicher: das Konzept](G12-virtueller-speicher-konzept.md)
 - [G13. Was ein Betriebssystem tut: Grundlagen](G13-betriebssystem-grundlagen.md)
+- [G14. Serielle Schnittstellen und Busse im Vergleich](G14-serielle-busse.md)
+- [G15. Fehlererkennung: Parität, Prüfsummen und CRC](G15-fehlererkennung-crc.md)
 
 2. [Wie ein FPGA funktioniert](02-fpga-grundlagen.md)
 3. [Digitale Logik & Verilog-Crashkurs](03-verilog-crashkurs.md)
@@ -95,6 +97,8 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 - [V8. Der Boot-Vorgang Takt für Takt: vom Reset bis S-Mode](V8-boot-vorgang-detail.md)
 - [V9. Takterzeugung mit der rPLL (und die SDRAM-Phase)](V9-pll-takt-detail.md)
 - [V10. Multiplizieren und Dividieren in Hardware (M-Extension) Takt für Takt](V10-m-extension-detail.md)
+- [V11. Ein SD-Blocklesezugriff (CMD17) Takt für Takt](V11-sd-blockread-detail.md)
+- [V12. Der CANopen-Nachrichtenfluss auf dem Bus](V12-canopen-fluss-detail.md)
 
 ### Teil VI – Selbermachen: Schritt für Schritt
 - [S1. Werkzeuge installieren & die NanoSipeed IDE](S1-werkzeuge-ide.md)
@@ -107,6 +111,7 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 - [S7. Kernel-Modul kompilieren (Schritt für Schritt)](S7-kernel-modul.md)
 - [S9. Simulieren, Testen und Fehler finden (Methodik)](S9-simulation-debugging.md)
 - [S10. Eine eigene Peripherie hinzufügen (End-zu-End)](S10-eigene-peripherie.md)
+- [S11. Den Bitstream dauerhaft brennen und von Flash booten](S11-flash-brennen.md)
 
 ### Teil VII – Erweiterungen (Peripherien & Stacks)
 - [E1. CAN-Bus & CANopen-Stack](E1-can-canopen.md)
@@ -128,12 +133,15 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 - [K10. MicroPython auf dem eigenen RISC-V (Code-Durchgang)](K10-code-micropython.md)
 - [K11. Die UART-Schnittstelle im Code (Sender, Empfänger, RX-FIFO)](K11-code-uart.md)
 - [K12. Der kooperative Mini-Kernel im Code (Multitasking)](K12-code-minikernel.md)
+- [K13. Der SHA-256d-Bitcoin-Miner im Code](K13-code-bitcoin-miner.md)
 
 ### Anhänge
 - [A. RISC-V-Befehlsreferenz (das Nötigste)](A-befehlsreferenz.md)
 - [B. Speicherkarte & Register](B-speicherkarte.md)
 - [C. Fehlerkatalog (alle Fallen)](C-fehlerkatalog.md)
+- [C2. Fehlerkatalog, erweitert: die Fallen aus der Praxis](C2-fehlerkatalog-erweitert.md)
 - [D. Glossar](D-glossar.md)
+- [D2. Glossar, erweitert](D2-glossar-erweitert.md)
 
 ### Teil IX – Aufgaben
 - [U1. Aufgaben mit Lösungsbeispielen](U1-aufgaben-loesungen.md)
