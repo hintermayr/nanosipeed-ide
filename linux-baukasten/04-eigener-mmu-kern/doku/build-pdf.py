@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 # Reihenfolge der Kapitel
 ORDER = ["00-index",
-         "01-einleitung","01b-board-detail","H1-hardware-fpga-detail",
+         "01-einleitung","01b-board-detail","H1-hardware-fpga-detail","H2-schaltplan",
          "G1-transistor-gatter","G2-zahlensysteme","G3-boolesche-logik","G4-flipflops-fsm","G5-pipelining-timing",
          "G6-speicher-technologien","G7-assembler-elf","G8-compiler-linker","G9-speicherhierarchie-cache",
          "G10-mmio-busse","G11-interrupts-konzept","G12-virtueller-speicher-konzept","G13-betriebssystem-grundlagen",
@@ -95,6 +95,8 @@ blockquote { border-left:4px solid #1a3a6b; margin:0.6em 0; padding:2px 10px; ba
       color:#333; break-inside:avoid; page-break-inside:avoid; }
 a { color:#1a3a6b; text-decoration:none; }
 img,svg { max-width:100%; }
+p img { display:block; margin:0.6em auto; border:1px solid #ccd; border-radius:4px;
+        break-inside:avoid; page-break-inside:avoid; }
 """
 
 MERMAID_JS = """

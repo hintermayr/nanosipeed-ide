@@ -41,6 +41,7 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 1. [Einleitung & Projektüberblick](01-einleitung.md)
 1b. [Das Tang Nano 20K im Detail (Board, Schaltplan, Daten)](01b-board-detail.md)
 - [H1. Die Hardware im Detail: Modul, Schaltplan und der GW2AR-FPGA](H1-hardware-fpga-detail.md)
+- [H2. Der offizielle Schaltplan Blatt für Blatt (mit Original-Blättern)](H2-schaltplan.md)
 
 **Elektronik- & Logik-Grundlagen (vom Transistor aufwärts):**
 - [G1. Vom Transistor zum Logikgatter](G1-transistor-gatter.md)
