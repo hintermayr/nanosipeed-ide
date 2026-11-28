@@ -1,0 +1,68 @@
+// soc_sdram_sd_board.v – Board-Top wie soc_sdram_board, zusaetzlich mit SD-Karten-
+// Controller (ueber soc_sdlinux_top). Fuer "Kernel von SD laden": liest Image+DTB
+// von der FAT32-microSD ins eingebettete SDRAM und springt nach S-Mode.
+`default_nettype none
+
+module soc_sdram_sd_board #(
+    parameter BRAM_WORDS = 4096,
+    parameter UART_DIV    = 234
+) (
+    input  wire        clk27,
+    output wire        uart_tx_pin,
+    input  wire        uart_rx_pin,
+    output wire [5:0]  led,
+    output wire        O_sdram_clk,
+    output wire        O_sdram_cke,
+    output wire        O_sdram_cs_n,
+    output wire        O_sdram_ras_n,
+    output wire        O_sdram_cas_n,
+    output wire        O_sdram_wen_n,
+    output wire [10:0] O_sdram_addr,
+    output wire [1:0]  O_sdram_ba,
+    output wire [3:0]  O_sdram_dqm,
+    inout  wire [31:0] IO_sdram_dq,
+    // microSD im SPI-Modus (CST: CLK=83, CMD/MOSI=82, D0/MISO=84, D3/CS=81)
+    output wire        sdc_sck,
+    output wire        sdc_mosi,
+    output wire        sdc_cs,
+    input  wire        sdc_miso
+);
+    wire sysclk, sdramclk, pll_lock;
+    rPLL #(
+        .FCLKIN("27"), .IDIV_SEL(0), .FBDIV_SEL(0), .ODIV_SEL(32),
+        .PSDA_SEL("1000"), .DYN_SDIV_SEL(2), .DEVICE("GW1N-9C")
+    ) pll (
+        .CLKIN(clk27), .CLKFB(1'b0), .RESET(1'b0), .RESET_P(1'b0),
+        .FBDSEL(6'd0), .IDSEL(6'd0), .ODSEL(6'd0),
+        .DUTYDA(4'd0), .PSDA(4'd0), .FDLY(4'd0),
+        .CLKOUT(sysclk), .CLKOUTP(sdramclk),
+        .CLKOUTD(), .CLKOUTD3(), .LOCK(pll_lock));
+
+    assign O_sdram_clk = sdramclk;
+
+    reg [7:0] por = 8'd0;
+    reg       resetn = 1'b0;
+    always @(posedge sysclk) begin
+        if (!pll_lock) begin por <= 8'd0; resetn <= 1'b0; end
+        else if (por != 8'hFF) begin por <= por + 8'd1; resetn <= 1'b0; end
+        else resetn <= 1'b1;
+    end
+
+    wire [12:0] sd_a_full;
+    assign O_sdram_addr = sd_a_full[10:0];
+
+    soc_sdlinux_top #(
+        .UART_DIV(UART_DIV), .BRAM_WORDS(BRAM_WORDS),
+        .ROWBITS(11), .COLBITS(8), .BABITS(2),
+        .T_RCD(2), .T_RP(2), .CL(2), .T_RFC(4), .T_MRD(2),
+        .INIT_WAIT(2800), .REF_INTERVAL(200)
+    ) soc (
+        .clk(sysclk), .resetn(resetn),
+        .uart_txd(uart_tx_pin), .uart_rxd(uart_rx_pin),
+        .sd_cke(O_sdram_cke), .sd_cs_n(O_sdram_cs_n), .sd_ras_n(O_sdram_ras_n),
+        .sd_cas_n(O_sdram_cas_n), .sd_we_n(O_sdram_wen_n),
+        .sd_ba(O_sdram_ba), .sd_a(sd_a_full), .sd_dqm(O_sdram_dqm), .sd_dq(IO_sdram_dq),
+        .sdc_sck(sdc_sck), .sdc_mosi(sdc_mosi), .sdc_cs(sdc_cs), .sdc_miso(sdc_miso));
+
+    assign led = ~{5'b0, pll_lock};
+endmodule
