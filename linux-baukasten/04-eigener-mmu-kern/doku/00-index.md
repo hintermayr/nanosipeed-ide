@@ -47,6 +47,10 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 - [G3. Boolesche Algebra und Schaltnetze](G3-boolesche-logik.md)
 - [G4. Flipflops, Register und Zustandsautomaten](G4-flipflops-fsm.md)
 - [G5. Takt, Timing und Pipelining](G5-pipelining-timing.md)
+- [G6. Speicher: SRAM, DRAM, Flash & ROM](G6-speicher-technologien.md)
+- [G7. Maschinensprache, Assembler und das ELF-Format](G7-assembler-elf.md)
+- [G8. Vom C-Code zum Programm: Compiler, Linker, Linker-Skript](G8-compiler-linker.md)
+- [G9. Speicherhierarchie und Caches](G9-speicherhierarchie-cache.md)
 
 2. [Wie ein FPGA funktioniert](02-fpga-grundlagen.md)
 3. [Digitale Logik & Verilog-Crashkurs](03-verilog-crashkurs.md)
@@ -82,6 +86,8 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 - [V4. Ein SBI-Aufruf Takt für Takt](V4-sbi-aufruf-detail.md)
 - [V5. Der Trap- und Interrupt-Pfad Takt für Takt](V5-trap-irq-detail.md)
 - [V6. Atomare Befehle (lr/sc, AMO) Takt für Takt](V6-atomics-detail.md)
+- [V7. Der SoC-Bus und die Adressdekodierung Takt für Takt](V7-soc-bus-detail.md)
+- [V8. Der Boot-Vorgang Takt für Takt: vom Reset bis S-Mode](V8-boot-vorgang-detail.md)
 
 ### Teil VI – Selbermachen: Schritt für Schritt
 - [S1. Werkzeuge installieren & die NanoSipeed IDE](S1-werkzeuge-ide.md)
@@ -111,6 +117,8 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 - [K8. SD-Karte & FAT-Mount im Code](K8-code-sd-fat.md)
 - [K9. Ethernet & Webserver im Code (W5500)](K9-code-ethernet.md)
 - [K10. MicroPython auf dem eigenen RISC-V (Code-Durchgang)](K10-code-micropython.md)
+- [K11. Die UART-Schnittstelle im Code (Sender, Empfänger, RX-FIFO)](K11-code-uart.md)
+- [K12. Der kooperative Mini-Kernel im Code (Multitasking)](K12-code-minikernel.md)
 
 ### Anhänge
 - [A. RISC-V-Befehlsreferenz (das Nötigste)](A-befehlsreferenz.md)
