@@ -153,6 +153,9 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 ### Teil IX – Aufgaben
 - [U1. Aufgaben mit Lösungsbeispielen](U1-aufgaben-loesungen.md)
 
+### Stichwortverzeichnis
+- [Stichwortverzeichnis (Begriffe → Kapitel)](INDEX-stichwortverzeichnis.md)
+
 ---
 
 ## Das Ergebnis in einem Bild

@@ -36,7 +36,8 @@ ORDER = ["00-index",
          "K11-code-uart","K12-code-minikernel","K13-code-bitcoin-miner",
          "A-befehlsreferenz","B-speicherkarte","C-fehlerkatalog","C2-fehlerkatalog-erweitert",
          "D-glossar","D2-glossar-erweitert",
-         "U1-aufgaben-loesungen"]
+         "U1-aufgaben-loesungen",
+         "INDEX-stichwortverzeichnis"]
 
 MERMAID_RE = re.compile(r"```mermaid\n(.*?)\n```", re.DOTALL)
 
