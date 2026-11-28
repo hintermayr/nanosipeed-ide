@@ -58,6 +58,9 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 - [G13. Was ein Betriebssystem tut: Grundlagen](G13-betriebssystem-grundlagen.md)
 - [G14. Serielle Schnittstellen und Busse im Vergleich](G14-serielle-busse.md)
 - [G15. Fehlererkennung: Parität, Prüfsummen und CRC](G15-fehlererkennung-crc.md)
+- [G16. Rechnerarchitektur: Von-Neumann, Harvard und der Befehlszyklus](G16-von-neumann-befehlszyklus.md)
+- [G17. Digitale Signale in der Praxis (Pegel, Metastabilität, Entprellen)](G17-digitale-signale.md)
+- [G18. Der Open-Source-FPGA-Flow: yosys, nextpnr, apicula](G18-open-source-fpga-flow.md)
 
 2. [Wie ein FPGA funktioniert](02-fpga-grundlagen.md)
 3. [Digitale Logik & Verilog-Crashkurs](03-verilog-crashkurs.md)
@@ -99,6 +102,7 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 - [V10. Multiplizieren und Dividieren in Hardware (M-Extension) Takt für Takt](V10-m-extension-detail.md)
 - [V11. Ein SD-Blocklesezugriff (CMD17) Takt für Takt](V11-sd-blockread-detail.md)
 - [V12. Der CANopen-Nachrichtenfluss auf dem Bus](V12-canopen-fluss-detail.md)
+- [V13. Ein Timer-Interrupt von Ende zu Ende (CLINT → Handler) Takt für Takt](V13-timer-irq-detail.md)
 
 ### Teil VI – Selbermachen: Schritt für Schritt
 - [S1. Werkzeuge installieren & die NanoSipeed IDE](S1-werkzeuge-ide.md)
@@ -112,6 +116,8 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 - [S9. Simulieren, Testen und Fehler finden (Methodik)](S9-simulation-debugging.md)
 - [S10. Eine eigene Peripherie hinzufügen (End-zu-End)](S10-eigene-peripherie.md)
 - [S11. Den Bitstream dauerhaft brennen und von Flash booten](S11-flash-brennen.md)
+- [S12. Eigene Bare-Metal-Firmware schreiben, bauen und testen](S12-bare-metal-workflow.md)
+- [S13. MicroPython nutzen: REPL, eigene Skripte, Grenzen](S13-micropython-nutzen.md)
 
 ### Teil VII – Erweiterungen (Peripherien & Stacks)
 - [E1. CAN-Bus & CANopen-Stack](E1-can-canopen.md)
@@ -119,6 +125,7 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 - [E3. Grafik (HDMI/DVI), Tastatur, SD-Karte, Ethernet – Stand & Wege](E3-grafik-tastatur-sd.md)
 - [E4. Ethernet & TCP/IP: eine ausführliche Einführung (W5500 + Webserver)](E4-ethernet-tcpip.md)
 - [E5. Socket-Programmierung und Kommunikation](E5-socket-programmierung.md)
+- [E6. SSH und Sicherheit: was dazugehört und der Weg dahin](E6-ssh-sicherheit.md)
 
 ### Teil VIII – Kommentierte Quelltexte (Code-Durchgänge)
 - [K1. Der RV32I-Basiskern Zeile für Zeile](K1-code-rv32i.md)
