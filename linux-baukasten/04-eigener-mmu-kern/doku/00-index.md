@@ -94,6 +94,12 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 - [K1. Der RV32I-Basiskern Zeile für Zeile](K1-code-rv32i.md)
 - [K2. Die SBI-Firmware im Code](K2-code-sbi.md)
 - [K3. Der CANopen-Slave im Code](K3-code-canopen.md)
+- [K4. Die Sv32-MMU im Code](K4-code-mmu.md)
+- [K5. CLINT & PLIC im Code](K5-code-clint-plic.md)
+- [K6. Der 32-Bit-SDRAM-Controller im Code](K6-code-sdram32.md)
+- [K7. PWM, SPI, I2C & I2S im Code](K7-code-periph.md)
+- [K8. SD-Karte & FAT-Mount im Code](K8-code-sd-fat.md)
+- [K9. Ethernet & Webserver im Code (W5500)](K9-code-ethernet.md)
 
 ### Anhänge
 - [A. RISC-V-Befehlsreferenz (das Nötigste)](A-befehlsreferenz.md)
