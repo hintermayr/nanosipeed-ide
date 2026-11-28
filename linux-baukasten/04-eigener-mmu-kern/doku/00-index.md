@@ -40,6 +40,14 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 ### Teil I – Grundlagen (Background-Know-how)
 1. [Einleitung & Projektüberblick](01-einleitung.md)
 1b. [Das Tang Nano 20K im Detail (Board, Schaltplan, Daten)](01b-board-detail.md)
+
+**Elektronik- & Logik-Grundlagen (vom Transistor aufwärts):**
+- [G1. Vom Transistor zum Logikgatter](G1-transistor-gatter.md)
+- [G2. Zahlensysteme und Rechnen in Hardware](G2-zahlensysteme.md)
+- [G3. Boolesche Algebra und Schaltnetze](G3-boolesche-logik.md)
+- [G4. Flipflops, Register und Zustandsautomaten](G4-flipflops-fsm.md)
+- [G5. Takt, Timing und Pipelining](G5-pipelining-timing.md)
+
 2. [Wie ein FPGA funktioniert](02-fpga-grundlagen.md)
 3. [Digitale Logik & Verilog-Crashkurs](03-verilog-crashkurs.md)
 4. [Die Open-Source-FPGA-Toolchain](04-toolchain.md)
@@ -72,6 +80,8 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 - [V2. Sv32-Übersetzung Schritt für Schritt](V2-mmu-walk-beispiel.md)
 - [V3. SDRAM-Timing im Detail](V3-sdram-timing.md)
 - [V4. Ein SBI-Aufruf Takt für Takt](V4-sbi-aufruf-detail.md)
+- [V5. Der Trap- und Interrupt-Pfad Takt für Takt](V5-trap-irq-detail.md)
+- [V6. Atomare Befehle (lr/sc, AMO) Takt für Takt](V6-atomics-detail.md)
 
 ### Teil VI – Selbermachen: Schritt für Schritt
 - [S1. Werkzeuge installieren & die NanoSipeed IDE](S1-werkzeuge-ide.md)
@@ -100,6 +110,7 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 - [K7. PWM, SPI, I2C & I2S im Code](K7-code-periph.md)
 - [K8. SD-Karte & FAT-Mount im Code](K8-code-sd-fat.md)
 - [K9. Ethernet & Webserver im Code (W5500)](K9-code-ethernet.md)
+- [K10. MicroPython auf dem eigenen RISC-V (Code-Durchgang)](K10-code-micropython.md)
 
 ### Anhänge
 - [A. RISC-V-Befehlsreferenz (das Nötigste)](A-befehlsreferenz.md)
