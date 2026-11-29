@@ -7,7 +7,9 @@
 // Selbstprüfend verifiziert. Letzter ISA-Baustein vor CLINT/PLIC (M6) + SDRAM.
 `default_nettype none
 
-module rv32ima_mmu_core (
+module rv32ima_mmu_core #(
+    parameter [31:0] HARTID = 32'd0   // Wert von mhartid (CSR 0xF14); fuer Multicore je Kern eindeutig
+) (
     input  wire        clk,
     input  wire        resetn,
     output reg         mem_valid,
@@ -19,7 +21,8 @@ module rv32ima_mmu_core (
     input  wire [31:0] mem_rdata,
     input  wire        irq_timer,
     input  wire        irq_soft,
-    input  wire        irq_ext
+    input  wire        irq_ext,
+    output wire        amo_hold   // 1 = mitten in einem AMO (Load+Store unteilbar) -> Bus-Arbiter haelt den Grant
 );
     reg [31:0] regs [0:31];
     integer i;
@@ -29,6 +32,10 @@ module rv32ima_mmu_core (
     localparam S_FETCH=0, S_FWAIT=1, S_EXEC=2, S_LWAIT=3, S_SWAIT=4, S_DIV=5,
                S_AMO_LD=6, S_AMO_ST=7, S_SC_ST=8, S_TR_L1W=9, S_TR_L2W=10, S_TR_AD=11;
     reg [3:0] state;
+    // Unteilbarkeits-Signal: waehrend eines AMO liest der Kern erst (S_AMO_LD) und
+    // schreibt dann (S_AMO_ST) zurueck. Zwischen beiden darf im Multicore KEIN anderer
+    // Hart denselben Speicher anfassen -> der Arbiter haelt den Grant, solange amo_hold=1.
+    assign amo_hold = (state==S_AMO_LD) || (state==S_AMO_ST);
 
     localparam PRV_M=2'b11, PRV_S=2'b01, PRV_U=2'b00;
     reg [1:0] priv;
@@ -154,7 +161,7 @@ module rv32ima_mmu_core (
         12'h304: csr_rdata=csr_mie;     12'h305: csr_rdata=csr_mtvec;
         12'h340: csr_rdata=csr_mscratch;12'h341: csr_rdata=csr_mepc;
         12'h342: csr_rdata=csr_mcause;  12'h343: csr_rdata=csr_mtval;
-        12'h344: csr_rdata=mip_live;    12'hF14: csr_rdata=32'd0;
+        12'h344: csr_rdata=mip_live;    12'hF14: csr_rdata=HARTID;
         12'h100: csr_rdata=csr_mstatus&SSTAT_MASK; 12'h104: csr_rdata=csr_mie&SI_MASK;
         12'h105: csr_rdata=csr_stvec;   12'h140: csr_rdata=csr_sscratch;
         12'h141: csr_rdata=csr_sepc;    12'h142: csr_rdata=csr_scause;

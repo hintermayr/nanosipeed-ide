@@ -78,6 +78,8 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 12. [CLINT & PLIC: Timer und Interrupts (M6)](12-clint-plic.md)
 13. [SDRAM: Physik und Controller (M7/M9b.2)](13-sdram.md)
 14. [Der SoC-Top und die Bus-Fabric (M9a)](14-soc-top.md)
+- [KS. Schematische Übersicht des Kerns und FPGA-Ressourcen](KS-kern-schema-ressourcen.md)
+- [MC. Variante 2: Ein Multicore-System (Dual-Core-SMP)](MC-multicore-variante.md)
 
 ### Teil III – Software & Firmware
 15. [Bare-Metal-Programmierung des Kerns](15-bare-metal.md)
@@ -155,6 +157,7 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 
 ### Anhänge
 - [A. RISC-V-Befehlsreferenz (das Nötigste)](A-befehlsreferenz.md)
+- [BR. Vollständige Befehlsliste mit Encoding und genauer Wirkung](BR-befehlsliste-vollstaendig.md)
 - [B. Speicherkarte & Register](B-speicherkarte.md)
 - [C. Fehlerkatalog (alle Fallen)](C-fehlerkatalog.md)
 - [C2. Fehlerkatalog, erweitert: die Fallen aus der Praxis](C2-fehlerkatalog-erweitert.md)

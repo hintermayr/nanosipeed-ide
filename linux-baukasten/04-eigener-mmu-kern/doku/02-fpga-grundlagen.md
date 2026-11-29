@@ -40,29 +40,90 @@ realisieren. Beim GW2AR sind es **LUT4**: vier Eingänge, ein Ausgang.
 Eine LUT4 ist im Grunde ein winziger Speicher mit 2⁴ = **16 Bit**. Die vier
 Eingänge bilden eine 4-Bit-Adresse; der adressierte Bit-Wert ist der Ausgang.
 
-📐 **Diagramm – LUT4 als Wahrheitstabelle:**
+### Wie eine LUT innen aussieht
 
-```
-   Eingänge A B C D          Inhalt (16 Bit, frei programmierbar)
-      │ │ │ │                Adresse → Wert
-      ▼ ▼ ▼ ▼               ┌──────────────┐
-    ┌───────────┐  Adresse  │ 0000 → 0     │
-    │  16-Bit   │◄──────────│ 0001 → 1     │
-    │  Speicher │           │ 0010 → 1     │   Beispiel: dieser Inhalt
-    │  (LUT)    │──► Ausgang │ 0011 → 0     │   realisiert A XOR B (bei C,D egal)
-    └───────────┘           │ ...          │
-                            └──────────────┘
+Eine LUT ist **kein** Rechenwerk, das die Funktion „ausrechnet". Sie ist ein
+**Multiplexer**, der aus einer Tabelle gespeicherter Bits eines auswählt. Zwei Teile
+stecken darin:
+
+1. **16 Konfigurationszellen** (kleine SRAM-Zellen). Sie halten die 16 Bit der
+   Wahrheitstabelle. Gefüllt werden sie **einmalig beim Laden des Bitstreams** – danach
+   stehen sie fest, bis das FPGA neu konfiguriert wird.
+2. Ein **16-zu-1-Multiplexer**. Die vier Eingänge `A B C D` bilden zusammen eine 4-Bit-
+   **Auswahladresse**; der Multiplexer reicht genau die *eine* adressierte Zelle an den
+   Ausgang `Y` durch.
+
+📐 **Zeichnung – LUT4 als Multiplexer:**
+
+```mermaid
+flowchart LR
+    CFG["16 SRAM-Konfigurationszellen · halten die Wahrheitstabelle · beim Bitstream-Laden gefuellt"]
+    MUX["16-zu-1 Multiplexer · reicht genau EINE Zelle durch"]
+    Y["Ausgang Y"]
+    CFG -->|16 gespeicherte Bits| MUX
+    A["Eingang A"] -->|Auswahl Bit 0| MUX
+    B["Eingang B"] -->|Auswahl Bit 1| MUX
+    C["Eingang C"] -->|Auswahl Bit 2| MUX
+    D["Eingang D"] -->|Auswahl Bit 3| MUX
+    MUX --> Y
 ```
 
-Willst du ein **UND-Gatter** `Y = A AND B`? Du füllst die Tabelle so, dass der
-Ausgang nur dann 1 ist, wenn A=1 und B=1. Willst du etwas Komplizierteres, z. B.
+Der „16-zu-1-Multiplexer" ist in Wirklichkeit ein **Baum aus kleinen 2-zu-1-Multiplexern**.
+Jeder 2-zu-1-Mux wählt per einem Bit zwischen zwei Eingängen. Für 4 Eingänge braucht man
+4 Ebenen (8+4+2+1 = 15 solcher Mini-Muxe). Am Beispiel einer **LUT2** (2 Eingänge, 4
+Zellen, 3 Muxe) sieht man das Prinzip:
+
+```mermaid
+flowchart LR
+    c0["Zelle 00"] --> m0["2:1"]
+    c1["Zelle 01"] --> m0
+    c2["Zelle 10"] --> m1["2:1"]
+    c3["Zelle 11"] --> m1
+    A2["Eingang A"] -->|waehlt in Ebene 1| m0
+    A2 -->|waehlt in Ebene 1| m1
+    m0 --> m2["2:1"]
+    m1 --> m2
+    B2["Eingang B"] -->|waehlt in Ebene 2| m2
+    m2 --> Y2["Ausgang Y"]
+```
+
+### Wie man sie „programmiert"
+
+Willst du ein **UND-Gatter** `Y = A AND B`? Du füllst die 16 Zellen so, dass nur die
+Adresse mit A=1 **und** B=1 eine 1 enthält, alle anderen 0. Willst du ein **XOR**
+`Y = A XOR B`? Dann setzt du die Zellen für „genau einer von beiden 1" auf 1:
+
+| D C B A (Adresse) | Zelle | für `A XOR B` |
+|---|---|---|
+| 0000 | 0 | 0 |
+| 0001 | 1 | **1** (A=1, B=0) |
+| 0010 | 2 | **1** (A=0, B=1) |
+| 0011 | 3 | 0 (A=1, B=1) |
+| … | … | Rest hängt nur von A,B ab (C,D egal) |
+
 `Y = (A AND B) OR (NOT C)`? Auch das ist nur eine andere 16-Bit-Füllung. **Jede**
-Funktion von bis zu 4 Eingängen passt in eine LUT4.
+Funktion von bis zu 4 Eingängen passt in genau eine LUT4 – man ändert nie die
+Verdrahtung, nur den Tabelleninhalt.
+
+### Drei wichtige Folgerungen
+
+- **Konstante Verzögerung.** Weil die LUT immer denselben Mux-Baum durchläuft, ist ihre
+  Laufzeit **unabhängig von der Funktion**: ein XOR ist genauso schnell wie ein simples
+  UND. Nur die *Anzahl hintereinander* geschalteter LUTs bestimmt die Timing-Tiefe (→
+  Abschnitt 2.4, fmax).
+- **LUT als Mini-Speicher.** Dieselben 16 Zellen kann man auch beschreibbar nutzen –
+  dann ist die LUT ein winziges 16×1-Bit-RAM („distributed RAM"). In den Ressourcen-
+  Reports taucht das als `RAM16SDP4` auf; unsere Registerfiles (32 Einträge je Kern)
+  werden genau so gebaut.
+- **Mehr als 4 Eingänge.** Funktionen mit 5–8 Eingängen entstehen, indem mehrere LUT4
+  über zusätzliche Auswahl-Muxe kombiniert werden – deshalb stehen in den Reports neben
+  `LUT4` auch `MUX2_LUT5/6/7/8`.
 
 Große Funktionen (z. B. ein 32-Bit-Addierer) brauchen entsprechend **viele** LUTs,
 die hintereinander geschaltet werden. Genau deshalb reden wir ständig von „wie
 viele LUT4 braucht das Design" – es ist das Maß für die Logikmenge. Unser ganzer
-Prozessor braucht ~5.600 LUT4 von 20.736.
+Prozessor braucht ~6.667 LUT4 von 20.736 (der Dual-Core aus Kapitel MC entsprechend
+~13.465), siehe die Ressourcen-Reports in den Kapiteln KS und MC.
 
 ## 2.3 Das Gedächtnis: Flipflop (DFF)
 
