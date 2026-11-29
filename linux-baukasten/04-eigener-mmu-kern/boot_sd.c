@@ -148,11 +148,32 @@ void mdiag(void){
     ps("\r\n");
     for(;;) __asm__ volatile("wfi");
 }
+volatile int sbi_seen = 0;   /* vom Watchdog gelesen: hat der Kernel je SBI gerufen? */
+/* M-Timer-Behandlung: Watchdog, solange der Kernel noch nichts ueber SBI gesagt hat.
+   M-Interrupts greifen in S-Mode immer -> faengt einen stummen Hang und zeigt, WO. */
+void m_timer(void){
+    if(!sbi_seen){
+        unsigned e,s,sc,se,st;
+        __asm__ volatile("csrr %0,mepc":"=r"(e));
+        __asm__ volatile("csrr %0,satp":"=r"(s));
+        __asm__ volatile("csrr %0,scause":"=r"(sc));
+        __asm__ volatile("csrr %0,sepc":"=r"(se));
+        __asm__ volatile("csrr %0,stvec":"=r"(st));
+        ps("\r\n[WATCHDOG] Kernel haengt. S-Mode mepc="); ph(e);
+        ps("\r\n  satp="); ph(s); ps(" scause="); ph(sc);
+        ps(" sepc="); ph(se); ps(" stvec="); ph(st); ps("\r\n");
+        for(;;) __asm__ volatile("wfi");
+    }
+    /* Normalbetrieb: M-Timer als Supervisor-Timer-IRQ an S weiterreichen */
+    __asm__ volatile("csrc mie,%0"::"r"(0x80u));
+    __asm__ volatile("csrs mip,%0"::"r"(0x20u));
+}
 void sbi_c(void){
     unsigned eid=mctx[R_A7], fid=mctx[R_A6];
     unsigned a0=mctx[R_A0], a1=mctx[R_A1];
     long err=0, val=0;
     static int first=1;
+    sbi_seen=1;
     if(first){ first=0; ps("\r\n[SBI: erster ecall eid="); ph(eid); ps("]\r\n"); }
     switch(eid){
     case 1: muart_putc(a0); mctx[R_A0]=0; return;
@@ -192,7 +213,7 @@ __asm__(
 "  lw sp,64(t0)\n lw t1,4(t0)\n lw t0,60(t0)\n mret\n"
 "mt_diag:\n""  la sp, m_stack\n li t1, 2048\n add sp, sp, t1\n  call mdiag\n"
 "mt_irq:\n""  andi t1, t1, 0xff\n li t2, 7\n bne t1, t2, mt_idone\n"
-"  li t1, 0x80\n csrc mie, t1\n li t1, 0x20\n csrs mip, t1\n"
+"  la sp, m_stack\n li t1, 2048\n add sp, sp, t1\n  call m_timer\n"
 "mt_idone:\n""  la t0, mctx\n"
 "  lw ra,0(t0)\n lw t1,4(t0)\n lw t2,8(t0)\n"
 "  lw a0,12(t0)\n lw a1,16(t0)\n lw a2,20(t0)\n lw a3,24(t0)\n"
@@ -237,6 +258,15 @@ void main(void){
     for(int i=0;i<4;i++){ muart_putc(' '); ph(((volatile unsigned*)KERNEL_LOAD)[i]); }
     ps(" DTB0="); ph(((volatile unsigned*)DTB_LOAD)[0]);
     ps("\r\nStarte Linux (S-Mode)...\r\n");
+
+    /* Watchdog: M-Timer ~2,2s nach dem Sprung scharf. Haengt der Kernel vorher
+       (vor dem ersten SBI-Aufruf), feuert der M-Timer in S-Mode und m_timer zeigt
+       mepc/scause/sepc/stvec -> wo und warum der stumme Hang. */
+    { volatile unsigned *mt=(volatile unsigned*)0x0201BFF8u;
+      volatile unsigned *mc=(volatile unsigned*)MTIMECMP;
+      unsigned now=mt[0];
+      mc[1]=0xFFFFFFFFu; mc[0]=now+60000000u; mc[1]=0;
+      __asm__ volatile("csrs mie,%0"::"r"(0x80u)); }
 
     { unsigned ms=CSRR(mstatus); ms=(ms&~0x1800u)|0x0800u; CSRW(mstatus,ms); }
     CSRW(mepc, KERNEL_LOAD);
