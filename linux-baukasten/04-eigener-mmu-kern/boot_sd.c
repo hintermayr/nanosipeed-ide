@@ -152,6 +152,7 @@ volatile int sbi_seen = 0;   /* vom Watchdog gelesen: hat der Kernel je SBI geru
 /* M-Timer-Behandlung: Watchdog, solange der Kernel noch nichts ueber SBI gesagt hat.
    M-Interrupts greifen in S-Mode immer -> faengt einen stummen Hang und zeigt, WO. */
 void m_timer(void){
+    muart_putc('@');             /* Markierung: m_timer wurde ueberhaupt betreten */
     if(!sbi_seen){
         unsigned e,s,sc,se,st;
         __asm__ volatile("csrr %0,mepc":"=r"(e));
@@ -264,9 +265,14 @@ void main(void){
        mepc/scause/sepc/stvec -> wo und warum der stumme Hang. */
     { volatile unsigned *mt=(volatile unsigned*)0x0201BFF8u;
       volatile unsigned *mc=(volatile unsigned*)MTIMECMP;
-      unsigned now=mt[0];
-      mc[1]=0xFFFFFFFFu; mc[0]=now+60000000u; mc[1]=0;
-      __asm__ volatile("csrs mie,%0"::"r"(0x80u)); }
+      unsigned lo,hi,hi2;
+      do { hi=mt[1]; lo=mt[0]; hi2=mt[1]; } while(hi!=hi2);   /* konsistentes 64-Bit-mtime */
+      unsigned nlo=lo+13500000u;                               /* ~0,5s bei 27 MHz */
+      unsigned nhi=hi + (nlo<lo ? 1u : 0u);
+      mc[1]=0xFFFFFFFFu; mc[0]=nlo; mc[1]=nhi;
+      __asm__ volatile("csrs mie,%0"::"r"(0x80u));
+      ps(" [ARMED mtime="); ph(hi); muart_putc(':'); ph(lo);
+      ps(" cmp="); ph(nhi); muart_putc(':'); ph(nlo); ps("]\r\n"); }
 
     { unsigned ms=CSRR(mstatus); ms=(ms&~0x1800u)|0x0800u; CSRW(mstatus,ms); }
     CSRW(mepc, KERNEL_LOAD);
