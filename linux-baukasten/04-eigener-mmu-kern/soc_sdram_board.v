@@ -77,6 +77,7 @@ module soc_sdram_board #(
     assign O_sdram_addr = sd_a_full[10:0];
 
     // ---- SoC mit nativem 32-Bit-SDRAM (echte Geometrie/Timings für 60 MHz) ----
+    wire fetch_stb;
     soc_linux_top32 #(
         .UART_DIV(UART_DIV), .BRAM_WORDS(BRAM_WORDS),
         .ROWBITS(11), .COLBITS(8), .BABITS(2),   // 512K×32×4 Bänke = 64 Mbit
@@ -88,8 +89,22 @@ module soc_sdram_board #(
         .uart_txd(uart_tx_pin), .uart_rxd(uart_rx_pin),
         .sd_cke(O_sdram_cke), .sd_cs_n(O_sdram_cs_n), .sd_ras_n(O_sdram_ras_n),
         .sd_cas_n(O_sdram_cas_n), .sd_we_n(O_sdram_wen_n),
-        .sd_ba(O_sdram_ba), .sd_a(sd_a_full), .sd_dqm(O_sdram_dqm), .sd_dq(IO_sdram_dq));
+        .sd_ba(O_sdram_ba), .sd_a(sd_a_full), .sd_dqm(O_sdram_dqm), .sd_dq(IO_sdram_dq),
+        .fetch_stb(fetch_stb));
 
-    // ---- LEDs: Status (LED0 = PLL-Lock) + GPIO geht hier nicht raus; zeige Lock ----
-    assign led = ~{5'b0, pll_lock};   // LED0 an, sobald die PLL läuft (aktiv-low)
+    // ---- Diagnose-Heartbeats (klaeren: Takt tot vs. CPU verklemmt) ----
+    // Alle FREILAUFEND (kein resetn), damit sie auch bei gehaltenem Reset blinken:
+    //   LED5 ~1,6 Hz auf clk27   -> roher 27-MHz-Eingangstakt lebt?
+    //   LED4 ~1,6 Hz auf sysclk  -> PLL-/Systemtakt (CPU-Takt) lebt?
+    //   LED3 auf CPU-Fetch-Rate  -> holt die CPU noch Befehle? (friert bei Wedge ein)
+    //   LED0 = PLL-Lock.
+    // Deutung am Board nach dem stummen Kernel:
+    //   LED5+LED4+LED3 blinken -> CPU verklemmt, Takte leben (Wedge im Kern).
+    //   LED5 blinkt, LED4 tot  -> PLL/sysclk gestorben (clk27 lebt).
+    //   alle tot               -> clk27 weg.
+    reg [24:0] hb_c27 = 25'd0;  always @(posedge clk27)  hb_c27 <= hb_c27 + 25'd1;
+    reg [24:0] hb_sys = 25'd0;  always @(posedge sysclk) hb_sys <= hb_sys + 25'd1;
+    reg [23:0] hb_ft  = 24'd0;  always @(posedge sysclk) if (fetch_stb) hb_ft <= hb_ft + 24'd1;
+
+    assign led = ~{ hb_c27[24], hb_sys[24], hb_ft[23], 2'b00, pll_lock };  // aktiv-low
 endmodule

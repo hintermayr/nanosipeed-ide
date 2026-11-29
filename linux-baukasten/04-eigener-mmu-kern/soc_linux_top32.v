@@ -26,7 +26,8 @@ module soc_linux_top32 #(
     output wire [1:0]  sd_ba,
     output wire [12:0] sd_a,
     output wire [3:0]  sd_dqm,
-    inout  wire [31:0] sd_dq
+    inout  wire [31:0] sd_dq,
+    output wire        fetch_stb      // 1 je abgeschlossenem Befehls-Fetch (Diagnose-Heartbeat)
 );
     localparam AW = BABITS + ROWBITS + COLBITS;
 
@@ -35,6 +36,7 @@ module soc_linux_top32 #(
     wire [3:0]  mem_wstrb;
     wire        mem_ready;
     wire [31:0] mem_rdata;
+    assign fetch_stb = mem_valid && mem_instr && mem_ready;   // ein Befehl wurde geholt
     wire        irq_timer, irq_soft, irq_ext;
 
     rv32ima_mmu_core cpu (
