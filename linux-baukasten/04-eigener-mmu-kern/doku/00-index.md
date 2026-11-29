@@ -139,6 +139,7 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 - [E4. Ethernet & TCP/IP: eine ausführliche Einführung (W5500 + Webserver)](E4-ethernet-tcpip.md)
 - [E5. Socket-Programmierung und Kommunikation](E5-socket-programmierung.md)
 - [E6. SSH und Sicherheit: was dazugehört und der Weg dahin](E6-ssh-sicherheit.md)
+- [CR. Die Kryptoeinheit: SHA-256 in Hardware (für SSH)](CR-kryptoeinheit-sha256.md)
 
 ### Teil VIII – Kommentierte Quelltexte (Code-Durchgänge)
 - [K1. Der RV32I-Basiskern Zeile für Zeile](K1-code-rv32i.md)
