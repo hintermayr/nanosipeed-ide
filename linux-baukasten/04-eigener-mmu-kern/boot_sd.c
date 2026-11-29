@@ -166,25 +166,24 @@ void mdiag(void){
     for(;;) __asm__ volatile("wfi");
 }
 volatile int sbi_seen = 0;   /* vom Watchdog gelesen: hat der Kernel je SBI gerufen? */
+volatile unsigned sample_n = 0;   /* Zaehler der PC-Samples */
 /* M-Timer-Behandlung: Watchdog, solange der Kernel noch nichts ueber SBI gesagt hat.
    M-Interrupts greifen in S-Mode immer -> faengt einen stummen Hang und zeigt, WO. */
+/* PC-Sampler: bei jedem M-Timer-Tick den unterbrochenen S-Mode-mepc drucken + neu
+   armen. Zeigt direkt, WO der Kernel laeuft: fortschreitende PCs = er arbeitet;
+   immer dieselben = Schleife (dann ist das die Hang-Stelle); KEINE Samples = Kern
+   kommt nicht in S_FETCH (echter Wedge). Erste paar Samples zeigen satp mit. */
 void m_timer(void){
-    muart_putc('@');             /* Markierung: m_timer wurde ueberhaupt betreten */
-    if(!sbi_seen){
-        unsigned e,s,sc,se,st;
-        __asm__ volatile("csrr %0,mepc":"=r"(e));
-        __asm__ volatile("csrr %0,satp":"=r"(s));
-        __asm__ volatile("csrr %0,scause":"=r"(sc));
-        __asm__ volatile("csrr %0,sepc":"=r"(se));
-        __asm__ volatile("csrr %0,stvec":"=r"(st));
-        ps("\r\n[WATCHDOG] Kernel haengt. S-Mode mepc="); ph(e);
-        ps("\r\n  satp="); ph(s); ps(" scause="); ph(sc);
-        ps(" sepc="); ph(se); ps(" stvec="); ph(st); ps("\r\n");
-        for(;;) __asm__ volatile("wfi");
-    }
-    /* Normalbetrieb: M-Timer als Supervisor-Timer-IRQ an S weiterreichen */
-    __asm__ volatile("csrc mie,%0"::"r"(0x80u));
-    __asm__ volatile("csrs mip,%0"::"r"(0x20u));
+    unsigned e,s; __asm__ volatile("csrr %0,mepc":"=r"(e));
+    __asm__ volatile("csrr %0,satp":"=r"(s));
+    ps("<"); ph(e); muart_putc(s?'p':'b'); ps(">");   /* b=bare, p=paging */
+    sample_n++;
+    /* neu armen: mtime + ~0,1s */
+    { volatile unsigned *mt=(volatile unsigned*)0x0201BFF8u;
+      volatile unsigned *mc=(volatile unsigned*)MTIMECMP;
+      unsigned lo,hi,hi2; do{hi=mt[1];lo=mt[0];hi2=mt[1];}while(hi!=hi2);
+      unsigned nlo=lo+81000u, nhi=hi+(nlo<lo?1u:0u);
+      mc[1]=0xFFFFFFFFu; mc[0]=nlo; mc[1]=nhi; }
 }
 void sbi_c(void){
     unsigned eid=mctx[R_A7], fid=mctx[R_A6];
@@ -284,7 +283,7 @@ void main(void){
       volatile unsigned *mc=(volatile unsigned*)MTIMECMP;
       unsigned lo,hi,hi2;
       do { hi=mt[1]; lo=mt[0]; hi2=mt[1]; } while(hi!=hi2);   /* konsistentes 64-Bit-mtime */
-      unsigned nlo=lo+13500000u;                               /* ~0,5s bei 27 MHz */
+      unsigned nlo=lo+81000u;                                  /* ~0,003s: dichtes Sampling */
       unsigned nhi=hi + (nlo<lo ? 1u : 0u);
       mc[1]=0xFFFFFFFFu; mc[0]=nlo; mc[1]=nhi;
       __asm__ volatile("csrs mie,%0"::"r"(0x80u));
