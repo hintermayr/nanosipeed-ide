@@ -102,6 +102,18 @@ void sbi_c(void){
     mctx[R_A0]=(unsigned)err; mctx[R_A1]=(unsigned)val;
 }
 
+/* DIAGNOSE: autonomer PC-Sampler. Der M-Timer feuert periodisch; bei jedem Tick
+   drucken wir die S-Mode-Adresse (mepc), an der der Kernel gerade war, und machen
+   den Timer neu scharf. Loopt der Kernel, zeigt der Strom immer dieselbe(n)
+   Adresse(n) -> die Schleife ist im vmlinux sofort auffindbar. mepc wird NICHT
+   veraendert -> der Kernel laeuft nach dem mret genau weiter. */
+#define MTIME_ADDR 0x0201BFF8u
+void msample(void){
+    unsigned pc; __asm__ volatile("csrr %0,mepc":"=r"(pc));
+    muart_puthex(pc); muart_putc(' ');
+    { volatile unsigned* mt=(volatile unsigned*)MTIME_ADDR; mset_timer(mt[0]+50000u, 0u); }
+}
+
 __asm__(
 ".globl m_trap\n"
 "m_trap:\n"
@@ -126,7 +138,8 @@ __asm__(
 "  call mdiag\n"                               /* druckt cause/epc/tval, haelt */
 "mt_irq:\n"
 "  andi t1, t1, 0xff\n li t2, 7\n bne t1, t2, mt_idone\n"
-"  li t1, 0x80\n csrc mie, t1\n li t1, 0x20\n csrs mip, t1\n"
+"  la sp, m_stack\n li t1, 2048\n add sp, sp, t1\n"
+"  call msample\n"                               /* DIAGNOSE: S-Mode-PC drucken + Timer neu */
 "mt_idone:\n"
 "  la t0, mctx\n"
 "  lw ra,0(t0)\n lw t1,4(t0)\n lw t2,8(t0)\n"
@@ -179,7 +192,11 @@ void load_and_boot(void){
     muart_puts("\r\nDTB0=");  muart_puthex(((volatile unsigned*)DTB_LOAD)[0]);
     muart_puts(" ksz=");      muart_puthex(ksz);
     muart_puts(" dsz=");      muart_puthex(dsz);
-    muart_puts("\r\nStarte Linux (S-Mode)...\r\n");
+    muart_puts("\r\nStarte Linux (S-Mode)... PC-Sampler:\r\n");
+
+    /* DIAGNOSE: autonomen M-Timer-PC-Sampler scharf machen (feuert erst nach dem mret
+       in S-Mode; M-Interrupts sind dort immer aktiv, da priv < M). */
+    { volatile unsigned* mt=(volatile unsigned*)MTIME_ADDR; mset_timer(mt[0]+50000u, 0u); }
 
     /* nach S-Mode: MPP=S, mepc=Kernel, a0=hartid, a1=DTB */
     { unsigned ms=CSRR(mstatus); ms=(ms&~0x1800u)|0x0800u; CSRW(mstatus,ms); }
