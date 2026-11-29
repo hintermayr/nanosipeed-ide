@@ -30,7 +30,8 @@ module soc_crypto_top #(
     wire is_ram   = (mem_addr < (BRAM_WORDS*4));
     wire is_utx   = (mem_addr == 32'h0200_0008);
     wire is_ustat = (mem_addr == 32'h0200_000C);
-    wire is_sha   = (mem_addr[31:12] == 20'h02008);   // 0x0200_8000 Kryptoeinheit
+    wire is_sha   = (mem_addr[31:12] == 20'h02008);   // 0x0200_8000 SHA-256
+    wire is_aes   = (mem_addr[31:12] == 20'h02009);   // 0x0200_9000 AES-128
     wire is_write = (mem_wstrb != 4'b0);
     wire access   = mem_valid && !mem_ready;
 
@@ -45,6 +46,13 @@ module soc_crypto_top #(
         .clk(clk), .resetn(resetn),
         .wen(is_sha && access && is_write), .ren(is_sha && access && !is_write),
         .addr(mem_addr), .wdata(mem_wdata), .rdata(sha_rdata));
+
+    // AES-128-Kryptoeinheit
+    wire [31:0] aes_rdata;
+    aes_accel u_aes (
+        .clk(clk), .resetn(resetn),
+        .wen(is_aes && access && is_write), .ren(is_aes && access && !is_write),
+        .addr(mem_addr), .wdata(mem_wdata), .rdata(aes_rdata));
 
     // Block-RAM
     (* syn_ramstyle = "block_ram" *)
@@ -63,11 +71,11 @@ module soc_crypto_top #(
         bram_do <= bram[widx];
     end
 
-    reg        sel_ram, sel_sha; reg [31:0] io_rdata;
+    reg        sel_ram, sel_sha, sel_aes; reg [31:0] io_rdata;
     always @(posedge clk) begin
         mem_ready <= 1'b0; utx_start <= 1'b0;
         if (access) begin
-            mem_ready <= 1'b1; sel_ram <= is_ram; sel_sha <= is_sha;
+            mem_ready <= 1'b1; sel_ram <= is_ram; sel_sha <= is_sha; sel_aes <= is_aes;
             if (is_write) begin
                 if (is_utx) begin
                     utx_byte <= mem_wdata[7:0]; utx_start <= 1'b1;
@@ -84,6 +92,7 @@ module soc_crypto_top #(
     always @* begin
         if (sel_ram)      mem_rdata = bram_do;
         else if (sel_sha) mem_rdata = sha_rdata;
+        else if (sel_aes) mem_rdata = aes_rdata;
         else              mem_rdata = io_rdata;
     end
 endmodule

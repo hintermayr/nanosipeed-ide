@@ -16,8 +16,8 @@ echo "   Firmware: $(wc -c < sha.bin) Bytes"
 
 echo "== Sim: Kern + SHA-256-Kryptoeinheit + UART =="
 "$TC/iverilog" -g2012 -DSIM_UART_TAP -o tbcr.vvp \
-    tb_crypto.v soc_crypto_top.v rv32ima_mmu_core.v sha256_accel.v \
-    ../../src/cores/sha256.v ../../src/cores/uart_tx.v
+    tb_crypto.v soc_crypto_top.v rv32ima_mmu_core.v sha256_accel.v aes_accel.v \
+    ../../src/cores/sha256.v ../../src/cores/aes128.v ../../src/cores/uart_tx.v
 "$TC/vvp" tbcr.vvp 2>/dev/null | grep -vE "Not enough"
 
 rm -f sha.elf sha.bin firmware.hex tbcr.vvp
