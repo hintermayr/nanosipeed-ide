@@ -43,8 +43,8 @@ BAND2 = [
 ]
 BAND3 = [
     "E1-can-canopen","CANH-can-hardware-canopen","V12-canopen-fluss-detail",
-    "E2-pwm-spi-i2c-i2s","E3-grafik-tastatur-sd","V11-sd-blockread-detail",
-    "E4-ethernet-tcpip","WIZ-ethernet-wiznet","ECAT-ethercat-konzept",
+    "E2-pwm-spi-i2c-i2s","E3-grafik-tastatur-sd","PS2-ps2-schnittstelle","V11-sd-blockread-detail",
+    "E4-ethernet-tcpip","WIZ-ethernet-wiznet","ECAT-ethercat-konzept","ECATS-ethercat-slave-fpga",
     "E5-socket-programmierung","E6-ssh-sicherheit",
     "CR-kryptoeinheit-sha256","CRP-krypto-programmierung","AESU-aes-einheit",
     "S6-micropython","S13-micropython-nutzen","S10-eigene-peripherie",

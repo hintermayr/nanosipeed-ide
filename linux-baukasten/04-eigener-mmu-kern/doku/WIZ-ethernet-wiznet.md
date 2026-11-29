@@ -130,7 +130,63 @@ export PATH="$HOME/oss-cad-suite/bin:$PATH"
 
 ---
 
-## WIZ.6 Ehrliche Grenze und Ausblick
+## WIZ.6 Socket-Zugriff: open, send, recv (verifiziert)
+
+Der W5500 hat 8 Hardware-Sockets mit eigenem TCP/IP-Stack. Ein Socket wird über seinen
+Register-Block (BSB = 1) gesteuert und nutzt eigene Puffer: TX-Puffer (BSB = 2),
+RX-Puffer (BSB = 3). Die wichtigsten Socket-0-Register:
+
+| Offset (BSB 1) | Name | Bedeutung |
+|---|---|---|
+| 0x0000 | Sn_MR | Modus (0x01 = TCP, 0x02 = UDP) |
+| 0x0001 | Sn_CR | Kommando: OPEN 0x01, SEND 0x20, RECV 0x40, CLOSE 0x10 |
+| 0x0003 | Sn_SR | Status: SOCK_INIT 0x13, SOCK_ESTABLISHED 0x17, SOCK_CLOSED 0x00 |
+| 0x0024 / 0x0025 | Sn_TX_WR | Schreibzeiger im TX-Puffer (hi/lo) |
+| 0x0026 / 0x0027 | Sn_RX_RSR | Anzahl empfangener Bytes (hi/lo) |
+| 0x0028 / 0x0029 | Sn_RX_RD | Lesezeiger im RX-Puffer (hi/lo) |
+
+Der Ablauf (TCP, vereinfacht) hat drei Schritte – und genau so ist er getestet:
+
+```c
+// Ein-Byte-Helfer auf Basis von w5500_rw (SPI-Rahmen aus WIZ.4):
+static void w1(unsigned bsb, unsigned a, unsigned v){ unsigned char b=v; w5500_rw(bsb,a,1,&b,1); }
+static unsigned r1(unsigned bsb, unsigned a){ unsigned char b=0; w5500_rw(bsb,a,0,&b,1); return b; }
+
+// 1) Socket 0 im TCP-Modus OEFFNEN
+w1(1, 0x0000, 0x01);                 // Sn_MR = TCP
+w1(1, 0x0001, 0x01);                 // Sn_CR = OPEN
+// danach muss Sn_SR = 0x13 (SOCK_INIT) sein:  r1(1, 0x0003)
+
+// 2) SENDEN: Nutzdaten in den TX-Puffer, Laenge setzen, SEND-Kommando
+w5500_rw(2, 0x0000, 1, msg, len);    // in den TX-Puffer (BSB=2)
+w1(1, 0x0024, len>>8); w1(1, 0x0025, len & 0xFF);   // Sn_TX_WR = len
+w1(1, 0x0001, 0x20);                 // Sn_CR = SEND
+
+// 3) EMPFANGEN: wie viele Bytes? aus dem RX-Puffer lesen, RECV quittieren
+unsigned rsr = (r1(1,0x0026) << 8) | r1(1,0x0027);  // Sn_RX_RSR
+w5500_rw(3, 0x0000, 0, rx, rsr);     // aus dem RX-Puffer (BSB=3)
+w1(1, 0x0001, 0x40);                 // Sn_CR = RECV
+```
+
+`sim_eth.sh` fährt `test_eth.c` gegen das erweiterte Socket-Modell `w5500_sock_model.v`
+(mit Loopback: Gesendetes erscheint im RX-Puffer). Ergebnis:
+
+```
+W5500 erkannt (VERSIONR=04)
+Sn_SR=13 (SOCK_INIT) OK
+RX_RSR=07 OK
+Empfangen="Hi5500!" OK
+PASS 3/3
+```
+
+Damit ist der komplette **open/send/recv**-Ablauf auf Registerebene verifiziert – am
+echten Chip käme statt des Loopbacks die echte Gegenstelle über das Netz. Für einen
+TCP-Server fehlt nur noch `LISTEN`/`CONNECT` und das Pollen von `Sn_SR` auf
+`SOCK_ESTABLISHED`.
+
+---
+
+## WIZ.7 Ehrliche Grenze und Ausblick
 
 - Verifiziert ist der **SPI-Transport + die W5500-Registerlogik** gegen ein Modell. Ein
   echter Netzwerk-Durchlauf (ARP, DHCP, TCP-Handshake) braucht den **physischen W5500**
