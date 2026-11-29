@@ -28,11 +28,20 @@ module soc_sdram_sd_board #(
     input  wire        sdc_miso
 );
     wire sysclk, sdramclk, pll_lock;
+    // rPLL-Reset-Puls auf clk27 (laeuft immer): haelt die PLL beim Start ~24us im
+    // Reset und gibt sie dann frei -> sie lockt auch bei SRAM-Reconfig zuverlaessig
+    // (ohne Puls blieb pll_lock nach Reconfig teils 0 -> resetn gesperrt -> Board stumm).
+    reg [9:0] pll_rst_cnt = 10'd0;
+    reg       pll_rst = 1'b1;
+    always @(posedge clk27) begin
+        if (pll_rst_cnt != 10'h3FF) pll_rst_cnt <= pll_rst_cnt + 10'd1;
+        else pll_rst <= 1'b0;
+    end
     rPLL #(
         .FCLKIN("27"), .IDIV_SEL(0), .FBDIV_SEL(0), .ODIV_SEL(32),
         .PSDA_SEL("1000"), .DYN_SDIV_SEL(2), .DEVICE("GW1N-9C")
     ) pll (
-        .CLKIN(clk27), .CLKFB(1'b0), .RESET(1'b0), .RESET_P(1'b0),
+        .CLKIN(clk27), .CLKFB(1'b0), .RESET(1'b0), .RESET_P(pll_rst),
         .FBDSEL(6'd0), .IDSEL(6'd0), .ODSEL(6'd0),
         .DUTYDA(4'd0), .PSDA(4'd0), .FDLY(4'd0),
         .CLKOUT(sysclk), .CLKOUTP(sdramclk),

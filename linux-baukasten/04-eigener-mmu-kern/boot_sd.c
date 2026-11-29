@@ -115,35 +115,52 @@ static void mset_timer(unsigned lo, unsigned hi){
     __asm__ volatile("csrs mie,%0"::"r"(0x80u));
     __asm__ volatile("csrc mip,%0"::"r"(0x20u));
 }
+volatile int fault_n = 0;    /* Zaehler der in M gefangenen synchronen Exceptions */
+/* Mit medeleg=0 kommen ALLE Exceptions nach M. Die ERSTE ist der erwartete
+   Relocation-Trampolin-Fault (Instruction-Page-Fault @~0x80000098): den leiten wir
+   von Hand nach S weiter (wie es die HW-Delegation taete), damit der Kernel seinen
+   stvec-Trick ausfuehren kann. JEDE WEITERE Exception = der eigentliche Hang -> melden.
+   Dieser Weg braucht KEINE Interrupts (robust, falls der Kern sonst nicht mehr fetcht). */
 void mdiag(void){
-    unsigned c,e,t,s;
+    unsigned c,e,t;
     __asm__ volatile("csrr %0,mcause":"=r"(c));
     __asm__ volatile("csrr %0,mepc":"=r"(e));
     __asm__ volatile("csrr %0,mtval":"=r"(t));
-    __asm__ volatile("csrr %0,satp":"=r"(s));
-    ps("\r\n[M-TRAP] mcause="); ph(c); ps(" mepc="); ph(e); ps(" mtval="); ph(t);
-    ps(" satp="); ph(s);
-    /* Bei aktivem Sv32-Paging die Page-Table selbst durchlaufen (M-Mode liest physisch),
-       um Kernel-Mapping-Fehler von MMU-Kern-Bug zu unterscheiden. */
-    if(s & 0x80000000u){
-        unsigned root = (s & 0x3FFFFFu) << 12;
-        unsigned vpn1 = (t >> 22) & 0x3FFu;
-        unsigned pte1a = root + vpn1*4u;
-        unsigned pte1 = *(volatile unsigned*)pte1a;
-        ps("\r\n  rootPT="); ph(root); ps(" VPN1="); ph(vpn1);
-        ps(" PTE1@"); ph(pte1a); ps("="); ph(pte1);
-        if((pte1&1u) && !(pte1&0xAu)){           /* gueltiger Zeiger -> Level 0 */
-            unsigned l0 = ((pte1>>10)&0x3FFFFFu)<<12;
-            unsigned vpn0 = (t>>12)&0x3FFu;
-            unsigned pte0a = l0 + vpn0*4u;
-            ps("\r\n  L0PT="); ph(l0); ps(" VPN0="); ph(vpn0);
-            ps(" PTE0@"); ph(pte0a); ps("="); ph(*(volatile unsigned*)pte0a);
-        } else if(pte1&1u) {
-            ps(" (Leaf/Superpage V="); pd(pte1&1u); ps(" RWX=");
-            ph((pte1>>1)&7u); ps(")");
-        } else {
-            ps(" (UNGUELTIG - Kernel hat diese VA nicht gemappt!)");
-        }
+    fault_n++;
+    if(fault_n==1 && c==12u){
+        /* Relocation-Fault von Hand nach S delegieren */
+        unsigned stv, ss, ms, sie;
+        __asm__ volatile("csrw sepc,%0"::"r"(e));
+        __asm__ volatile("csrw scause,%0"::"r"(12u));
+        __asm__ volatile("csrw stval,%0"::"r"(t));
+        __asm__ volatile("csrr %0,sstatus":"=r"(ss));
+        sie=(ss>>1)&1u;
+        ss |= (1u<<8);                      /* SPP=S */
+        ss = (ss & ~(1u<<5)) | (sie<<5);    /* SPIE=SIE */
+        ss &= ~(1u<<1);                     /* SIE=0 */
+        __asm__ volatile("csrw sstatus,%0"::"r"(ss));
+        __asm__ volatile("csrr %0,stvec":"=r"(stv));
+        __asm__ volatile("csrr %0,mstatus":"=r"(ms));
+        ms=(ms&~0x1800u)|0x0800u;           /* MPP=S */
+        __asm__ volatile("csrw mstatus,%0"::"r"(ms));
+        __asm__ volatile("csrw mepc,%0"::"r"(stv & ~3u));
+        ps(" [reloc->S]\r\n");
+        __asm__ volatile("mret");
+        return;
+    }
+    /* Jede weitere Exception = Hang-Ursache: voll melden. */
+    unsigned s; __asm__ volatile("csrr %0,satp":"=r"(s));
+    ps("\r\n[M-TRAP #"); pd(fault_n); ps("] mcause="); ph(c);
+    ps(" mepc="); ph(e); ps(" mtval="); ph(t); ps(" satp="); ph(s);
+    if((c==12u||c==13u||c==15u) && (s&0x80000000u)){   /* Page-Fault: Tabelle zeigen */
+        unsigned root=(s&0x3FFFFFu)<<12, vpn1=(t>>22)&0x3FFu;
+        unsigned p1a=root+vpn1*4u, p1=*(volatile unsigned*)p1a;
+        ps("\r\n  rootPT="); ph(root); ps(" PTE1@"); ph(p1a); ps("="); ph(p1);
+        if((p1&1u)&&!(p1&0xAu)){
+            unsigned l0=((p1>>10)&0x3FFFFFu)<<12, vpn0=(t>>12)&0x3FFu;
+            unsigned p0a=l0+vpn0*4u;
+            ps(" PTE0@"); ph(p0a); ps("="); ph(*(volatile unsigned*)p0a);
+        } else if(!(p1&1u)) ps(" (VA UNGEMAPPT)");
     }
     ps("\r\n");
     for(;;) __asm__ volatile("wfi");
@@ -237,10 +254,10 @@ void main(void){
        stiehlt M-Mode den Relocation-Trap des Kernel-Head (stvec->virtuelle Adresse).
        0xB1FB = Bits 0,1,3,4,5,6,7,8,12,13,15. NICHT delegiert: Bit 2 (Illegal Instr,
        als M-Diagnosenetz), Bit 9 (S-ecall -> unser SBI), Bit 11 (M-ecall).
-       Zum Eingrenzen eines Hangs: stattdessen 0x1000 (nur Bit 12) setzen, dann faengt
-       mdiag jede andere Exception. Ergebnis 28.11.: KEIN M-Trap, KEIN SBI-ecall ->
-       Kernel faultet nicht, sondern haengt stumm (Verdacht: udelay/get_cycles, time-CSR). */
-    CSRW(medeleg, 0xB1FBu);
+       DIAGNOSE-MODUS 29.11.: medeleg=0 -> ALLE Exceptions nach M; mdiag leitet den
+       ersten (Relocation-)Fault von Hand nach S weiter und MELDET jeden weiteren
+       (= der Hang). Braucht keine Interrupts. Funktionswert waere 0xB1FB. */
+    CSRW(medeleg, 0u);
 
     ps("\r\n== Kernel von SD laden (FAT32) ==\r\n");
     { int r=-1; for(int t=0;t<8 && r!=1;t++) r=sd_init();
