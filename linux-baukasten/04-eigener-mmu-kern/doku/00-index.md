@@ -134,6 +134,7 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 
 ### Teil VII – Erweiterungen (Peripherien & Stacks)
 - [E1. CAN-Bus & CANopen-Stack](E1-can-canopen.md)
+- [CANH. CAN-Kommunikation komplett: Hardware-Controller und CANopen](CANH-can-hardware-canopen.md)
 - [E2. PWM, SPI, I2C, I2S (Hardware + Treiber)](E2-pwm-spi-i2c-i2s.md)
 - [E3. Grafik (HDMI/DVI), Tastatur, SD-Karte, Ethernet – Stand & Wege](E3-grafik-tastatur-sd.md)
 - [E4. Ethernet & TCP/IP: eine ausführliche Einführung (W5500 + Webserver)](E4-ethernet-tcpip.md)
