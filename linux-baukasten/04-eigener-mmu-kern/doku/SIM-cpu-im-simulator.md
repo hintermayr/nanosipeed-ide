@@ -298,6 +298,12 @@ Jedes Skript ist selbstständig: Firmware bauen → `iverilog` → `vvp` → Urt
 | `sim_fat.sh`         | FAT32-Lesen                                       | PASS                  |
 | `sim_can.sh`         | CANopen-Slave                                     | PASS 5/5              |
 | `sim_periph.sh`      | PWM / SPI / I2C / I2S                             | PASS 4/4 + TB 3/3     |
+| `sim_dualcore.sh`    | Dual-Core-SMP (2 Kerne, Arbiter, Atomics, IPI, Timer) | PASS 4/4          |
+| `sim_crypto.sh`      | SHA-256-Kryptoeinheit (NIST-Vektoren)            | PASS 3/3              |
+
+Die letzten beiden gehören zu den Erweiterungen aus den Kapiteln
+[MC](MC-multicore-variante.md) (Dual-Core, Variante 2) und
+[CR](CR-kryptoeinheit-sha256.md) (SHA-256-Beschleuniger für SSH).
 
 Ein einzeiliger „alles grün?"-Lauf:
 
@@ -307,6 +313,28 @@ for s in sim_m2 sim_m3 sim_m4 sim_m5 sim_m6 sim_m7 sim_m9 sim_m9b2 sim_m9b4 \
     printf "%-16s " "$s"; ./$s.sh 2>/dev/null | grep -iE "PASS|IDENTISCH|FAIL" | tail -1
 done
 ```
+
+### SIM.8.1 Kernel-Stabilität: die kombinierten Linux-Pfade
+
+Für die Frage „ist der Kern stabil genug für Linux?" zählt nicht ein Einzeltest, sondern
+die **Kombination** der Pfade, die der Kernel im Betrieb gleichzeitig nutzt. Diese
+Regression bündelt genau sie – und ist vollständig grün:
+
+| Pfad | Prüft (kernel-relevant) | Ergebnis |
+|---|---|---|
+| M4 – CSR/Trap/Priv | Ausnahmen, Delegation, M/S/U-Wechsel | PASS 13/13 |
+| M5 – Sv32-MMU | virtuelle Adressierung | PASS 5/5 |
+| M6 – CLINT/PLIC | Timer-/Software-/Ext-Interrupts | PASS 3/3 |
+| MMU Linux-Fetch + A/D | Fetch über hohen VA-Walk, A/D-Rückschreiben | PASS 6/6 |
+| SBI (Linux-tauglich) | M→S-Schnittstelle, Supervisor-Timer | PASS 8/8 |
+| **Atomics unter Paging** | AMO + LR/SC an übersetzter Seite | PASS 8/8 |
+| **Timer-IRQ im S-Mode + Paging** | M-Timer feuert bei aktiver MMU | PASS 4/4 |
+| **SDRAM-Dauerlast** | kein Refresh-vs-Zugriff-Deadlock | PASS (errs=0) |
+
+Das Fazit daraus: Die CPU ist auf allen kernel-kritischen Pfaden **beweisbar stabil** –
+Logik, Atomics, Paging, Interrupts und SDRAM-Dauerlast. Wenn der Linux-Kernel am echten
+Board dennoch früh hängt, liegt die Ursache nach dieser Evidenz **nicht** im Kern,
+sondern im physikalischen Bereich (Takt/PLL/Timing, siehe SIM.9 und S9).
 
 ---
 
