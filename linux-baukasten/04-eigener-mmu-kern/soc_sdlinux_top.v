@@ -51,6 +51,7 @@ module soc_sdlinux_top #(
     wire is_clint = (mem_addr[31:16] == 16'h0201);
     wire is_plic  = (mem_addr[31:24] == 8'h0C);
     wire is_sdcard= (mem_addr[31:12] == 20'h02004);
+    wire is_sdto  = (mem_addr[31:12] == 20'h02006);   // SDRAM-Timeout-Statusregister
     wire is_utx   = (mem_addr == 32'h0200_0008);
     wire is_ustat = (mem_addr == 32'h0200_000C);
     wire is_urx   = (mem_addr == 32'h0200_0014);
@@ -121,6 +122,8 @@ module soc_sdlinux_top #(
                     if      (is_clint) sc_rdata <= clint_rdata;
                     else if (is_plic)  sc_rdata <= plic_rdata;
                     else if (is_sdcard)sc_rdata <= sdcard_rdata;
+                    else if (is_sdto)  sc_rdata <= mem_addr[2] ? {sdto_we, 10'b0, sdto_addr}
+                                                               : {16'b0, sdto_count};
                     else if (is_ustat) sc_rdata <= {30'b0, rx_has, utx_busy};
                     else if (is_urx)   sc_rdata <= {24'b0, rxfifo[rxr]};
                     else               sc_rdata <= 32'd0;
@@ -145,17 +148,24 @@ module soc_sdlinux_top #(
         .sd_we_n(sd_we_n), .sd_ba(sd_ba), .sd_a(sd_a), .sd_dqm(sd_dqm), .sd_dq(sd_dq));
 
     localparam A_IDLE=0, A_REQ=1, A_RESP=2, A_LOW=3;
+    localparam [10:0] SDTO = 11'd1023;     // Takte bis Zwangsabschluss (>> normale ~20)
     reg [1:0]  astate;
     reg        sdram_ready; reg [31:0] sdram_rdata;
+    reg [10:0] to_cnt;                      // Timeout-Zaehler im A_REQ
+    reg [15:0] sdto_count;                  // Anzahl erzwungener Abschluesse (sticky)
+    reg [AW-1:0] sdto_addr;                 // letzte getimeoutete Wortadresse
+    reg        sdto_we;                     // war es ein Schreibzugriff?
     wire [AW-1:0] word_addr = mem_addr[AW+1:2];
 
     always @(posedge clk) begin
-        if (!resetn) begin astate<=A_IDLE; sd_req<=1'b0; sdram_ready<=1'b0; end
-        else begin
+        if (!resetn) begin
+            astate<=A_IDLE; sd_req<=1'b0; sdram_ready<=1'b0;
+            to_cnt<=11'd0; sdto_count<=16'd0; sdto_addr<={AW{1'b0}}; sdto_we<=1'b0;
+        end else begin
             sdram_ready <= 1'b0;
             case (astate)
                 A_IDLE: begin
-                    sd_req <= 1'b0;
+                    sd_req <= 1'b0; to_cnt <= 11'd0;
                     if (mem_valid && is_sdram) begin
                         sd_req   <= 1'b1; sd_we <= is_write;
                         sd_wmask <= is_write ? mem_wstrb : 4'hF;
@@ -163,9 +173,18 @@ module soc_sdlinux_top #(
                         astate   <= A_REQ;
                     end
                 end
-                A_REQ: if (sd_ready) begin
-                           sdram_rdata <= sd_rdata; sd_req <= 1'b0; astate <= A_RESP;
-                       end
+                A_REQ: begin
+                    to_cnt <= to_cnt + 11'd1;
+                    if (sd_ready) begin
+                        sdram_rdata <= sd_rdata; sd_req <= 1'b0; astate <= A_RESP;
+                    end else if (to_cnt >= SDTO) begin
+                        // HARDWARE-TIMEOUT: sdram32 antwortet nicht -> Zugriff erzwingen,
+                        // damit der Kern nicht ewig in S_FWAIT/Walk haengt (Wedge-Fix+Diagnose).
+                        sdram_rdata <= 32'hBADC0DE1; sd_req <= 1'b0; astate <= A_RESP;
+                        sdto_count  <= sdto_count + 16'd1;
+                        sdto_addr   <= sd_waddr; sdto_we <= sd_we;
+                    end
+                end
                 A_RESP: begin sdram_ready <= 1'b1; astate <= A_LOW; end
                 A_LOW:  if (!mem_valid) astate <= A_IDLE;
             endcase

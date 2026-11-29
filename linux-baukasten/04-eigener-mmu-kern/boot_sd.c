@@ -167,6 +167,7 @@ void mdiag(void){
 }
 volatile int sbi_seen = 0;   /* vom Watchdog gelesen: hat der Kernel je SBI gerufen? */
 volatile unsigned sample_n = 0;   /* Zaehler der PC-Samples */
+volatile unsigned last_toc = 0;   /* zuletzt gesehener SDRAM-Timeout-Zaehler */
 /* M-Timer-Behandlung: Watchdog, solange der Kernel noch nichts ueber SBI gesagt hat.
    M-Interrupts greifen in S-Mode immer -> faengt einen stummen Hang und zeigt, WO. */
 /* PC-Sampler: bei jedem M-Timer-Tick den unterbrochenen S-Mode-mepc drucken + neu
@@ -176,13 +177,25 @@ volatile unsigned sample_n = 0;   /* Zaehler der PC-Samples */
 void m_timer(void){
     unsigned e,s; __asm__ volatile("csrr %0,mepc":"=r"(e));
     __asm__ volatile("csrr %0,satp":"=r"(s));
-    ps("<"); ph(e); muart_putc(s?'p':'b'); ps(">");   /* b=bare, p=paging */
     sample_n++;
-    /* neu armen: mtime + ~0,1s */
+    /* MINIMAL-UART-Heartbeat: nur '.' pro Sample (keine UART-Saettigung) -> der Kern
+       wird nicht ~12ms/Sample blockiert. Alle 1024 Samples PC+Zaehler+satp. Laeuft der
+       Heartbeat ueber die ganze Aufnahme weiter -> M-Timer feuert, Kern laeuft (frueherer
+       "Stopp" war UART-Saettigung). Stoppt er -> echter Wedge/M-Timer-Stopp. */
+    if((sample_n & 0x3FFu)==0u){
+        ps("\r\n["); ph(sample_n); muart_putc(':'); ph(e); muart_putc(s?'p':'b');
+        unsigned toc=*(volatile unsigned*)0x02006000u;
+        if(toc){ ps(" SDTO#"); ph(toc); }
+        ps("]");
+    } else muart_putc('.');
+    /* neu armen: bare (BSS-Clear) grob 3ms; sobald Paging an (satp!=0) dicht 200us,
+       um das kurze Fenster zwischen Relocation und Wedge feiner abzutasten. */
     { volatile unsigned *mt=(volatile unsigned*)0x0201BFF8u;
       volatile unsigned *mc=(volatile unsigned*)MTIMECMP;
       unsigned lo,hi,hi2; do{hi=mt[1];lo=mt[0];hi2=mt[1];}while(hi!=hi2);
-      unsigned nlo=lo+81000u, nhi=hi+(nlo<lo?1u:0u);
+      /* DURCHGEHEND dicht (100us): garantiert Samples im kurzen relocate->Wedge-
+         Fenster. BSS-Clear-Samples sind Rauschen (0x104/108/10C), werden gefiltert. */
+      unsigned nlo=lo+2700u, nhi=hi+(nlo<lo?1u:0u);
       mc[1]=0xFFFFFFFFu; mc[0]=nlo; mc[1]=nhi; }
 }
 void sbi_c(void){
@@ -253,10 +266,11 @@ void main(void){
        stiehlt M-Mode den Relocation-Trap des Kernel-Head (stvec->virtuelle Adresse).
        0xB1FB = Bits 0,1,3,4,5,6,7,8,12,13,15. NICHT delegiert: Bit 2 (Illegal Instr,
        als M-Diagnosenetz), Bit 9 (S-ecall -> unser SBI), Bit 11 (M-ecall).
-       DIAGNOSE-MODUS 29.11.: medeleg=0 -> ALLE Exceptions nach M; mdiag leitet den
-       ersten (Relocation-)Fault von Hand nach S weiter und MELDET jeden weiteren
-       (= der Hang). Braucht keine Interrupts. Funktionswert waere 0xB1FB. */
-    CSRW(medeleg, 0u);
+       KORREKT: medeleg=0xB1FB -> HW delegiert den Relocation-Fault sauber nach S
+       (Register bleiben erhalten!). Die frueher genutzte Hand-Weiterleitung via
+       C-mdiag (medeleg=0) zerstoerte a2 -> Kernel lud Garbage-satp -> kuenstlicher
+       Wedge. Jetzt sauber + PC-Sampler zeigt den ECHTEN Hang. */
+    CSRW(medeleg, 0xB1FBu);
 
     ps("\r\n== Kernel von SD laden (FAT32) ==\r\n");
     { int r=-1; for(int t=0;t<8 && r!=1;t++) r=sd_init();
