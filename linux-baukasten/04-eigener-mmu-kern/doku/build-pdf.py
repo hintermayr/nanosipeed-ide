@@ -112,6 +112,25 @@ AUTHOR_ALIAS = "Mammut"
 AUTHOR_MAIL = "mammut@mnet-online.de"
 ACCENT = {1: "#1a3a6b", 2: "#0f6b4f", 3: "#6b2d6b"}
 
+# Titelbild: ein Mammut (passt zu "Mammut"), mit genau diesem Schriftzug.
+MAMMOTH_SVG = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 410" font-family="DejaVu Sans, Arial">
+  <defs><linearGradient id="fur" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#8a6240"/><stop offset="1" stop-color="#5f4228"/></linearGradient></defs>
+  <ellipse cx="260" cy="320" rx="210" ry="20" fill="#e8eef6"/>
+  <g fill="#5f4228">
+    <rect x="175" y="238" width="34" height="78" rx="12"/><rect x="225" y="244" width="34" height="74" rx="12"/>
+    <rect x="300" y="244" width="34" height="74" rx="12"/><rect x="348" y="238" width="34" height="78" rx="12"/></g>
+  <path d="M150,235 Q120,150 185,120 Q210,70 265,96 Q330,80 380,130 Q410,165 402,210 Q396,248 345,250 L205,252 Q158,252 150,235 Z" fill="url(#fur)"/>
+  <path d="M150,170 Q110,165 108,215 Q110,255 158,252 Q190,248 190,205 Q190,165 150,170 Z" fill="#7a5636"/>
+  <ellipse cx="178" cy="185" rx="16" ry="22" fill="#6b4a2b"/>
+  <path d="M120,210 Q92,250 108,290 Q118,312 134,300 Q118,276 128,236 Q124,222 132,212 Z" fill="#7a5636" stroke="#5f4228" stroke-width="2"/>
+  <path d="M116,235 Q78,268 104,308" fill="none" stroke="#f3ecd8" stroke-width="12" stroke-linecap="round"/>
+  <path d="M140,238 Q108,272 132,312" fill="none" stroke="#e7dcc0" stroke-width="10" stroke-linecap="round"/>
+  <circle cx="140" cy="200" r="6" fill="#241607"/><circle cx="142" cy="198" r="2" fill="#fff"/>
+  <path d="M170,250 l10,16 l10,-16 l10,16 l10,-16 l10,16 l10,-16 l10,16 l10,-16 l10,16 l10,-16 l10,16 l10,-16 l10,16 l10,-16 l10,16 l10,-16" fill="none" stroke="#5f4228" stroke-width="3"/>
+  <text x="260" y="392" text-anchor="middle" font-size="54" font-weight="bold" fill="#3a2a18" letter-spacing="3">Mammut</text>
+</svg>'''
+
 def cover_motif(num):
     a = ACCENT[num]
     if num == 1:
@@ -172,9 +191,8 @@ def cover_html(num, title, subtitle):
             f'<div class="cover-band">BAND&nbsp;{num}</div>'
             f'<h1 class="cover-title">{html.escape(title)}</h1>'
             f'<div class="cover-sub">{html.escape(subtitle)}</div>'
-            f'<div class="cover-motif figure">{cover_motif(num)}</div>'
+            f'<div class="cover-motif figure">{MAMMOTH_SVG}</div>'
             f'<div class="cover-series">Vom Transistor zum Linux &middot; ein FPGA-Selbstbau in drei Bänden</div>'
-            f'<div class="cover-author">von {html.escape(AUTHOR_NAME)} &bdquo;{html.escape(AUTHOR_ALIAS)}&ldquo;</div>'
             f'</div>'
             f'<div class="cover-bottom"></div>'
             f'</section>')
@@ -245,8 +263,8 @@ section.cover { page-break-before: avoid; text-align:center; }
 .cover-band { font-size:15pt; letter-spacing:8px; color:var(--accent,#3a5a8c); font-weight:bold; }
 .cover-title { font-size:27pt; color:var(--accent,#1a3a6b); border:none; margin:12px 6mm 0; line-height:1.18; }
 .cover-sub { font-size:14pt; color:#444; margin-top:10px; font-style:italic; }
-.cover-motif { margin:18px auto 8px; }
-.cover-motif svg { max-width:74%; height:auto; }
+.cover-motif { margin:14px auto 6px; }
+.cover-motif svg { max-width:58%; height:auto; }
 .cover-series { font-size:11pt; color:#6a7a93; margin-top:14px; }
 .cover-author { font-size:16pt; color:#111; margin-top:6px; }
 /* Impressum */

@@ -185,6 +185,142 @@ Fehlercode).
 Der Weg führt normalerweise aufsteigend **INIT -> PRE-OP -> SAFE-OP -> OP** und
 bei Fehlern wieder zurück.
 
+#### Die Übergänge im Einzelnen – wer löst was aus
+
+Jeder Übergang hat einen festen Namen (z.B. "IP" für INIT->PRE-OP) und eine klar
+umrissene Aufgabe. Der Master schreibt den Wunschzustand ins Register AL-Control;
+der Slave prüft, ob er die Voraussetzungen erfüllt, und meldet über AL-Status
+entweder den neuen Zustand oder im Register AL-Status-Code einen Fehlergrund.
+
+| Übergang | Kurzname | Auslöser (Master schreibt AL-Control) | Was der Slave dabei tut | Typischer Fehler |
+| --- | --- | --- | --- | --- |
+| INIT -> PRE-OP | IP | Zustand PRE-OP anfordern | Mailbox-SyncManager (SM0/SM1) prüfen und aktivieren, Mailbox-Kommunikation starten | Mailbox-SM falsch konfiguriert (Adresse/Länge) |
+| PRE-OP -> SAFE-OP | PS | Zustand SAFE-OP anfordern | Prozessdaten-SyncManager (SM2/SM3) und FMMU prüfen, Eingangsdaten beginnen zu laufen | PDO-Mapping ungültig, SM-Länge passt nicht zum FMMU |
+| SAFE-OP -> OP | SO | Zustand OP anfordern | Ausgangs-Prozessdaten übernehmen, Vollbetrieb | Master liefert keine gültigen Ausgangsdaten / DC nicht eingerastet |
+| OP -> SAFE-OP | OS | Rückfall anfordern (oder Slave erzwingt ihn) | Ausgänge in sicheren Zustand, nur noch Eingänge senden | Watchdog der Prozessdaten abgelaufen |
+| beliebig -> INIT | xI | Neustart der Kommunikation | Alle SM/FMMU zurücksetzen | schwerer Fehler, Reinitialisierung |
+
+Wichtig ist die Logik dahinter: Zustände werden **nie übersprungen** (kein direkter
+Sprung INIT->OP). Der Master geht Stufe für Stufe hoch und wartet nach jeder Stufe,
+bis der Slave sie im AL-Status bestätigt. Bleibt die Bestätigung aus oder kommt ein
+Fehlercode, bleibt der Slave auf der letzten gültigen Stufe stehen – das ist das
+gleiche Prinzip "nicht blind weiterfahren", das auch die Webserver-Zustandsmaschine
+im WIZnet-Kapitel diszipliniert.
+
+### 3.4 FMMU: die Adressabbildung durchgerechnet
+
+Die FMMU ist der Baustein, der EtherCAT so effizient macht: Der Master adressiert im
+durchlaufenden Frame **ein einziges, großes logisches Prozessabbild** (bis zu 4 GB
+logischer Adressraum), und jeder Slave schneidet sich daraus mit seiner FMMU genau
+sein Fenster heraus und legt es auf seinen lokalen physischen Speicher (das
+Prozess-RAM im ESC). So muss der Master nicht wissen, an welcher physischen Adresse
+im Slave die Daten liegen – er kennt nur die logische.
+
+Eine FMMU-Konfiguration ist im Kern diese Zuordnung:
+
+| FMMU-Feld | Bedeutung | Beispielwert |
+| --- | --- | --- |
+| Logische Startadresse | Wo im logischen Prozessabbild das Fenster beginnt | 0x0001_0000 |
+| Länge | Größe des Fensters in Byte | 4 |
+| Logischer Start-Bit / Stopp-Bit | bitgenaue Grenzen (EtherCAT kann bitweise mappen) | 0 / 7 |
+| Physische Startadresse | Offset im lokalen ESC-RAM | 0x1000 |
+| Physischer Start-Bit | Bit-Offset im lokalen RAM | 0 |
+| Richtung | Lesen (Eingänge) oder Schreiben (Ausgänge) | Lesen |
+
+**Durchgerechnetes Beispiel.** Drei Slaves hängen in Linie, jeder hat 4 Byte
+Eingangsdaten. Der Master legt ein logisches Prozessabbild an und verteilt es:
+
+| Slave | Logisches Fenster (Master-Sicht) | FMMU bildet ab auf (lokal) | Was dort liegt |
+| --- | --- | --- | --- |
+| 1 | 0x0001_0000 .. 0x0001_0003 | ESC-RAM 0x1000 .. 0x1003 | 4 Byte I/O von Slave 1 |
+| 2 | 0x0001_0004 .. 0x0001_0007 | ESC-RAM 0x1000 .. 0x1003 | 4 Byte I/O von Slave 2 |
+| 3 | 0x0001_0008 .. 0x0001_000B | ESC-RAM 0x1000 .. 0x1003 | 4 Byte I/O von Slave 3 |
+
+Entscheidend: Alle drei Slaves haben lokal dasselbe physische RAM-Offset 0x1000 –
+aber ihre FMMU ist jeweils auf ein **anderes logisches Fenster** eingestellt. Ein
+einziges logisches Lesekommando des Masters (LRD über 12 Byte ab 0x0001_0000) wird
+so im Durchlauf von Slave 1 in den Bytes 0..3 bedient, von Slave 2 in den Bytes
+4..7, von Slave 3 in den Bytes 8..11 – jeder trifft "im Vorbeifliegen" genau seinen
+Ausschnitt. Das ist der Grund, warum ein einziges LRW-Datagramm (Lesen und Schreiben
+in einem) ein ganzes Netz zugleich bedienen kann.
+
+Die bitweise Granularität ist kein Luxus: Ein Slave mit 3 digitalen Eingängen belegt
+im logischen Abbild nur 3 Bit, nicht 3 Byte. Die FMMU verschiebt und packt diese
+Bits passgenau – deshalb sind im obigen FMMU-Feld Start-Bit und Stopp-Bit so wichtig.
+
+### 3.5 SyncManager: Betriebsarten im Detail
+
+Der SyncManager (SM) verhindert, dass zwei Seiten (der durchlaufende Frame und die
+lokale Anwendung) **halbfertige** Daten sehen. Er kennt zwei grundverschiedene
+Betriebsarten:
+
+| Betriebsart | Einsatz | Prinzip | Konsistenz |
+| --- | --- | --- | --- |
+| Buffered Mode (3-Buffer) | zyklische Prozessdaten (PDO) | Drei Puffer rotieren: eine Seite schreibt immer in einen freien Puffer, die andere liest stets den zuletzt vollständig geschriebenen | Leser bekommt immer einen vollständigen, konsistenten Datensatz – nie eine Mischung aus alt und neu; es wird nie blockiert |
+| Mailbox Mode (1-Buffer, Handshake) | azyklische Mailbox (CoE/FoE/…) | Ein einziger Puffer mit Verriegelung: ist er beschrieben, muss er erst gelesen (geleert) werden, bevor neu geschrieben werden darf | kein Datenverlust; dafür kann der Schreiber warten müssen |
+
+Der **3-Buffer-Mechanismus** ist der Clou für Echtzeitdaten: Weil immer ein freier
+Puffer bereitsteht, muss weder der Frame im Durchlauf noch die lokale CPU jemals auf
+den anderen warten. Egal wann der Frame vorbeikommt, er findet einen konsistenten
+Puffer – und egal wann die Anwendung rechnet, sie blockiert den Bus nicht. Das ist
+exakt die Eigenschaft, die EtherCAT seine harte Zyklustreue gibt.
+
+Der **Mailbox-Mode** dagegen darf langsam sein: Parameter und Diagnose kommen nur
+gelegentlich, dafür darf nichts verloren gehen – also Handshake statt Rotation.
+
+Typische Zuordnung in einem einfachen Slave:
+
+| SyncManager | Richtung | Betriebsart | Inhalt |
+| --- | --- | --- | --- |
+| SM0 | Master -> Slave | Mailbox | Mailbox-Ausgang (Parameter hinein) |
+| SM1 | Slave -> Master | Mailbox | Mailbox-Eingang (Antworten heraus) |
+| SM2 | Master -> Slave | Buffered (3) | Ausgangs-Prozessdaten (Sollwerte) |
+| SM3 | Slave -> Master | Buffered (3) | Eingangs-Prozessdaten (Istwerte) |
+
+### 3.6 Distributed Clocks: Offset- und Drift-Kompensation
+
+Distributed Clocks (DC) lösen ein Problem, das normales Ethernet gar nicht kennt:
+Alle Slaves sollen eine **gemeinsame Netzzeit** haben, auf **Nanosekunden** genau –
+damit z.B. zehn Antriebe in einer Maschine exakt im selben Augenblick einen Stellwert
+übernehmen, obwohl der Frame sie physikalisch nacheinander erreicht hat.
+
+DC arbeitet in drei Stufen:
+
+| Stufe | Aufgabe | Mechanismus |
+| --- | --- | --- |
+| 1. Referenz wählen | Eine Uhr ist die Wahrheit | Der erste DC-fähige Slave stellt die Referenzuhr; alle anderen gleichen sich an ihn an (nicht an den Master – der PC-Takt ist zu unruhig) |
+| 2. Offset-Kompensation | Startversatz beseitigen | Jeder Slave misst den **Laufzeitversatz** des Frames bis zu ihm (durch Zeitstempel an Ein- und Ausgangsport) und zieht diesen konstanten Offset von seiner lokalen Uhr ab |
+| 3. Drift-Kompensation | Auseinanderlaufen bremsen | Quarze laufen minimal unterschiedlich schnell; der Master liest zyklisch die lokalen Uhren aus, vergleicht sie mit der Referenz und schreibt eine kleine Korrektur – ein geschlossener Regelkreis, der die Uhren dauerhaft zusammenhält |
+
+Die Laufzeitmessung nutzt aus, dass jeder Slave den Frame an beiden Ports mit einem
+Zeitstempel versieht. Aus der Differenz der Zeitstempel beim Hin- und Rückweg lässt
+sich die Leitungs- und Durchlaufverzögerung jedes einzelnen Slaves exakt bestimmen.
+Der Master rechnet daraus für jeden Slave einen individuellen Offset aus – das Ergebnis
+ist eine netzweit synchrone Zeit, als hinge jeder Slave an derselben Uhr.
+
+Für einen ersten, einfachen Slave ist DC **optional**: Viele reale Geräte laufen ohne
+DC (dann bestimmt der Frame-Durchlauf die Reihenfolge, nicht eine gemeinsame Zeit).
+Volle ns-Synchronität ist der aufwendigste Baustein – siehe Roadmap, Schritt 8.
+
+### 3.7 CoE und das Objektverzeichnis – die Brücke zu CANopen
+
+CoE (CANopen over EtherCAT) ist das wichtigste Mailbox-Protokoll, und es ist für
+dieses Buch besonders schön, weil es **kein neues Konzept** einführt: Es benutzt exakt
+das **Objektverzeichnis** und die **SDO-Zugriffe** aus dem CANopen-Kapitel (CANH).
+
+| CANopen (Kapitel CANH) | CoE (dieses Kapitel) | gemeinsames Konzept |
+| --- | --- | --- |
+| Objektverzeichnis mit Index/Subindex | identisches Objektverzeichnis | jedes Geräteobjekt hat eine 16-Bit-Index- plus 8-Bit-Subindex-Adresse |
+| SDO (Service Data Object) für Parameterzugriff | SDO über die EtherCAT-Mailbox | gezieltes Lesen/Schreiben einzelner Objekte, azyklisch |
+| PDO-Mapping-Objekte (0x1600/0x1A00) | identische PDO-Mapping-Objekte | legen fest, welche Objekte zyklisch in die Prozessdaten wandern |
+| Geräteprofile (z.B. CiA 402 für Antriebe) | dieselben Profile | ein CiA-402-Antrieb verhält sich an CAN wie an EtherCAT gleich |
+
+Konkret heißt das: Ein Parameter wie "Objekt 0x6040 (Controlword), Subindex 0" wird
+bei CANopen per SDO über einen CAN-Rahmen geschrieben – bei CoE per SDO über die
+EtherCAT-Mailbox. Der **Transport** ist verschieden (CAN-Bus gegen EtherCAT-Mailbox),
+der **Inhalt** ist identisch. Wer das CANopen-Objektverzeichnis verstanden hat, muss
+für CoE nur den Briefumschlag tauschen, nicht den Brief.
+
 ---
 
 ## 4. Warum der WIZnet (W5500) das NICHT kann

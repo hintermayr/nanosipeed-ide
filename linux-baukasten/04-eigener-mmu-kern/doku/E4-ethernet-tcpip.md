@@ -169,6 +169,51 @@ und `GAR` schreibt.
   verworfen (verhindert Endlosschleifen). `ping`/`traceroute` nutzen das.
 - **Protokoll:** sagt, was in der Nutzlast steckt (TCP/UDP/ICMP).
 
+### DHCP – die IP automatisch beziehen
+
+Bisher haben wir IP, Maske und Gateway **fest** eingetragen (statische Konfiguration).
+Im Heim- und Büronetz macht das meist ein Server automatisch: **DHCP** (Dynamic Host
+Configuration Protocol). Die Grundidee ist ein kurzer Vier-Schritt-Dialog, oft mit
+dem Merkwort **DORA**:
+
+| Schritt | Name | Richtung | Inhalt |
+|---|---|---|---|
+| 1 | DISCOVER | Client -> Broadcast | "Ist ein DHCP-Server da? Ich habe noch keine IP." |
+| 2 | OFFER | Server -> Client | "Hier ist ein Angebot: IP 192.168.1.50, Maske, Gateway, Lease-Dauer." |
+| 3 | REQUEST | Client -> Broadcast | "Ich nehme dieses Angebot (von diesem Server)." |
+| 4 | ACK | Server -> Client | "Bestätigt, die IP gehört dir für die Lease-Zeit." |
+
+DHCP läuft über **UDP** (Client-Port 68, Server-Port 67) und nutzt anfangs
+Broadcast, weil der Client ja noch keine eigene IP hat. Die zugeteilte Adresse gilt
+nur für eine **Lease-Dauer** und muss vorher erneuert werden.
+
+> **Für unser Projekt:** Der W5500 erledigt ARP, IP und ICMP selbst, aber **DHCP
+> nicht** – das ist ein Anwendungsprotokoll und müsste im Treiber nachgebaut werden
+> (UDP-Socket öffnen, DORA-Pakete von Hand bauen). Für ein Laborgerät ist eine
+> **feste IP** darum einfacher und völlig ausreichend; DHCP ist ein möglicher
+> späterer Komfort, kein Muss.
+
+### MTU und Fragmentierung
+
+Ein Ethernet-Rahmen trägt höchstens **1500 Byte** Nutzlast – das ist die **MTU**
+(Maximum Transmission Unit). Passt ein IP-Paket nicht hinein, muss es **fragmentiert**
+(zerstückelt) und beim Empfänger wieder zusammengesetzt werden; dafür dienen die
+Felder ID, Flags und Fragment-Offset im IP-Header. Fragmentierung ist langsam und
+fehleranfällig, deshalb vermeidet man sie: TCP handelt beim Verbindungsaufbau eine
+**MSS** (Maximum Segment Size) aus – typisch 1460 Byte (1500 MTU minus 20 Byte
+IP- minus 20 Byte TCP-Header) – und schneidet seinen Byte-Strom von vornherein so zu,
+dass jedes Segment in genau einen Rahmen passt.
+
+| Begriff | Wert (typisch) | Was er begrenzt |
+|---|---|---|
+| MTU | 1500 Byte | Nutzlast eines Ethernet-Rahmens (IP-Paket) |
+| MSS | 1460 Byte | TCP-Nutzlast pro Segment (MTU minus IP- und TCP-Header) |
+| Jumbo-Frames | bis ~9000 Byte | nur in speziellen LANs, nicht allgemein |
+
+> **Bezug zum W5500:** Dessen 2-KB-Socketpuffer und der interne Stack sorgen selbst
+> dafür, dass abgehende Daten in MSS-große Segmente zerlegt werden. Wir schieben nur
+> einen Byte-Strom in den TX-Puffer; die Aufteilung auf Rahmen macht der Chip.
+
 ## E4.6 ICMP – „ping" und Fehlermeldungen
 
 **ICMP** transportiert Steuer- und Fehlernachrichten. Am bekanntesten ist
@@ -238,6 +283,51 @@ Diese Zustände – LISTEN, SYN-RECEIVED, ESTABLISHED, CLOSE-WAIT, … – verwa
 W5500 der Baustein selbst. In unserem Treiber sehen wir sie im Register `Sn_SR`
 wieder (E4.10).
 
+### Prüfsummen – jede Schicht sichert ihren Teil
+
+Damit kaputte Daten auffallen, trägt fast jede Schicht eine eigene **Prüfsumme**:
+
+| Schicht | Prüfsumme | Deckt ab | Wer rechnet sie |
+|---|---|---|---|
+| Ethernet | FCS (CRC-32) | ganzer Rahmen | MAC/PHY in Hardware |
+| IP | Header-Prüfsumme (16 Bit) | nur den IP-Header | IP-Stack |
+| UDP/TCP | Prüfsumme (16 Bit) | Header + Daten + "Pseudo-Header" | Transport-Stack |
+
+Die **IP-Prüfsumme** schützt nur den Kopf, nicht die Daten – dafür sind Transport und
+Ethernet zuständig. TCP und UDP beziehen in ihre Prüfsumme zusätzlich einen
+**Pseudo-Header** (Quell-IP, Ziel-IP, Protokoll, Länge) ein; so fällt auch ein
+fehlgeleitetes Paket auf, dessen Nutzdaten selbst intakt wären. Das Verfahren ist das
+**Einerkomplement der 16-Bit-Wortsumme**: alle 16-Bit-Wörter aufaddieren, Überträge
+zurückaddieren, Ergebnis invertieren – bewusst einfach, weil es millionenfach pro
+Sekunde laufen muss.
+
+> **Bezug zum W5500:** Alle drei Prüfsummen rechnet der Chip selbst – beim Senden
+> erzeugt er sie, beim Empfangen prüft er sie und verwirft Defektes stillschweigend.
+> Unser Treiber sieht nie eine Prüfsumme. Nur wer (siehe Kapitel E5) einen eigenen
+> Stack in Software baut, muss das Einerkomplement selbst programmieren.
+
+### Byte-Reihenfolge: "Network Byte Order"
+
+Multibyte-Zahlen in allen Internet-Headern (Ports, Längen, Sequenznummern,
+IP-Adressen) stehen in **Big-Endian**: das höchstwertige Byte zuerst. Das nennt man
+**Network Byte Order**. Viele CPUs – auch unser RISC-V – arbeiten intern dagegen in
+**Little-Endian** (niederwertiges Byte zuerst). Wer Header von Hand baut oder liest,
+muss darum umsortieren:
+
+```
+ Port 5000 = 0x1388
+   Little-Endian im Speicher der CPU:   88 13
+   Network Byte Order auf dem Kabel:    13 88   <- High-Byte zuerst
+```
+
+In klassischen Socket-Programmen erledigen das die Makros `htons`/`htonl` (host to
+network, short/long) und zurück `ntohs`/`ntohl`.
+
+> **Bezug zum W5500:** Unser Treiber schreibt 16-Bit-Register wie `Sn_PORT` oder
+> `Sn_TX_WR` ohnehin **byteweise high-vor-low** (siehe `w16`-Helfer im WIZnet-Kapitel)
+> – damit treffen wir die Network Byte Order automatisch, ohne `htons` zu brauchen.
+> Genau deshalb steht in den Treibern immer erst das High-, dann das Low-Byte.
+
 ## E4.8 Schicht 7: HTTP
 
 **HTTP** ist ein textbasiertes Anfrage/Antwort-Protokoll. Eine Anfrage:
@@ -283,6 +373,22 @@ trotzdem einen MAC+PHY im FPGA haben. Das **W5500** dreht den Spieß um: Es enth
 
 Wir sprechen es nur über **SPI** an. Für uns reduziert sich „Netzwerk" damit auf:
 Register setzen, Socket öffnen, Bytes schieben.
+
+Man kann das Schichtenmodell aus E4.1 direkt darauf abbilden – es zeigt genau, wo die
+Trennlinie zwischen Chip und eigenem Code liegt:
+
+| TCP/IP-Schicht | Wer erledigt es | Konkret |
+|---|---|---|
+| Physik + Ethernet (1–2) | **W5500-Hardware** | PHY, MAC, FCS/CRC-32, MAC-Adresse (SHAR) |
+| ARP, IP, ICMP (3) | **W5500-Hardware** | ARP-Cache, IP-Routing über Gateway, Ping-Antwort |
+| UDP, TCP (4) | **W5500-Hardware** | Handshake, Sequenz/ACK, Fenster, Prüfsummen, Ringpuffer |
+| DHCP (Hilfsprotokoll) | **unser Code** (optional) | sonst feste IP in SIPR/SUBR/GAR |
+| Anwendung, z.B. HTTP (5–7) | **unser Code** | Anfrage lesen, Antwort bauen, über Socket schieben |
+
+Alles unterhalb der Anwendungsschicht steckt also im Chip – deshalb ist unser Treiber
+so kurz. Alles, was unsere Firmware noch tun muss, ist die oberste Zeile: die
+Anwendungsdaten formen und durch den Socket schieben. (Die untere DHCP-Zeile bleibt
+optional, weil wir mit fester IP arbeiten – siehe E4.5.)
 
 ```mermaid
 flowchart LR

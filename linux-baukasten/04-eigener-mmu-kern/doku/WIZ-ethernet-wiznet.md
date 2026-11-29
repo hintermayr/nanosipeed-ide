@@ -186,7 +186,218 @@ TCP-Server fehlt nur noch `LISTEN`/`CONNECT` und das Pollen von `Sn_SR` auf
 
 ---
 
-## WIZ.7 Ehrliche Grenze und Ausblick
+## WIZ.7 Vollständige Registertabellen
+
+Die bisherigen Abschnitte zeigten nur die Register, die der Test unmittelbar
+brauchte. Für eigene Treiber hier die vollständigeren Tabellen. Zuerst der
+**Common-Block** (BSB = 0) – er gilt für den ganzen Chip, nicht für einen einzelnen
+Socket:
+
+| Adresse | Name | Breite | Bedeutung |
+|---|---|---|---|
+| 0x0000 | MR | 1 Byte | Mode: Reset (Bit7), Ping-Block, PPPoE u.a. |
+| 0x0001 .. 0x0004 | GAR | 4 Byte | Gateway-IP (Router) |
+| 0x0005 .. 0x0008 | SUBR | 4 Byte | Subnetzmaske |
+| 0x0009 .. 0x000E | SHAR | 6 Byte | eigene MAC-Adresse (Source Hardware Address) |
+| 0x000F .. 0x0012 | SIPR | 4 Byte | eigene IP-Adresse (Source IP) |
+| 0x0017 | IR | 1 Byte | Interrupt-Sammelregister (welcher Socket meldet?) |
+| 0x0039 | VERSIONR | 1 Byte | Chipkennung, fest 0x04 – der "Lebt der Chip?"-Check |
+
+Dann die **Socket-0-Register** (BSB = 1). Für Socket n liegen dieselben Register im
+Block n*4 + 1; die Offsets innerhalb des Blocks sind für alle Sockets gleich:
+
+| Offset | Name | Breite | Bedeutung |
+|---|---|---|---|
+| 0x00 | Sn_MR | 1 Byte | Socket-Modus: 0x01 = TCP, 0x02 = UDP |
+| 0x01 | Sn_CR | 1 Byte | Kommando (siehe Tabelle unten) – self-clearing nach Ausführung |
+| 0x02 | Sn_IR | 1 Byte | Socket-Interrupt: CON, DISCON, RECV, TIMEOUT, SEND_OK |
+| 0x03 | Sn_SR | 1 Byte | Socket-Status (siehe Tabelle unten) |
+| 0x04 .. 0x05 | Sn_PORT | 2 Byte | eigener Port (Server-Listen-Port bzw. Quell-Port) |
+| 0x20 .. 0x21 | Sn_TX_FSR | 2 Byte | freier Platz im TX-Puffer (Free Size), nur lesen |
+| 0x22 .. 0x23 | Sn_TX_RD | 2 Byte | Lesezeiger des TX-Puffers (vom Chip gepflegt) |
+| 0x24 .. 0x25 | Sn_TX_WR | 2 Byte | Schreibzeiger des TX-Puffers (Treiber erhöht ihn) |
+| 0x26 .. 0x27 | Sn_RX_RSR | 2 Byte | Anzahl empfangener, noch ungelesener Bytes |
+| 0x28 .. 0x29 | Sn_RX_RD | 2 Byte | Lesezeiger des RX-Puffers (Treiber erhöht ihn) |
+
+Die **Kommandos** (Sn_CR) – der Treiber schreibt einen Wert, der Chip führt ihn aus
+und setzt Sn_CR danach selbst auf 0 zurück:
+
+| Wert | Kommando | Wirkung |
+|---|---|---|
+| 0x01 | OPEN | Socket im gewählten Modus (Sn_MR) öffnen |
+| 0x02 | LISTEN | als TCP-Server auf eingehende Verbindung warten |
+| 0x04 | CONNECT | als TCP-Client zur Gegenstelle verbinden |
+| 0x08 | DISCON | TCP-Verbindung ordentlich beenden (FIN) |
+| 0x10 | CLOSE | Socket sofort schließen |
+| 0x20 | SEND | Inhalt des TX-Puffers bis Sn_TX_WR absenden |
+| 0x40 | RECV | gelesene RX-Bytes quittieren (Sn_RX_RD wirksam machen) |
+
+Die wichtigsten **Statuswerte** (Sn_SR) – daran erkennt der Treiber, wo die
+Verbindung gerade steht:
+
+| Wert | Status | Bedeutung |
+|---|---|---|
+| 0x00 | SOCK_CLOSED | Socket zu (Ausgangszustand) |
+| 0x13 | SOCK_INIT | nach OPEN im TCP-Modus, bereit für LISTEN/CONNECT |
+| 0x14 | SOCK_LISTEN | Server wartet auf eingehende Verbindung |
+| 0x17 | SOCK_ESTABLISHED | Verbindung steht – jetzt dürfen Daten fließen |
+
+---
+
+## WIZ.8 TCP-Server und TCP-Client
+
+Der Unterschied zwischen Server und Client liegt nur in **einem** Kommando nach dem
+OPEN – danach ist der Ablauf identisch (auf Sn_SR = SOCK_ESTABLISHED warten, dann
+senden/empfangen).
+
+**TCP-Server (lauscht, wartet auf einen Client):**
+
+| Schritt | Register-Aktion | Warten bis |
+|---|---|---|
+| 1 | Sn_MR = 0x01 (TCP) | — |
+| 2 | Sn_PORT = gewünschter Port (z.B. 5000) | — |
+| 3 | Sn_CR = OPEN (0x01) | Sn_SR == SOCK_INIT (0x13) |
+| 4 | Sn_CR = LISTEN (0x02) | Sn_SR == SOCK_LISTEN (0x14) |
+| 5 | (passiv warten) | Sn_SR == SOCK_ESTABLISHED (0x17) |
+| 6 | senden/empfangen | — |
+
+**TCP-Client (baut die Verbindung aktiv auf):**
+
+| Schritt | Register-Aktion | Warten bis |
+|---|---|---|
+| 1 | Sn_MR = 0x01 (TCP) | — |
+| 2 | Sn_PORT = beliebiger Quell-Port | — |
+| 3 | Sn_CR = OPEN (0x01) | Sn_SR == SOCK_INIT (0x13) |
+| 4 | Ziel-IP (Sn_DIPR) und Ziel-Port (Sn_DPORT) setzen | — |
+| 5 | Sn_CR = CONNECT (0x04) | Sn_SR == SOCK_ESTABLISHED (0x17) |
+| 6 | senden/empfangen | — |
+
+Das Pollen auf Sn_SR ist hier der Dreh- und Angelpunkt. Wichtig ist – wie schon im
+E4-Kapitel am Webserver gelernt – dass man nicht blind auf **einen** flüchtigen
+Zwischenzustand wartet, sondern robust prüft: "Ziel erreicht oder weitergefallen?".
+Eine gute Schleife bricht auch bei SOCK_CLOSED ab (die Gegenstelle hat abgelehnt oder
+getrennt), statt ewig zu hängen.
+
+---
+
+## WIZ.9 Die Puffer-Ringverwaltung (Sn_TX_WR / Sn_RX_RD)
+
+Jeder Socket hat einen **TX-** und einen **RX-Puffer** (standardmäßig je 2 KB), die als
+**Ringpuffer** arbeiten. Der Treiber adressiert sie aber trotzdem mit einfachen,
+stetig steigenden 16-Bit-Zeigern – der Chip faltet die Adresse selbst in den Ring
+(Maskierung mit der Puffergröße). Man muss den Umbruch also nicht von Hand rechnen.
+
+**Senden (TX):**
+
+```
+1. Sn_TX_FSR lesen  -> genug freier Platz fuer 'len' Byte? (sonst warten)
+2. Sn_TX_WR lesen   -> aktueller Schreibzeiger
+3. Nutzdaten in den TX-Puffer (BSB=2) ab diesem Zeiger schreiben
+4. Sn_TX_WR = alter Wert + len   (Zeiger weiterruecken)
+5. Sn_CR = SEND                  -> Chip sendet alles bis zum neuen Sn_TX_WR
+6. (optional) auf Sn_IR Bit SEND_OK warten
+```
+
+**Empfangen (RX):**
+
+```
+1. Sn_RX_RSR lesen  -> wie viele Bytes liegen bereit? (0 -> nichts tun)
+2. Sn_RX_RD lesen   -> aktueller Lesezeiger
+3. Nutzdaten aus dem RX-Puffer (BSB=3) ab diesem Zeiger lesen
+4. Sn_RX_RD = alter Wert + gelesene Laenge
+5. Sn_CR = RECV     -> quittieren; erst jetzt gibt der Chip den Platz frei
+```
+
+Der häufigste Anfängerfehler ist, Schritt 4 oder das RECV/SEND-Kommando zu vergessen:
+Dann bleibt der Zeiger stehen, der Chip meint, es sei nichts passiert, und der Puffer
+läuft scheinbar nie leer bzw. voll. Weil der Chip die Ringfaltung selbst macht, ist
+die ganze Arithmetik erfreulich simpel: immer nur "alter Zeiger + Länge", nie ein
+Modulo im Treiber.
+
+---
+
+## WIZ.10 Größeres Beispiel: TCP-Echo-Server (kommentiert)
+
+Das folgende Beispiel baut auf `w5500_rw`, `w1` und `r1` aus den Abschnitten WIZ.4
+und WIZ.6 auf und setzt alles zusammen: zuerst die **Netzwerkidentität** (MAC, IP,
+Maske, Gateway) in den Common-Block, dann ein **TCP-Server auf Port 5000**, der jedes
+empfangene Byte zurückschickt (Echo).
+
+```c
+// --- Common-Block: Netzwerkidentitaet setzen (einmal beim Start) ---
+static void w5500_netconfig(void){
+    unsigned char mac[6] = {0x00,0x08,0xDC,0x11,0x22,0x33}; // OUI 00:08:DC = WIZnet
+    unsigned char ip [4] = {192,168,1,50};
+    unsigned char sub[4] = {255,255,255,0};
+    unsigned char gw [4] = {192,168,1,1};
+    w5500_rw(0, 0x0009, 1, mac, 6);   // SHAR  = eigene MAC
+    w5500_rw(0, 0x000F, 1, ip , 4);   // SIPR  = eigene IP
+    w5500_rw(0, 0x0005, 1, sub, 4);   // SUBR  = Subnetzmaske
+    w5500_rw(0, 0x0001, 1, gw , 4);   // GAR   = Gateway
+}
+
+// --- 16-Bit-Register lesen (hi/lo), z.B. fuer RSR/WR/RD ---
+static unsigned r16(unsigned bsb, unsigned a){
+    return (r1(bsb,a) << 8) | r1(bsb,a+1);
+}
+static void w16(unsigned bsb, unsigned a, unsigned v){
+    w1(bsb,a, (v>>8)&0xFF); w1(bsb,a+1, v&0xFF);
+}
+
+// --- TCP-Server oeffnen und auf eine Verbindung warten ---
+static int tcp_listen(unsigned port){
+    w1(1, 0x0000, 0x01);                       // Sn_MR = TCP
+    w16(1, 0x0004, port);                      // Sn_PORT = Listen-Port
+    w1(1, 0x0001, 0x01);                       // Sn_CR = OPEN
+    while (r1(1,0x0003) != 0x13){}             // warten: SOCK_INIT
+    w1(1, 0x0001, 0x02);                       // Sn_CR = LISTEN
+    while (r1(1,0x0003) != 0x14){}             // warten: SOCK_LISTEN
+    for(;;){                                   // auf Client warten, robust:
+        unsigned s = r1(1,0x0003);
+        if (s == 0x17) return 1;               // SOCK_ESTABLISHED -> Verbindung steht
+        if (s == 0x00) return 0;               // SOCK_CLOSED -> abgebrochen
+    }
+}
+
+// --- Einmal empfangen und unveraendert zuruecksenden (Echo) ---
+static void tcp_echo_once(void){
+    unsigned rsr = r16(1, 0x0026);             // Sn_RX_RSR: wie viele Bytes?
+    if (rsr == 0) return;                      // nichts empfangen
+    if (rsr > 256) rsr = 256;                  // Beispielpuffer begrenzen
+
+    unsigned char buf[256];
+    unsigned rd = r16(1, 0x0028);              // Sn_RX_RD: Lesezeiger
+    w5500_rw(3, rd, 0, buf, rsr);              // aus RX-Puffer (BSB=3) lesen
+    w16(1, 0x0028, rd + rsr);                  // Sn_RX_RD weiterruecken
+    w1 (1, 0x0001, 0x40);                      // Sn_CR = RECV -> quittieren
+
+    unsigned wr = r16(1, 0x0024);              // Sn_TX_WR: Schreibzeiger
+    w5500_rw(2, wr, 1, buf, rsr);              // in TX-Puffer (BSB=2) schreiben
+    w16(1, 0x0024, wr + rsr);                  // Sn_TX_WR weiterruecken
+    w1 (1, 0x0001, 0x20);                      // Sn_CR = SEND -> absenden
+}
+
+// --- Zusammengesetzt ---
+void echo_server(void){
+    w5500_netconfig();                         // Identitaet setzen
+    if (!tcp_listen(5000)) return;             // Server auf Port 5000
+    for(;;){                                    // solange verbunden: echoen
+        if (r1(1,0x0003) != 0x17) break;       // Verbindung weg -> raus
+        tcp_echo_once();
+    }
+    w1(1, 0x0001, 0x08);                       // Sn_CR = DISCON (sauber trennen)
+}
+```
+
+Dieses Beispiel enthält alle vier Bausteine der vorigen Abschnitte zusammen: die
+Common-Register (Identität), den Server-Ablauf (OPEN/LISTEN, Pollen auf
+ESTABLISHED), die Ringpuffer-Zeiger (Sn_RX_RD/Sn_TX_WR mit "alter Wert + Länge") und
+die Kommandos RECV/SEND/DISCON. Am echten Modul verbindet man sich z.B. mit
+`nc 192.168.1.50 5000` und sieht jede getippte Zeile sofort zurückkommen.
+
+---
+
+## WIZ.11 Ehrliche Grenze und Ausblick
 
 - Verifiziert ist der **SPI-Transport + die W5500-Registerlogik** gegen ein Modell. Ein
   echter Netzwerk-Durchlauf (ARP, DHCP, TCP-Handshake) braucht den **physischen W5500**

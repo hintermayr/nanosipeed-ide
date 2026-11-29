@@ -304,6 +304,21 @@ Jede Zahl **größer als 0** bedeutet: Compressed-Befehle im Kernel → beim Boo
 | `Image`-Größe | ~5,14 MB | ~21 MB → `STRICT_KERNEL_RWX` an (Fix 3) |
 | `c.`-Instr-Zähler | `0` | `> 0` → `RISCV_ISA_C` an, meist weil `EFI` an (Fix 1/2) |
 
+**Das 8-MB-Budget als Rechnung.** Warum ~5,14 MB das Ziel ist und 21 MB tödlich:
+
+```text
+   SDRAM gesamt         0x00800000 = 8 388 608 B = 8,00 MiB
+ - Image                             5 394 516 B ≈ 5,14 MiB
+ ----------------------------------------------------------
+ = frei für Kernel-RAM             ≈ 2,9 MiB      (knapp, aber reicht zum Boot)
+
+   Image mit STRICT_RWX ≈ 21 MB  >  8 MB          -> passt NIE
+```
+
+Der Kernel wird nach `0x80000000` geladen (4-MB-ausgerichtet, s. Schritt 10), das DTB
+ans obere Ende nach `0x807F0000` (64 KiB unter dem SDRAM-Ende) — so kollidieren Kernel
+(wächst von unten) und DTB (liegt oben) nie.
+
 > **Troubleshooting — Schritt 5**
 > - `objdump` findet `vmlinux` nicht → im Kernel-Baum bleibt `vmlinux` nach `make`
 >   im Wurzelverzeichnis. Prüfe `ls -l vmlinux`.
@@ -580,6 +595,121 @@ am Ende `/init`:
 
 ---
 
+## Schritt 12 — Fehlerbehebung: die drei klassischen Fehler im Detail
+
+Drei Fehler trafen im Projekt **real** auf und kosten Anfänger regelmäßig Stunden.
+Hier jeder mit Fehlertext, Ursache, Diagnose und Fix — so erkennt man sie sofort
+wieder.
+
+### 12.1 Der vDSO-Build-Fehler (falsche Toolchain)
+
+**Fehlertext (typisch):**
+
+```text
+error: '__vdso_rt_sigreturn_offset' undeclared
+arch/riscv/kernel/vdso/... : recipe failed
+```
+
+**Ursache:** Der Kernel baut eine **vDSO** — eine winzige shared library, die er
+später in jeden Userspace-Prozess einblendet (für schnelle Syscalls wie
+`gettimeofday`). Shared-Library-Code setzt ein echtes **`linux`-Target** im Compiler
+voraus. Die bare-metal-`riscv-none-elf-gcc` (newlib, Target `none`) kann das nicht und
+bricht genau am vDSO-Schritt ab.
+
+**Diagnose:**
+
+```bash
+echo $CROSS_COMPILE        # MUSS  riscv64-linux-gnu-  zeigen
+which ${CROSS_COMPILE}gcc  # darf NICHT auf ~/oss-cad-suite/... zeigen
+```
+
+**Fix:** Den Kernel mit der **Linux**-Toolchain bauen, nur `/init`/Firmware mit der
+bare-metal:
+
+```bash
+export CROSS_COMPILE=riscv64-linux-gnu-   # Kernel
+# /init dagegen weiterhin:  ~/oss-cad-suite/bin/riscv-none-elf-gcc ...
+```
+
+> 💡 Merke: **zwei** Toolchains, bewusst getrennt. Der Name `riscv64` ist korrekt,
+> obwohl der Kernel 32-Bit ist — die Bitbreite macht `-march=rv32ima -mabi=ilp32`.
+
+### 12.2 RVC kommt durch EFI zurück (Compressed-Befehle trotz Fix 1)
+
+**Symptom:** Man hat `# CONFIG_RISCV_ISA_C is not set` gesetzt, trotzdem meldet der
+objdump-Test (Schritt 5b) eine Zahl **> 0**, oder am Board kommt ganz früh
+„illegaler Befehl".
+
+**Ursache:** `CONFIG_EFI` (standardmäßig **an**) enthält intern
+`select RISCV_ISA_C`. Ein `select` **sticht** den `is not set`-Wunsch des Nutzers —
+`make olddefconfig` schaltet C also stillschweigend wieder an.
+
+**Diagnose:**
+
+```bash
+grep -rn "select RISCV_ISA_C" arch/riscv/Kconfig   # zeigt den Selektor (EFI)
+grep -E "CONFIG_EFI |RISCV_ISA_C" .config          # beide prüfen!
+```
+
+Ist `CONFIG_EFI=y`, steht `RISCV_ISA_C` garantiert ebenfalls auf `y`, egal was man
+wollte.
+
+**Fix:** EFI **mit** abschalten, danach `olddefconfig` und Image neu:
+
+```text
+# CONFIG_RISCV_ISA_C is not set
+# CONFIG_EFI is not set          <-- ohne diese Zeile bleibt C an!
+```
+
+```bash
+make olddefconfig
+make -j$(nproc) Image
+riscv64-linux-gnu-objdump -d vmlinux | grep -cE "\sc\.[a-z]"   # jetzt 0
+```
+
+### 12.3 Das zu große Image (21 MB statt 5 MB)
+
+**Symptom:** `ls -l arch/riscv/boot/Image` zeigt **~21 MB**. Auf die SD/den SDRAM
+passt es nicht, oder die Firmware meldet „Image zu groß".
+
+**Ursache:** `CONFIG_STRICT_KERNEL_RWX=y` richtet `.text`, `.rodata` und `.data`
+jeweils auf **4-MiB-Grenzen** aus (für getrennte Megapage-Rechte). Das rohe `Image`
+schreibt die Lücken dazwischen als **Null-Padding** heraus → aus ~4,5 MB Inhalt werden
+~21 MB (≈ 16 MB Nullen).
+
+**Diagnose:**
+
+```bash
+grep STRICT_KERNEL_RWX .config    # darf NICHT =y sein
+riscv64-linux-gnu-readelf -S vmlinux | grep -E "\.text|\.rodata|\.data"
+# Mit RWX=y springen die Adressen in 0x400000-Schritten (4 MiB)
+```
+
+**Fix:**
+
+```text
+# CONFIG_STRICT_KERNEL_RWX is not set
+```
+
+```bash
+make olddefconfig
+make -j$(nproc) Image
+ls -l arch/riscv/boot/Image       # jetzt ~5,14 MB
+```
+
+### 12.4 Schnell-Entscheidungsbaum
+
+```mermaid
+flowchart TD
+    S{"Build/Boot schlägt fehl"}
+    S -->|"Build bricht mit vDSO-Fehler ab"| A["falsche Toolchain -> 12.1"]
+    S -->|"objdump-Zähler > 0 / Illegal instr."| B["RVC durch EFI -> 12.2"]
+    S -->|"Image ~21 MB"| C["STRICT_RWX -> 12.3"]
+    S -->|"stumm nach 'Starte Linux...'"| D["offener Kernel-Hang -> Schritt 10"]
+```
+
+---
+
 ## Zusammenfassung
 
 - **Drei Produkte, drei Toolchains:** Kernel-`Image` (glibc-Cross-Compiler, inkl.
@@ -591,4 +721,7 @@ am Ende `/init`:
   `sd_linux.fs` lädt nach `0x80000000` / `0x807F0000` und springt nach S-Mode.
 - **Konsole:** `ttyUSB1` @115200; die Firmware-Ausgaben bis `Starte Linux...` sind
   bewiesen, der Kernel-Boot selbst ist der **offene Debug-Punkt**.
+- **Drei klassische Fehler** (Schritt 12): vDSO-Fehler = falsche Toolchain; RVC trotz
+  Fix 1 = EFI noch an; 21-MB-Image = `STRICT_KERNEL_RWX` noch an. Jeder hat eine
+  eindeutige Diagnose (`echo $CROSS_COMPILE`, objdump-Zähler, `ls -l Image`).
 ```

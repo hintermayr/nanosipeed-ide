@@ -72,6 +72,31 @@ unseren **32-Bit**-Kernel nehmen, ist korrekt: Die Bitbreite bestimmt nicht der 
 sondern die Flags `-march=rv32ima_zicsr -mabi=ilp32`, die aus `ARCH=riscv` + der
 `.config` (32-Bit gewählt) folgen.
 
+### Wie `CROSS_COMPILE` technisch wirkt
+
+`CROSS_COMPILE` ist **nur ein Präfix**, das Kbuild vor jeden Werkzeugnamen klebt:
+
+| Kbuild-Variable | Ergibt mit `CROSS_COMPILE=riscv64-linux-gnu-` |
+|---|---|
+| `$(CC)` | `riscv64-linux-gnu-gcc` |
+| `$(LD)` | `riscv64-linux-gnu-ld` |
+| `$(OBJCOPY)` | `riscv64-linux-gnu-objcopy` |
+| `$(AR)`, `$(NM)`, `$(STRIP)` … | `riscv64-linux-gnu-ar`, `-nm`, `-strip` … |
+
+Diese ganze Werkzeugfamilie muss im `PATH` liegen (das apt-Paket
+`gcc-riscv64-linux-gnu` bringt sie alle mit). Entscheidend: Ein `riscv64`-benannter
+GCC ist ein **Multilib**-Compiler — er kann sowohl rv64 als auch rv32 erzeugen. Welches
+von beiden, legen erst die `-march`/`-mabi`-Flags fest, die `arch/riscv/Makefile` aus
+`ARCH=riscv` und der 32-Bit-`.config` ableitet:
+
+```text
+CONFIG_ARCH_RV32I=y   ->  -march=rv32ima_zicsr_zifencei   -mabi=ilp32
+CONFIG_ARCH_RV64I=y   ->  -march=rv64ima…                 -mabi=lp64
+```
+
+Der Name `riscv64` ist also reine Historie des Paket-Tripels — ein `riscv32-…-gcc`
+existiert in den meisten Distributionen gar nicht, und man **braucht** ihn auch nicht.
+
 ## S8.4 Die `.config` – das Herz des Builds
 
 Der Kernel hat zehntausende Schalter (Kconfig). Die Gesamtheit steht in `.config`.
@@ -94,6 +119,38 @@ flowchart TB
   weg, weiß es später keiner). Darum nutzen wir ein **Fragment**.
 - **Fragment + `merge_config.sh`** schreibt nur unsere bewussten Abweichungen über
   das defconfig – versionierbar und nachvollziehbar.
+
+### `merge_config.sh` im Detail
+
+Das Skript liegt im Baum unter `scripts/kconfig/merge_config.sh`. Aufruf:
+
+```bash
+./scripts/kconfig/merge_config.sh -m .config ../kernel-fragment.config
+```
+
+| Teil | Bedeutung |
+|---|---|
+| `-m` | „merge only" — nur zusammenführen, **nicht** gleich `alldefconfig`/`olddefconfig` nachziehen |
+| `.config` | die **Basis** (unser frisch gesetztes `rv32_defconfig`) |
+| `../kernel-fragment.config` | das **Fragment**, dessen Zeilen die Basis überschreiben |
+
+Ablauf: Für jedes Symbol im Fragment ersetzt das Skript die entsprechende Zeile in der
+Basis (oder hängt sie an). Danach ist die `.config` noch **inkonsistent** — ein neu
+gesetztes `=n` kann z. B. ein `depends on` anderswo verletzen. Erst das anschließende
+
+```bash
+make olddefconfig
+```
+
+löst alle `select`/`depends on`/`default` auf und füllt offene Fragen mit den
+Vorgaben. **Genau hier** schlägt der EFI-Effekt zu: Solange `EFI=y` steht, selektiert
+`olddefconfig` `RISCV_ISA_C` zurück auf `y`. Darum gehört `# CONFIG_EFI is not set`
+zwingend ins Fragment.
+
+> 💡 `merge_config.sh` meldet manchmal „not found" für ein Symbol. Das ist **kein**
+> Fehler, sondern ein Hinweis, dass diese Kernel-Version das Symbol anders benennt
+> oder nicht kennt. Prüfen muss man danach ohnehin per `grep` an der fertigen
+> `.config` (siehe Kontrolle in S5/L1).
 
 ### Unsere vier bewussten Abweichungen
 
@@ -137,6 +194,56 @@ Ziele, die man wirklich braucht:
 > einem modernen PC in wenigen Minuten; der erste Lauf ist am längsten (alles neu),
 > danach baut Kbuild **inkrementell** nur Geändertes neu.
 
+## S8.5a Kbuild-Interna: wie aus `.config` wirklich Code wird
+
+Die `.config` ist nur Text. Damit Compiler und Makefiles sie verstehen, erzeugt Kbuild
+beim ersten `make` daraus zwei abgeleitete Dateien:
+
+| Erzeugte Datei | Form | Von wem gelesen |
+|---|---|---|
+| `include/config/auto.conf` | `CONFIG_FOO=y` (Make-Syntax) | von den **Makefiles** (steuert, welche `.o` überhaupt gebaut werden) |
+| `include/generated/autoconf.h` | `#define CONFIG_FOO 1` | vom **Präprozessor** jeder `.c`-Datei (steuert `#ifdef`-Blöcke) |
+
+So wirkt ein Schalter auf **zwei Ebenen** zugleich:
+
+```text
+CONFIG_HVC_RISCV_SBI=y
+   │
+   ├─ auto.conf   ──► Makefile: obj-$(CONFIG_HVC_RISCV_SBI) += hvc_riscv_sbi.o
+   │                  (die .o-Datei wird überhaupt erst in die Build-Liste gesetzt)
+   └─ autoconf.h  ──► #ifdef CONFIG_HVC_RISCV_SBI … Code … #endif  (im Quelltext)
+```
+
+Deshalb genügt es **nicht**, `.config` zu ändern — man muss danach `make olddefconfig`
+(für Konsistenz) und dann `make` laufen lassen, damit `auto.conf`/`autoconf.h` neu
+entstehen. Ändert sich nur **ein** Symbol, baut Kbuild gezielt nur die betroffenen
+`.o` neu (das ist die „inkrementelle" Eigenschaft).
+
+### Die drei Kbuild-Objektlisten
+
+In den Makefiles steuern drei Zuweisungen, **wie** ein `.o` in den Kernel kommt:
+
+| Zeile | Bedeutung |
+|---|---|
+| `obj-y   += foo.o` | fest **in** `vmlinux` einkompiliert |
+| `obj-m   += bar.o` | als ladbares Modul `.ko` (bei uns **aus**: `CONFIG_MODULES=n`) |
+| `obj-$(CONFIG_X) += baz.o` | je nach `.config` entweder `y`, `m` oder gar nicht |
+
+Weil wir `CONFIG_MODULES=n` setzen, gibt es bei uns **nur** den `obj-y`-Fall: Alles,
+was wir brauchen, wird fest ins `vmlinux` gelinkt — keine nachladbaren Module, kein
+`/lib/modules`, kein `depmod`. Das spart Platz und Komplexität auf unseren 8 MB.
+
+### Warum `mrproper` gefährlich ist
+
+```bash
+make clean      # löscht .o/vmlinux/Image, behält .config  -> harmlos
+make mrproper   # löscht ZUSÄTZLICH .config + auto.conf/autoconf.h  -> alles neu!
+```
+
+Nach `mrproper` ist die mühsam zusammengesetzte `.config` **weg** — man muss
+`rv32_defconfig` + Fragment + `olddefconfig` komplett wiederholen. Im Alltag reicht
+`make clean`; `mrproper` nur, wenn der Baum wirklich „jungfräulich" sein soll.
+
 ## S8.6 Der Build-Lauf Schritt für Schritt
 
 ```bash
@@ -175,6 +282,36 @@ Ein oft verwechseltes Trio:
 
 Wir laden `Image`, weil unsere SBI-Firmware schlicht ist: Sie kopiert das Binär an
 eine feste Adresse und springt hinein – kein Entpacker nötig.
+
+### Vom `vmlinux` zum `Image`: der `objcopy`-Schritt
+
+Der letzte Schritt des Builds verwandelt das ELF in ein rohes Binär:
+
+```bash
+riscv64-linux-gnu-objcopy -O binary -R .note -R .comment -S \
+    vmlinux arch/riscv/boot/Image
+```
+
+| Flag | Wirkung |
+|---|---|
+| `-O binary` | Ausgabeformat **rohes Binär** — keine ELF-Hülle, keine Programm-Header |
+| `-S` | **alle** Symbole und Debug-Info weglassen |
+| `-R .note -R .comment` | Meta-Abschnitte entfernen, die zur Laufzeit nichts tun |
+
+Dabei schreibt `objcopy` den **gesamten Adressbereich** vom ersten bis zum letzten
+Lade-Abschnitt aus — Lücken dazwischen werden als **Null-Bytes** materialisiert. Genau
+das ist der Hebel hinter der 21-MB-Falle: Richtet `STRICT_KERNEL_RWX` die Abschnitte
+auf 4-MiB-Grenzen aus, stehen zwischen ihnen riesige Löcher, die im `Image` zu echten
+Nullbytes werden (im `vmlinux` kosten sie nichts, weil ELF Lücken nur als Adresse
+notiert). Deshalb ist das `vmlinux` klein und das falsch konfigurierte `Image` riesig.
+
+**Vergleich der drei Dateien in Zahlen (unser Build):**
+
+| Datei | typische Größe | enthält Symbole? | direkt bootfähig? |
+|---|---|---|---|
+| `vmlinux` | zig MB (mit Debug-Info) | ja | nein (ELF) |
+| `Image` | **5 394 516 B (~5,14 MB)** | nein | ja, an 4-MB-Grenze |
+| `Image.gz`/`zImage` | kleiner, aber Selbstentpacker | nein | nur mit Entpacker |
 
 > ⚠️ **Falle:** Das Image muss **4-MB-ausgerichtet** geladen werden
 > (`setup_vm`-`BUG_ON`). Wir laden nach `0x80000000` (SDRAM-Anfang, passt). Lädt man
@@ -274,6 +411,10 @@ sequenceDiagram
 | keine Konsolenausgabe | falsche `console=`/`earlycon=` | `earlycon=sbi console=hvc0` |
 | Panik „no init found" | Initramfs fehlt/`/init` nicht ausführbar | Pfad/Rechte prüfen |
 | `make` baut alles jedes Mal neu | `.config` oder Uhr/Timestamps | nicht `mrproper`; inkrementell bauen |
+| `RISCV_ISA_C` kippt nach `olddefconfig` auf `y` | `EFI=y` selektiert es zurück | `# CONFIG_EFI is not set` ins Fragment |
+| Fragment „wirkt nicht" | `make olddefconfig` nach dem Merge vergessen | `olddefconfig` nachziehen, dann neu bauen |
+| `riscv64-linux-gnu-ld`/`-objcopy` not found | nur `gcc` installiert, nicht die Binutils-Familie | ganzes Paket `gcc-riscv64-linux-gnu` |
+| `.config` nach einem Rebuild verschwunden | versehentlich `make mrproper` | defconfig + Fragment + `olddefconfig` neu |
 
 ## S8.12 Reproduzierbar und wartbar bleiben
 
@@ -292,6 +433,10 @@ sequenceDiagram
   glibc-Cross-Compiler), Device Tree (`.dtb`, `dtc`), Init (bare-metal).
 - Die **`.config`** steuert über Kconfig, welcher Code überhaupt kompiliert wird;
   wir halten Abweichungen in einem **Fragment** fest.
+- **Kbuild-Mechanik:** `.config` → `auto.conf` (steuert die Makefiles) + `autoconf.h`
+  (steuert die `#ifdef` im Quelltext); `merge_config.sh -m` legt das Fragment auf,
+  erst `olddefconfig` löst `select`/`depends on` auf (dort kommt sonst C via EFI
+  zurück). `CROSS_COMPILE` ist nur ein Präfix vor der ganzen `riscv64`-Werkzeugfamilie.
 - **`vmlinux`** ist zum Debuggen, **`Image`** zum Laden; 4-MB-Ausrichtung ist Pflicht.
 - Der **Device Tree** beschreibt unsere Hardware deklarativ – ändert sich die
   Hardware, ändert sich nur der Tree.

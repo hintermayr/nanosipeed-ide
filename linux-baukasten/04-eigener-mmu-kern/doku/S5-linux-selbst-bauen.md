@@ -15,6 +15,48 @@ praktische Anleitung – mit **jeder** Falle, die real auftrat. Es vertieft
 **vDSO** des Kernels nicht bauen. Der Kernel braucht `riscv64-linux-gnu-gcc` (baut
 rv32). Das `/init` dagegen baut weiter die bare-metal-Toolchain.
 
+## S5.1a Zwei Wege zum Userspace — und warum nur einer geht
+
+Ein Kernel allein ist noch kein lauffähiges System: Nach dem Boot sucht Linux ein
+erstes Programm (`/init`, PID 1). Dafür gibt es grundsätzlich zwei Wege:
+
+| Weg | Was man bekommt | Realität auf unserer HW |
+|---|---|---|
+| **A — Buildroot-Volluserspace** | BusyBox-Shell, echte Tools, libc, `/etc`, Paketbaum | **nicht gangbar** (siehe unten) |
+| **B — eigenes Mini-initramfs** | ein einziges statisches `/init` ohne libc | **unser Weg** — passt in die 8 MB |
+
+🔑 **Die entscheidende Erkenntnis (verifiziert):** Buildroot bietet für **RISC-V-32**
+als C-Bibliothek **nur glibc** an — die schlankeren Alternativen **musl** und
+**uClibc** stehen bei Buildroot nur für **RV64** zur Wahl. glibc belegt aber schon für
+sich mehrere MB. Zusammen mit dem ~5-MB-Kernel sprengt das die **8 MB** SDRAM sofort.
+
+Die Rechnung macht es unmissverständlich:
+
+```text
+   Kernel-Image          ~5,1 MB
+ + glibc + BusyBox        mehrere MB
+ ----------------------------------
+   > 8 MB  -> passt NIE in unseren SDRAM
+```
+
+Daher fällt Weg A auf **dieser** Hardware komplett weg. Wir gehen Weg B: ein
+**selbstgeschriebenes, statisches `/init` ohne jede Bibliothek**, das direkt
+Syscalls per `ecall` absetzt (unten S5.2). So bleibt der Userspace bei **wenigen
+Kilobyte** statt mehreren Megabyte.
+
+```mermaid
+flowchart TB
+    Q{"Userspace für RV32?"}
+    Q -->|"Buildroot-Vollsystem"| A["glibc (einzige RV32-libc bei Buildroot)"]
+    A --> X["mehrere MB + 5-MB-Kernel > 8 MB  ❌"]
+    Q -->|"eigenes Mini-init"| B["statisch, -nostdlib, rohe Syscalls"]
+    B --> OK["wenige KB  ✔  passt neben den Kernel"]
+```
+
+> 💡 **Ausblick:** Wer mehr RAM hätte (größerer SDRAM, externer Speicher), könnte Weg A
+> mit musl per externer Toolchain doch beschreiten. Auf den 8 MB des Boards ist Weg B
+> alternativlos — darum dreht sich der Rest dieses Kapitels um das Mini-`/init`.
+
 ## S5.2 Schritt 1 – das winzige `/init`
 
 Da Buildroot für RV32 nur glibc bietet (zu groß für 8 MB, [Kapitel 18](18-linux-anforderungen.md)),
@@ -135,8 +177,25 @@ M-Traps `mcause`/`mepc`/`mtval` ausgeben ([Kapitel 21](21-debugging-ausblick.md)
 So fanden wir, dass die Ladeadresse 4-MB-ausgerichtet sein muss und der Kernel den
 `relocate_enable_mmu`-Page-Fault-Trick nutzt (Page-Faults an S delegieren!).
 
+## S5.11a Troubleshooting-Tabelle
+
+| Symptom | Wahrscheinliche Ursache | Abhilfe |
+|---|---|---|
+| Build bricht mit vDSO-Fehler ab | Kernel mit bare-metal-Toolchain gebaut | `CROSS_COMPILE=riscv64-linux-gnu-` |
+| `Image` ~21 MB statt ~5 MB | `STRICT_KERNEL_RWX` an | Fragment prüfen, auf `n`, neu bauen |
+| „illegaler Befehl" ganz früh | Compressed-Befehle im Kernel | `RISCV_ISA_C=n` **und** `EFI=n` |
+| Buildroot-Userspace passt nicht | glibc (einzige RV32-libc) zu groß | Weg B: eigenes Mini-`/init` (S5.1a) |
+| Kernel-Panic „init exited" | `/init` endet statt zu laufen | Endlosschleife mit `nanosleep` (S5.2) |
+| Panic „no working init found" | initramfs-Pfad/Rechte falsch | `/init` auf 755, Pfad in Liste prüfen |
+| Kernel läuft, bleibt aber stumm | falsche Konsole/Bootargs | `earlycon=sbi console=hvc0`, `keep_bootcon` |
+| Kernel stirbt direkt nach dem Sprung | Ladeadresse nicht 4-MB-ausgerichtet | Kernel nach `0x80000000` laden |
+| Byteverlust beim 5-MB-Transfer | während des Empfangs gesendet (kein UART-FIFO) | nichts senden, bis Loader fertig |
+| nach wenigen MB „Out of memory" | 8-MB-Grenze erreicht | Diät verstärken, `tinyconfig`, mehr RAM/Takt |
+
 ## S5.12 Zusammenfassung (Checkliste)
 
+0. **Userspace-Weg wählen:** Buildroot-Vollsystem scheidet aus (nur glibc für RV32,
+   zu groß) → **eigenes Mini-initramfs** (S5.1a).
 1. `/init` statisch ohne libc bauen (bare-metal-Toolchain).
 2. Kernel 6.6.52 holen, `rv32_defconfig` + Fragment, **Linux-Toolchain**.
 3. Vier Fixes: **ISA_C aus, EFI aus, STRICT_KERNEL_RWX aus, SBI-Konsole**.

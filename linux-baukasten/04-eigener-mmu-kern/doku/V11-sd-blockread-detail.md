@@ -397,6 +397,110 @@ betrachtet.
 - **Rechnung:** ~544 Takte/Byte, ~514 Bytes → ~10,5 ms je Block (~47 kByte/s) bei
   `DIV=34` und 27 MHz.
 
+## V11.9 Anhang: Die Init-Sequenz Byte für Byte
+
+Bevor überhaupt ein CMD17 laufen darf, muss die Karte **initialisiert** sein. K8.3
+hat den Zustandsautomaten gezeigt; hier zählen wir die Init genauso penibel durch
+wie oben den Blockzugriff – jedes Kommando ist wieder eine 6-Byte-Folge über die
+Byte-Engine aus V11.2.
+
+**Phase 0 – Aufwecken.** Vor dem allerersten Kommando hält `S_PWR` `cs=high` und
+schiebt **≥ 10 Füllbytes `0xFF`** (= 80 Takte, mehr als die geforderten 74). Erst
+das versetzt die Karte vom nativen SD- in den **SPI-Modus**. Ohne diese Takte
+antwortet die Karte auf gar nichts.
+
+```
+   cs=high, mosi=0xFF ×10   →   ≥ 74 Takte   →   Karte lauscht nun auf SPI-Kommandos
+```
+
+**Phasen 1–5 – die Kommandofolge.** Jede Zeile ist ein vollständiges 6-Byte-Kommando
+(Byte 0 = `0x40|Index`, Byte 1..4 = Argument MSB→LSB, Byte 5 = CRC7+Stopbit),
+gefolgt vom `R1`-Byte (und bei CMD8/CMD58 weiteren Antwortbytes):
+
+| Phase | Kommando | Byte 0 | Argument (Byte 1..4) | Byte 5 (CRC) | Erwartung | Zusatz-Antwort |
+|-------|----------|--------|----------------------|--------------|-----------|----------------|
+| 1 | **CMD0** (GO_IDLE) | `0x40` | `00 00 00 00` | **`0x95`** | `R1 = 0x01` (Idle) | — |
+| 2 | **CMD8** (SEND_IF_COND) | `0x48` | `00 00 01 AA` | **`0x87`** | `R1 = 0x01` | 4 Byte **R7** (Echo `…01AA`) überlesen |
+| 3 | **CMD55** (APP_CMD) | `0x77` | `00 00 00 00` | `0xFF` | `R1 = 0x01` | — (Präfix für ACMD) |
+| 4 | **ACMD41** (OP_COND) | `0x69` | `40 00 00 00` | `0xFF` | `R1 = 0x00` fertig, sonst `0x01` → **CMD55+ACMD41 wiederholen** | — |
+| 5 | **CMD58** (READ_OCR) | `0x7A` | `00 00 00 00` | `0xFF` | `R1 = 0x00` | 4 Byte **OCR** (Kartentyp, CCS-Bit) überlesen |
+
+💡 Der Wert `Byte 0 = 0x40 | Index` ergibt sich aus Startbit `0` + Transmit-Bit `1`
++ 6-Bit-Index. CMD17 ist deshalb `0x40|17 = 0x51` (so auch im Trace in V11.4), CMD0
+ist `0x40`, ACMD41 ist `0x40|41 = 0x69`.
+
+⚠️ Nur **CMD0** (`0x95`) und **CMD8** (`0x87`) tragen eine *echte* CRC7 – im
+SPI-Modus ist die CRC-Prüfung danach aus, und `0xFF` genügt als Dummy. Diese beiden
+Werte sind im Code hartkodiert, weil die Karte sie vor dem Umschalten noch prüft.
+
+⚠️ **ACMD41 ist eine Warteschleife.** Die Karte braucht mehrere Millisekunden für
+ihre interne Initialisierung und antwortet so lange mit `R1=0x01`. Der Automat zählt
+`a41to` hoch und schickt **CMD55+ACMD41 erneut**, bis `R1=0x00` kommt (siehe K8.3).
+Das `arg=0x40000000` setzt **HCS=1** („Host versteht Blockadressierung") – nur dann
+meldet sich eine SDHC-Karte als SDHC.
+
+## V11.10 Das R1-Antwortbyte – Bit für Bit
+
+Nach jedem Kommando sendet die Karte Füllbytes `0xFF`, bis ein Byte mit **MSB = 0**
+kommt. Dieses Byte ist **R1** – das zentrale Statusbyte im SPI-Modus. Genau darauf
+pollt `S_R1` (`if (!rxb[7]) …`):
+
+| Bit | Wert | Name | Bedeutung |
+|-----|------|------|-----------|
+| 7 | `0x80` | (immer 0) | Startmarke – daran erkennt der Code das R1 überhaupt |
+| 6 | `0x40` | Parameter Error | Argument außerhalb des gültigen Bereichs |
+| 5 | `0x20` | Address Error | Adresse nicht ausgerichtet |
+| 4 | `0x10` | Erase Sequence Error | Fehler in der Lösch-Sequenz |
+| 3 | `0x08` | CRC Error | CRC des Kommandos falsch |
+| 2 | `0x04` | Illegal Command | Kommando in diesem Zustand nicht erlaubt |
+| 1 | `0x02` | Erase Reset | Lösch-Sequenz unterbrochen |
+| 0 | `0x01` | **In Idle State** | Karte noch in der Init (nach CMD0 erwartet) |
+
+Zwei Werte muss man auswendig kennen:
+
+- **`R1 = 0x01`** – „Idle": korrekt direkt nach CMD0 und während ACMD41 noch läuft.
+- **`R1 = 0x00`** – „bereit": alle Fehlerbits 0 **und** nicht mehr idle. Das ist die
+  Bedingung, auf die `S_IDONE` (ACMD41 fertig) und `S_RD` (CMD17 akzeptiert) warten.
+
+🔧 Jedes gesetzte Bit außer `0x01` ist ein echter Fehler. `R1 = 0x05`
+(`Illegal Command` + `Idle`) nach CMD8 z. B. heißt „Karte versteht CMD8 nicht" – ein
+Zeichen für eine sehr alte SDv1-Karte.
+
+## V11.11 SDHC vs. SDSC: Blocknummer oder Byteadresse
+
+Die Adressierung in CMD17/CMD24 hängt vom **Kartentyp** ab – festgemacht am
+**CCS-Bit** (Card Capacity Status) im OCR, das CMD58 liefert:
+
+| Typ | Kapazität | CCS (OCR Bit 30) | Adressierung in CMD17/24 | Argument bei Block *n* |
+|-----|-----------|------------------|--------------------------|------------------------|
+| **SDSC** (Standard) | ≤ 2 GB | 0 | **byteadressiert** | `n * 512` |
+| **SDHC/SDXC** | > 2 GB | 1 | **blockadressiert** (Blocknummer) | `n` |
+
+📐 Der Core gibt in CMD17 schlicht `blk` als Argument weiter (`start_cmd(8'd17, blk,
+…)`, V11.4) – also die **Blocknummer**. Das ist die **SDHC-Konvention**. Für eine
+alte SDSC-Karte müsste man `blk*512` senden; da praktisch jede ≥ 4-GB-microSD SDHC
+ist, ist die Blockadressierung die richtige und einzige im Projekt genutzte Variante.
+Das OCR aus CMD58 wird im Core zwar eingelesen, aber **überlesen** (`S_I58` →
+`S_RDY2`) – der Core verlässt sich darauf, dass eine moderne Karte SDHC ist.
+
+💡 Gut zu wissen für die Fehlersuche: Läge versehentlich eine SDSC-Karte ein, wäre
+jeder Blockzugriff um den Faktor 512 „verrutscht" – Block 0 läge noch richtig
+(0·512 = 0), aber schon Block 1 würde als Byteadresse 1 interpretiert und läse
+denselben Sektor. Ein klassisches „alles-doppelt"-Muster.
+
+## V11.12 Troubleshooting: SPI-Timing & Blockzugriff
+
+| Symptom | Wahrscheinliche Ursache | Prüfung / Abhilfe |
+|---------|-------------------------|-------------------|
+| Karte antwortet nie (nur `0xFF`) | Aufweck-Takte fehlen / `cs` beim Init low | `S_PWR` muss ≥ 10×`0xFF` mit `cs=high` schieben (74-Takte-Regel) |
+| CMD0 liefert kein `R1=0x01` | falsche CRC7, zu schneller Takt, `MISO` offen | CRC `0x95` fest; `DIV` groß genug (≤ 400 kHz); Pull-Up an `MISO` |
+| ACMD41 wird nie `0x00` | Timeout zu klein, HCS nicht gesetzt | `a41to`-Schleife lang genug; `arg=0x40000000` (HCS=1); CMD55 davor |
+| `S_RDTOKEN` läuft in Timeout | Karte sendet nie `0xFE` | Kartenzugriffszeit abwarten (`tokto` bis `0xFFFF`); Verkabelung/Takt prüfen |
+| Datenbytes um 1 versetzt | fehlerhafter Byte-Versatz (nicht der gewollte aus V11.6) | jeden `bdone`-Schritt zählen; Token-Byte wird *vor* `buffer[0]` gelesen |
+| Blockzugriff viel zu langsam | `DIV` nach Init nicht reduziert | bewusst so (robust); für Durchsatz kleineres `DIV` oder SD-4-Bit-Bus (V11.7) |
+| Liest falschen Block (z. B. 255) | Argument aus CRC-Byte gebaut | Argument = Kommandobytes 1..4 (K8.11, V11.6) |
+| Schreiben scheitert (CMD24) | Data-Response-Nibble ≠ `0x05`, Busy nicht abgewartet | `(rxb & 0x1F)==0x05` prüfen; `S_WRBUSY` bis `0xFF` warten (K8.5) |
+
 ---
 
 *Siehe auch den Code-/Mount-Durchgang [K8 – SD-Karte & FAT-Mount im Code](K8-code-sd-fat.md),

@@ -88,6 +88,59 @@ dieses Datagramm bearbeiten → WKC muss um 3 höher sein"). Weicht der zurückk
 Wert ab, erkennt der Master sofort, dass ein Slave fehlte oder nicht reagiert hat –
 ohne Timeout, ohne Einzelabfrage. Das ist der Kern von EtherCATs Robustheit.
 
+#### Wie der WKC dem Master die verarbeiteten Slaves verrät
+
+Der Trick am Working-Counter ist, dass er **nicht pro Slave zurückgemeldet**, sondern
+**im selben Feld hochgezählt** wird, während der Frame durchläuft. Der Master setzt den
+WKC beim Absenden auf 0 und weiß aus seiner Konfiguration, wie viele Zugriffe das
+Datagramm auslösen soll. Jede Inkrement-Regel ist dabei fest:
+
+| Zugriffsart im Slave | WKC-Erhöhung | Bedeutung |
+| --- | --- | --- |
+| Erfolgreiches Lesen (z.B. FPRD) | +1 | Slave hat seine Daten in den Frame gelegt |
+| Erfolgreiches Schreiben (z.B. FPWR) | +1 | Slave hat die Daten aus dem Frame übernommen |
+| Erfolgreiches Lesen und Schreiben (LRW) | +3 | +1 für den Lese-, +2 für den Schreibteil (so unterscheidet der Master beide) |
+| Kein Treffer (Adresse/Status passt nicht) | +0 | dieser Slave war nicht gemeint oder nicht bereit |
+
+**Durchgerechnet:** Erwartet der Master für ein Datagramm drei schreibende Slaves, so
+muss der zurückkommende WKC genau 3 betragen. Kommt 2 zurück, fehlt genau ein Slave –
+der Master weiß sofort "einer hat nicht mitgearbeitet", ohne jeden Slave einzeln
+abzufragen und ohne auf einen Timeout zu warten. Diese eine Zahl ersetzt das gesamte
+Quittungsgeschäft, das bei TCP pro Verbindung einzeln abläuft. Der im Projekt gebaute
+Kern setzt genau die ersten beiden Zeilen der Tabelle um (+1 je Lese- oder
+Schreibzugriff), siehe Abschnitt 3.3.
+
+### 2.4 Der Datagramm-Durchlauf Byte für Byte
+
+Damit "on the fly" greifbar wird, hier derselbe Datenstrom aus Sicht des Kerns – ein
+FPWR-Datagramm, das 4 Byte nach Offset 0x10 schreibt:
+
+```
+Takt  in_valid in_byte  Phase  Aktion im Kern
+----  -------- -------  -----  --------------------------------------------
+ 1       1      0x05    H hb0  cmd = 0x05 (FPWR) -> is_write wird wahr
+ 2       1      0x00    H hb1  Idx (ignoriert)
+ 3       1      0x00    H hb2  ADP low (ignoriert)
+ 4       1      0x00    H hb3  ADP high (ignoriert)
+ 5       1      0x10    H hb4  ado = 0x10  (Speicheroffset gemerkt)
+ 6       1      0x00    H hb5  ADO high (ignoriert)
+ 7       1      0x04    H hb6  len[7:0] = 4
+ 8       1      0x00    H hb7  len[10:8] = 0  -> len = 4
+ 9       1      0x00    H hb8  IRQ low (ignoriert)
+10       1      0x00    H hb9  IRQ high -> Umschalten in Datenphase, di=0
+11       1      0xDE    D di0  ram[0x10] <= 0xDE
+12       1      0xAD    D di1  ram[0x11] <= 0xAD
+13       1      0xBE    D di2  ram[0x12] <= 0xBE
+14       1      0xEF    D di3  ram[0x13] <= 0xEF ; di==len-1 -> wkc+1, done=1
+```
+
+Man sieht: Der Kern puffert **nichts** vor – jedes Byte wird in dem Takt verarbeitet,
+in dem es ankommt. Die gesamte "Latenz" eines Zugriffs ist damit ein einziger Takt pro
+Byte plus der eine Takt für den Phasenwechsel. Genau das meint "Processing on the fly":
+Kein Warten auf den vollständigen Frame, kein Zwischenspeicher, keine Kopie. Ein
+Lesekommando (FPRD) liefe identisch, nur dass in der Datenphase statt `ram[...] <= byte`
+umgekehrt `out_byte <= ram[...]` mit `out_valid=1` den Antwortstrom erzeugt.
+
 ---
 
 ## 3. Der Kern `ecat_esc.v`
@@ -238,6 +291,41 @@ Der härteste Blocker ist der **PHY**: Ohne 100BASE-TX-Physik am Board gibt es k
 Signal, das ein MAC überhaupt empfangen könnte. Deshalb ist dieses Grundgerüst
 konsequent **in Simulation** verifiziert – genau dort, wo man den Datagramm-Strom
 synthetisch einspeisen kann, ohne echte Hardware.
+
+### 5.1 Ausführliche Roadmap mit Aufwand und Reihenfolge
+
+Die folgende Tabelle ordnet die fehlenden Bausteine in der natürlichen Baureihenfolge
+und benennt Aufwand, Abhängigkeit und das, was am Ende verifizierbar wäre. "Aufwand"
+ist grob in Personentagen gedacht, nicht als Versprechen, sondern zur Einordnung der
+Größenverhältnisse.
+
+| # | Baustein | Baut auf | Aufwand (grob) | Art | Verifizierbar durch |
+| --- | --- | --- | --- | --- | --- |
+| 0 | ecat_esc.v (fertig) | — | erledigt | FPGA-Logik | Testbench FPWR/FPRD, WKC (ECAT PASS 3/3) |
+| 1 | 100BASE-TX-PHY am Board | Hardware | Beschaffung + Platine | externe HW | Link-LED, PHY-Register über MDIO lesbar |
+| 2 | Ethernet-MAC (RX/TX) + CRC-32 | PHY (1) | 5–10 Tage | FPGA-Logik | Loopback-Frame mit gültiger FCS |
+| 3 | EtherCAT-Rahmen-Parser um ecat_esc | MAC (2) | 2–4 Tage | FPGA-Logik | echtes 0x88A4-Frame erzeugt WKC-Inkrement |
+| 4 | Forwarding (zweiter Port) | 2. PHY + MAC | 5–8 Tage | FPGA-Logik + HW | Frame durchläuft Slave und erreicht nächsten |
+| 5 | FMMU (log. -> phys. Mapping) | Parser (3) | 4–7 Tage | FPGA-Logik | LRD/LRW trifft lokales Fenster korrekt |
+| 6 | SyncManager (3-Buffer + Mailbox) | RAM-Pfad | 5–10 Tage | FPGA-Logik | konsistente Puffer unter gleichzeitigem Zugriff |
+| 7 | ESM-Register (AL-Control/Status) | SM (6) | 2–4 Tage | FPGA-Logik | Master fährt INIT->PRE-OP->SAFE-OP->OP |
+| 8 | Mailbox + CoE (Objektverz./SDO) | ESM (7) | 4–8 Tage | FPGA-Logik + SW | SDO-Lesen/-Schreiben eines Objekts |
+| 9 | Distributed Clocks | Forwarding (4) | 8–15 Tage | FPGA-Logik | netzweite Zeit, ns-Offset/Drift geregelt |
+| 10 | ESI/XML-Beschreibung | — | 1–3 Tage | Datei | Master erkennt und konfiguriert den Slave |
+
+Lesehilfe zu den Abhängigkeiten:
+
+- **Alles ab Schritt 3** setzt auf dem schon gebauten `ecat_esc.v` auf – der Kern ist
+  bewusst so geschnitten, dass der MAC-Byte-Strom direkt an seinen `in_valid`/`in_byte`
+  andocken kann.
+- **Schritt 1 ist der einzige, der nicht in Logik lösbar ist.** Jeder andere Schritt
+  ist reine FPGA- oder Software-Arbeit und ließe sich – wie der Kern selbst – zunächst
+  in Simulation absichern.
+- **Schritt 9 (DC) ist optional** für einen ersten lauffähigen Slave und zugleich der
+  mit Abstand teuerste und timing-kritischste. Ein Slave ohne DC ist ein völlig
+  legitimer, am Markt üblicher Gerätetyp.
+- **Schritt 10 (ESI)** ist keine Hardware, aber zwingend: Ohne die XML-Beschreibung
+  weiß kein Master, welche Objekte, PDOs und SyncManager der Slave hat.
 
 **Die Roadmap** steht damit auf einem soliden Fundament: Das Grundgerüst ist der
 verifizierte **Startpunkt**. Die nächsten Schritte setzen in natürlicher Reihenfolge

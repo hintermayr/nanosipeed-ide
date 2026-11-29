@@ -514,6 +514,339 @@ Boot-Signatur `55AA`, geparsten BPB, gefundene `HELLO.TXT` und den Dateiinhalt.
 - Der behobene **`cmd_arg`-Bug** (Argument = Kommandobytes 1..4, nicht das CRC-Byte)
   ist ein Musterbeispiel dafür, warum man die Kette end-to-end simuliert.
 
+## K8.14 Vertiefung: FAT32 – das echte Boot-Dateisystem
+
+Die bisherige Demo `fat_demo.c` mountet **FAT12** auf einer kleinen Karte. Die
+eigentliche Linux-Boot-Firmware **`boot_sd.c`** und das Listing-Werkzeug
+**`fat32_demo.c`** arbeiten dagegen mit **FAT32** – dem Dateisystem, das jede
+handelsübliche microSD-Karte (ab ~4 GB) ab Werk trägt. `boot_sd.c` liest damit das
+Kernel-Image (`IMAGE`) nach `0x8000_0000` und den Device-Tree (`BOARD.DTB`) nach
+`0x807F_0000`, jeweils **über die FAT32-Clusterketten** – das ist im Projekt
+**verifiziert**.
+
+FAT32 ist im Kern dieselbe Idee wie FAT12, unterscheidet sich aber in drei Punkten:
+
+| Thema | FAT12 (`fat_demo.c`) | FAT32 (`boot_sd.c`, `fat32_demo.c`) |
+|-------|----------------------|-------------------------------------|
+| FAT-Eintrag | 12 Bit (gepackt, krumm) | **32 Bit** (glatt, 4 Byte je Cluster) |
+| Root-Verzeichnis | **fester Bereich** nach der FAT (`rent` Einträge) | ganz normaler **Cluster** (`rootclus`, meist 2) |
+| Kartenanfang | oft gleich der BPB | meist **MBR-Partitionstabelle** davor |
+| Kettenende-Marke | `0xFFF` | `0x0FFFFFFF` (nur die unteren 28 Bit zählen) |
+
+💡 FAT32-Clustereinträge sind zwar 4 Byte groß, aber **nur die unteren 28 Bit**
+sind die Clusternummer – die oberen 4 Bit sind reserviert. Darum maskiert der Code
+jeden gelesenen Eintrag mit `& 0x0FFFFFFF`.
+
+## K8.15 Das Gesamtlayout einer FAT32-Karte
+
+Von ganz vorn (LBA 0) bis zum Dateiinhalt liegen die Bereiche in dieser Reihenfolge
+auf der Karte. Die Spalte „erster Sektor" zeigt, wie `boot_sd.c` die Lage berechnet:
+
+| # | Bereich | Länge | erster Sektor (LBA) |
+|---|---------|-------|---------------------|
+| 0 | **MBR** (Master Boot Record) | 1 Sektor | `0` |
+| 1 | (Lücke bis zur Partition) | bis `part_start` | — |
+| 2 | **Reservierte Sektoren** (inkl. VBR/BPB + FSInfo) | `rsvd` | `part_start` |
+| 3 | **FAT #1** | `fatsz` Sektoren | `part_start + rsvd` = `fat_start` |
+| 4 | **FAT #2** (Kopie) | `fatsz` Sektoren | `fat_start + fatsz` |
+| 5 | **Datenbereich** (Cluster ab Nr. 2) | Rest | `part_start + rsvd + nfat*fatsz` = `data_start` |
+
+```
+   LBA 0        part_start                    fat_start           data_start
+   │            │                             │                   │
+   ▼            ▼                             ▼                   ▼
+   ┌────┬──────┬──────────────┬──────────────┬──────────────┬─────────────────┐
+   │MBR │ Lücke│ reserviert   │   FAT #1     │   FAT #2     │  Datenbereich   │
+   │    │      │ (VBR/BPB,    │ (Clusterkar- │ (Spiegel)    │  Cluster 2,3,4…  │
+   │    │      │  FSInfo)     │  te, 4B/Clus)│              │  = Root + Dateien│
+   └────┴──────┴──────────────┴──────────────┴──────────────┴─────────────────┘
+```
+
+Genau diese zwei Zeilen Arithmetik stehen in `fat_mount()`:
+
+```c
+fat_start  = part_start + rsvd;              // erste FAT: hinter den reservierten Sektoren
+data_start = part_start + rsvd + nfat*fatsz; // Datenbereich: hinter ALLEN FAT-Kopien
+```
+
+📐 Alle folgenden Rechnungen (Cluster → Sektor, FAT-Eintrag → Sektor) stützen sich
+nur auf diese zwei Startadressen plus `spc` (Sektoren je Cluster) und `bps` (Bytes
+je Sektor, immer 512). Mehr braucht ein FAT32-Leser nicht.
+
+## K8.16 Der MBR und die Partitionstabelle
+
+Eine formatierte SD-Karte beginnt fast immer mit einem **Master Boot Record** in
+Sektor 0. Interessant sind daran nur zwei Dinge: die **Boot-Signatur** `0x55 0xAA`
+an Offset 510/511 und die **Partitionstabelle** ab Offset **446 (`0x1BE`)**. Dort
+stehen **vier Einträge zu je 16 Byte**:
+
+| Offset im Eintrag | Länge | Feld | Bedeutung |
+|-------------------|-------|------|-----------|
+| `+0x00` | 1 | Boot-Flag | `0x80` = aktiv/bootbar, sonst `0x00` |
+| `+0x01` | 3 | CHS-Start | veraltete Zylinder/Kopf/Sektor-Adresse (ignoriert) |
+| `+0x04` | 1 | **Partitionstyp** | `0x0B`/**`0x0C` = FAT32** (`0x0C` = FAT32 mit LBA), `0x0E` = FAT16 LBA |
+| `+0x05` | 3 | CHS-Ende | (ignoriert) |
+| `+0x08` | 4 | **Start-LBA** | erster Sektor der Partition (hier `part_start`) |
+| `+0x0C` | 4 | Sektorenzahl | Größe der Partition in Sektoren |
+
+Der Code unterscheidet zuerst: Ist Sektor 0 schon ein **Volume Boot Record** (dann
+beginnt er mit der Sprunganweisung `0xEB` oder `0xE9`), oder ein **MBR** (dann holen
+wir die Start-LBA aus Partitionseintrag 0 und lesen *dort* den VBR)? So steht es in
+`fat_mount()`:
+
+```c
+sd_read(0, sec);
+unsigned part_start;
+if(sec[0]==0xEBu || sec[0]==0xE9u)                 // Sektor 0 ist selbst schon der VBR
+    part_start = 0;
+else if(sec[510]==0x55u && sec[511]==0xAAu){       // MBR mit gültiger Signatur
+    part_start = u32(sec + 446 + 8);               // Start-LBA aus Partition 0 (446 + Offset 8)
+    sd_read(part_start, sec);                      // echten VBR der Partition nachladen
+}
+else { ps("kein Dateisystem\n"); return 0; }
+if(!(sec[510]==0x55u && sec[511]==0xAAu)){ ps("VBR ohne 55AA\n"); return 0; }  // auch der VBR trägt 55AA
+```
+
+🔧 `sec + 446 + 8` ist exakt „Partitionseintrag 0, Feld Start-LBA". `fat32_demo.c`
+schreibt dieselbe Adresse ausführlicher als `sec+0x1BE` und liest zusätzlich den
+Partitionstyp `p0[4]` aus – praktisch, um `0x0C` (FAT32 LBA) zu bestätigen:
+
+```c
+unsigned char *p0 = sec + 0x1BE;      // 0x1BE == 446: Partitionstabelleneintrag 0
+ps("Part0 Typ="); ph(p0[4]);          // 0x0C = FAT32 LBA
+part_start = u32(p0 + 8);             // Start-LBA (Feld +0x08)
+sd_read(part_start, sec);             // VBR dort nachladen
+```
+
+## K8.17 Der FAT32-BPB im Detail
+
+Der **Volume Boot Record** (VBR, erster Sektor der Partition) trägt den *BIOS
+Parameter Block*. FAT32 nutzt dieselben ersten Felder wie FAT12/16 und hängt eigene
+32-Bit-Felder hinten an. Die vom Projekt-Code gelesenen Felder:
+
+| Feld | Offset | Code | Länge | Bedeutung |
+|------|--------|------|-------|-----------|
+| `BS_jmpBoot` | `0x00` | `sec[0]` | 3 | Sprung (`0xEB…`/`0xE9…`) – erkennt den VBR |
+| `BPB_BytsPerSec` | `0x0B` (11) | `u16(sec+11)` → `bps` | 2 | Bytes je Sektor (immer 512 im Projekt) |
+| `BPB_SecPerClus` | `0x0D` (13) | `sec[13]` → `spc` | 1 | Sektoren je Cluster (Potenz von 2) |
+| `BPB_RsvdSecCnt` | `0x0E` (14) | `u16(sec+14)` → `rsvd` | 2 | reservierte Sektoren vor der 1. FAT (bei FAT32 oft 32) |
+| `BPB_NumFATs` | `0x10` (16) | `sec[16]` → `nfat` | 1 | Anzahl FAT-Kopien (meist 2) |
+| `BPB_FATSz32` | `0x24` (36) | `u32(sec+36)` → `fatsz` | 4 | **Sektoren je FAT** (FAT32-spezifisch, 32-Bit) |
+| `BPB_RootClus` | `0x2C` (44) | `u32(sec+44)` → `rootclus` | 4 | **Startcluster des Root-Verzeichnisses** (meist 2) |
+| FS-Typ-String | `0x52` (82) | `sec[0x52..0x59]` | 8 | ASCII `"FAT32   "` (nur Kosmetik, nicht verlässlich) |
+
+⚠️ Bei FAT12/16 steckten „Sektoren je FAT" in `u16(sec+22)` und das Root-Verzeichnis
+war ein fester Bereich (`rent` Einträge). **FAT32 ignoriert beide**: `BPB_FATSz16`
+(Offset 22) ist 0, stattdessen zählt `BPB_FATSz32` (Offset 36), und das Root liegt
+als Clusterkette ab `BPB_RootClus` (Offset 44). Das ist der wichtigste Unterschied
+beim Parsen.
+
+Der echte Parse-Block aus `fat_mount()`:
+
+```c
+bps      = u16(sec+11);    // Bytes/Sektor   = 512
+spc      = sec[13];        // Sektoren/Cluster
+rsvd     = u16(sec+14);    // reservierte Sektoren
+nfat     = sec[16];        // Anzahl FATs
+fatsz    = u32(sec+36);    // BPB_FATSz32  (0x24): Sektoren je FAT
+rootclus = u32(sec+44);    // BPB_RootClus (0x2C): Root-Startcluster
+fat_start  = part_start + rsvd;
+data_start = part_start + rsvd + nfat*fatsz;
+return (bps == 512u);      // nur 512-Byte-Sektoren werden unterstützt
+```
+
+## K8.18 Die FAT als Clusterkette – durchgerechnet
+
+Die **File Allocation Table** ist nichts als ein großes Array von 32-Bit-Zahlen,
+eine Zelle je Datencluster. Jede Zelle sagt: „Welcher Cluster kommt nach diesem?"
+
+| Zellwert | Bedeutung |
+|----------|-----------|
+| `0x00000000` | Cluster ist **frei** |
+| `0x00000002 … 0x0FFFFFEF` | Nummer des **nächsten** Clusters der Kette |
+| `0x0FFFFFF7` | **defekter** Cluster (bad) |
+| `0x0FFFFFF8 … 0x0FFFFFFF` | **Kettenende** (EOC, End Of Chain) |
+
+Eine Datei ist also eine **verkettete Liste** von Clustern. Der Verzeichniseintrag
+nennt nur den *ersten* Cluster; die FAT liefert Schritt für Schritt den Rest.
+
+**Durchgerechnetes Beispiel.** Annahmen: `bps=512`, `spc=8` (→ 4 KB je Cluster),
+`part_start=2048`, `rsvd=32`, `nfat=2`, `fatsz=1000`. Daraus:
+
+```
+   fat_start  = 2048 + 32            = 2080
+   data_start = 2048 + 32 + 2*1000   = 4080
+```
+
+Eine 20 000-Byte-Datei beginnt bei Cluster 5. 20 000 / 4096 = aufgerundet **5
+Cluster**. Ihre Kette in der FAT könnte so aussehen:
+
+| Cluster `c` | FAT-Byte-Offset `c*4` | liegt in FAT-Sektor `fat_start + c*4/512` | Byte im Sektor `c*4 % 512` | gelesener Wert | heißt |
+|-------------|----------------------|-------------------------------------------|----------------------------|----------------|-------|
+| 5 | 20 | 2080 | 20 | `06 00 00 00` → `6` | weiter bei 6 |
+| 6 | 24 | 2080 | 24 | `07 00 00 00` → `7` | weiter bei 7 |
+| 7 | 28 | 2080 | 28 | `09 00 00 00` → `9` | weiter bei 9 (8 übersprungen!) |
+| 9 | 36 | 2080 | 36 | `0C 00 00 00` → `12` | weiter bei 12 |
+| 12 | 48 | 2080 | 48 | `FF FF FF 0F` → EOC | **Ende** |
+
+Die Datei belegt also die Cluster **5 → 6 → 7 → 9 → 12** (Cluster 8 gehörte einer
+anderen Datei – FAT-Dateien dürfen *fragmentiert* sein). Der zugehörige erste
+Datensektor jedes Clusters ist `data_start + (c-2)*spc`, z. B. für Cluster 5:
+`4080 + (5-2)*8 = 4104`.
+
+Genau diese Lookup-Rechnung macht `next_cluster()`. Beachtenswert ist der
+**Sektor-Cache** `fat_cached`: Weil aufeinanderfolgende Cluster meist im *selben*
+FAT-Sektor liegen (ein 512-Byte-Sektor fasst 128 Einträge), spart der Cache das
+wiederholte Lesen desselben Blocks:
+
+```c
+static unsigned fat_cached = 0xFFFFFFFFu;        // zuletzt geladener FAT-Sektor (keiner)
+
+static unsigned next_cluster(unsigned c){
+    unsigned fatsec = fat_start + (c*4u)/bps;     // in welchem Sektor steht Eintrag c?
+    if(fatsec != fat_cached){                     // nur laden, wenn nicht schon im Puffer
+        sd_read(fatsec, fatbuf);
+        fat_cached = fatsec;
+    }
+    return u32(fatbuf + (c*4u)%bps) & 0x0FFFFFFFu; // 32-Bit-Eintrag, obere 4 Bit maskiert
+}
+```
+
+💡 Ein 512-Byte-FAT-Sektor hält `512/4 = 128` Clustereinträge. Eine unfragmentierte
+Datei bis 128 Cluster (= 128·`spc`·512 Byte) wird ihre ganze Kette aus **einem**
+gecachten FAT-Sektor beziehen – `next_cluster` liest dann nur einmal von der Karte.
+
+## K8.19 Vom Dateinamen zu den Bytes – der ganze Weg
+
+Jetzt die Kette von „ich suche `IMAGE`" bis zum letzten gelesenen Byte. Fünf
+Schritte, jeder mit seiner Formel:
+
+| Schritt | Eingabe | Formel / Aktion | Ausgabe |
+|---------|---------|-----------------|---------|
+| 1. Root finden | `rootclus` | Clusterkette ab `rootclus` durchlaufen | Verzeichnissektoren |
+| 2. Eintrag suchen | 8.3-Name (11 Byte) | je 32-Byte-Eintrag mit `nm11()` vergleichen | passender 32-Byte-Eintrag |
+| 3. Startcluster lesen | Eintrag | `(u16(d+20)<<16) \| u16(d+26)` | `fclus` |
+| 4. Cluster → Sektor | `fclus`, `spc` | `data_start + (fclus-2)*spc` | erster Dateisektor |
+| 5. Kette folgen | `fclus` | `spc` Sektoren lesen, dann `next_cluster()` | Dateiinhalt |
+
+**Der 32-Byte-Verzeichniseintrag** – die Felder, die der Code anfasst:
+
+| Offset | Länge | Feld | Code | Bemerkung |
+|--------|-------|------|------|-----------|
+| `0x00` | 11 | Name 8.3 | `d[0..10]` | mit Leerzeichen aufgefüllt; `d[0]==0x00` Ende, `0xE5` gelöscht |
+| `0x0B` | 1 | Attribute | `d[11]` | s. u. |
+| `0x14` | 2 | Startcluster **HIGH** | `u16(d+20)` | obere 16 Bit (bei FAT12/16 immer 0) |
+| `0x1A` | 2 | Startcluster **LOW** | `u16(d+26)` | untere 16 Bit |
+| `0x1C` | 4 | Dateigröße | `u32(d+28)` | in Byte |
+
+**Attribut-Byte `d[11]`:**
+
+| Bit / Wert | Name | Bedeutung |
+|------------|------|-----------|
+| `0x01` | Read-Only | schreibgeschützt |
+| `0x02` | Hidden | versteckt |
+| `0x04` | System | Systemdatei |
+| `0x08` | Volume-ID | **Datenträgername** (kein echter Eintrag) |
+| `0x10` | Directory | **Unterverzeichnis** (statt Datei) |
+| `0x20` | Archive | geändert seit letztem Backup |
+| `0x0F` | (= RO+Hid+Sys+Vol) | **Long-File-Name-Teil** → überspringen |
+
+⚠️ Weil der FAT32-Startcluster 32 Bit breit ist, steht er in **zwei** Feldern:
+obere 16 Bit bei `0x14`, untere bei `0x1A`. Der Code setzt sie wieder zusammen:
+`(u16(d+20)<<16) | u16(d+26)`. Bei FAT12/16 ist das High-Wort stets 0 – darum kam
+`fat_demo.c` mit `u16(d+26)` allein aus.
+
+**Der komplette Lese-Code** aus `load_file()` – Root durchsuchen, Eintrag prüfen,
+dann die Clusterkette der Datei nach `dst` streamen:
+
+```c
+static unsigned load_file(const char*name11, unsigned char*dst){
+    unsigned cluster = rootclus, guard = 0;       // Root ist selbst eine Clusterkette
+    while(cluster>=2u && cluster<0x0FFFFFF8u && guard<100000u){
+        for(unsigned s=0; s<spc; s++){            // alle Sektoren dieses Root-Clusters
+            sd_read(data_start + (cluster-2u)*spc + s, sec);
+            for(int e=0; e<512; e+=32){           // 16 Einträge je Sektor (512/32)
+                unsigned char*d = sec+e;
+                if(d[0]==0x00u) return 0;          // 0x00 = Verzeichnisende -> nicht gefunden
+                if(d[0]==0xE5u) continue;          // 0xE5 = gelöschter Eintrag
+                if((d[11]&0x0Fu)==0x0Fu) continue; // Attribut 0x0F = LFN-Teil, kein 8.3
+                if(d[11]&0x08u) continue;          // 0x08 = Volume-Label, keine Datei
+                if(nm11(d, name11)){               // 11 Byte 8.3-Name vergleichen
+                    unsigned fclus = (u16(d+20)<<16) | u16(d+26);  // Startcluster (HIGH<<16 | LOW)
+                    unsigned size  = u32(d+28);                    // Dateigröße
+                    /* Clusterkette der Datei nach dst lesen */
+                    unsigned cl = fclus; unsigned char*p = dst;
+                    while(cl>=2u && cl<0x0FFFFFF8u){               // bis EOC (>=0x0FFFFFF8)
+                        unsigned fsec = data_start + (cl-2u)*spc;  // Cluster -> erster Sektor
+                        for(unsigned k=0;k<spc;k++){ sd_read(fsec+k, p); p+=512; } // spc Sektoren
+                        cl = next_cluster(cl);                     // nächsten Cluster aus der FAT
+                    }
+                    return size;
+                }
+            }
+        }
+        cluster = next_cluster(cluster);           // Root über mehrere Cluster fortsetzen
+        guard++;                                   // Endlosschleifen-Bremse
+    }
+    return 0;                                      // Datei nicht im Root
+}
+```
+
+🔧 Drei Robustheitsdetails, die man leicht übersieht: (1) Das **Root selbst** wird
+über `next_cluster()` fortgesetzt – ein volles Verzeichnis sprengt einen Cluster.
+(2) `guard` begrenzt die Schleife, falls eine FAT durch Bit-Fehler einen Ring
+bildet. (3) Die Abfrage `cl < 0x0FFFFFF8u` behandelt den **gesamten** EOC-Bereich
+(`0x0FFFFFF8…0x0FFFFFFF`), nicht nur den Idealwert `0x0FFFFFFF`.
+
+So ruft `boot_sd.c` das Ganze beim Linux-Boot auf – mit den auf 11 Byte
+aufgefüllten 8.3-Namen:
+
+```c
+unsigned ksz = load_file("IMAGE      ", (unsigned char*)0x80000000u);  // Kernel -> SDRAM
+unsigned dsz = load_file("BOARD   DTB", (unsigned char*)0x807F0000u);  // Device-Tree
+```
+
+📐 `"IMAGE      "` sind genau 11 Zeichen: `IMAGE` + 6 Leerzeichen (8er-Namensfeld
+voll, leeres 3er-Endungsfeld). `"BOARD   DTB"` ist `BOARD` + 3 Leerzeichen + `DTB` –
+der Punkt der Endung wird im 8.3-Eintrag **nicht** gespeichert, nur die Feldgrenze
+bei Byte 8 zählt.
+
+## K8.20 Lange Dateinamen (VFAT/LFN) – kurz erklärt
+
+Der echte Dateiname auf dem PC ist oft länger als 8.3 (`Bericht-2024.txt`). FAT32
+löst das mit **VFAT**: Vor dem eigentlichen 8.3-Eintrag stehen ein oder mehrere
+Pseudo-Einträge mit dem Attribut **`0x0F`** (= Read-Only + Hidden + System +
+Volume, eine Kombination, die ein echter Eintrag nie hätte). Jeder LFN-Eintrag trägt
+**13 UTF-16-Zeichen** des Namens, verteilt auf drei Lücken des 32-Byte-Satzes:
+
+| Offset im LFN-Eintrag | Inhalt |
+|-----------------------|--------|
+| `0x00` | Sequenznummer (letztes Fragment mit Bit `0x40` markiert) |
+| `0x01…0x0A` | 5 UTF-16-Zeichen |
+| `0x0B` | Attribut = `0x0F` (kennzeichnet LFN) |
+| `0x0D` | **Prüfsumme** des zugehörigen 8.3-Namens |
+| `0x0E…0x19` | 6 UTF-16-Zeichen |
+| `0x1C…0x1F` | 2 UTF-16-Zeichen |
+
+Die Fragmente liegen in **umgekehrter Reihenfolge** vor dem 8.3-Eintrag; die
+Prüfsumme bindet sie an diesen. Unsere Firmware **ignoriert** LFN komplett (die
+Zeile `if((d[11]&0x0Fu)==0x0Fu) continue;`) und sucht nur über die kurzen 8.3-Namen
+– deshalb heißt die Boot-Datei absichtlich `IMAGE` und nicht `linux-image-6.x`. Für
+einen reinen Boot-Lader ist das die einfachste robuste Wahl.
+
+## K8.21 Troubleshooting FAT/SD
+
+| Symptom | Wahrscheinliche Ursache | Prüfung / Abhilfe |
+|---------|-------------------------|-------------------|
+| `SD nicht bereit (CTRL=…)` | Karte fehlt, `MISO` offen, Verkabelung, zu schneller SPI-Takt | Pull-Up an `MISO`; `DIV` groß genug (≤ 400 kHz beim Init); Karte einstecken; `sd_init()` mehrfach versuchen (ACMD41 braucht ms) |
+| `kein Dateisystem` | Sektor 0 weder VBR (`0xEB/0xE9`) noch MBR mit `55AA` | Karte neu mit FAT32 formatieren; prüfen, dass CMD17 wirklich Block 0 liest (siehe `cmd_arg`-Bug, K8.11) |
+| `VBR ohne 55AA` | Start-LBA aus dem MBR falsch, oder Partition nicht FAT32 | Partitionstyp an `p0[4]` prüfen (`0x0C` = FAT32 LBA); Start-LBA `u32(sec+446+8)` kontrollieren |
+| Mount ok, aber `bps != 512` | Karte mit 4-KB-Sektoren / exotischem Format | nur 512-Byte-Sektoren werden unterstützt – anders formatieren |
+| Datei „nicht gefunden" | 8.3-Name falsch aufgefüllt; nur als LFN vorhanden | exakt 11 Byte, mit Leerzeichen; Datei im Root und mit kurzem Namen anlegen (`IMAGE`, `BOARD.DTB`) |
+| Datei bricht nach einem Cluster ab | Kette wird nicht gefolgt (nur erster Cluster gelesen) | `next_cluster()` + EOC-Prüfung `< 0x0FFFFFF8` verwenden (wie `load_file`) |
+| Liest „Block 255" statt 0 | `cmd_arg` im Sim-Modell aus CRC-Byte statt Byte 4 gebaut | K8.11 – Argument = Kommandobytes **1..4**, nicht 1..3 + CRC |
+| Falscher Startcluster bei großen Dateien | High-Wort des Clusters vergessen | `(u16(d+20)<<16) \| u16(d+26)`, nicht nur `u16(d+26)` |
+
 ---
 
 *Zurück zur Einordnung in [E3 – Grafik, Tastatur, SD-Karte, Ethernet](E3-grafik-tastatur-sd.md).*

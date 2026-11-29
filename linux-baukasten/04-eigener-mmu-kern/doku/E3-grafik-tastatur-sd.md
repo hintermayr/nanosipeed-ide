@@ -51,6 +51,79 @@ eigenes Projekt. PS/2 ist die pragmatische Wahl.
 3. **Linux-Blockgerät/Rootfs:** bräuchte einen Linux-SD/MMC-Treiber (unser Core ist
    kein Standard-Controller) – größerer Aufwand, aber dann echter Massenspeicher.
 
+**Die SD-Anbindung im Detail.** Der Core `sd_spi.v` liegt memory-mapped als `sd_mac`
+ab Basis `0x0200_4000` und spricht die Karte im **SPI-Modus** an. Vier Register
+genügen der Firmware, um einen 512-Byte-Block zu lesen:
+
+| Offset | R/W | Name | Bedeutung |
+|--------|-----|------|-----------|
+| `0x00` | W/R | CTRL/STAT | schreiben: Bit0=init, Bit1=read, Bit2=write · lesen: Bit0=busy, Bit1=ready, Bit2=error |
+| `0x04` | W | BLK | Blocknummer (LBA, 512-Byte-Blöcke) |
+| `0x08` | W | BUFPTR | Pufferzeiger 0..511 setzen |
+| `0x0C` | R/W | BUFDATA | Byte aus/in den Puffer (Zeiger danach automatisch ++) |
+
+Daraus wird ein denkbar knapper Lesezugriff (aus `boot_sd.c`/`fat32_demo.c`):
+
+```c
+#define SD 0x02004000u
+#define SD_CTRL (*(volatile unsigned*)(SD+0x00u))
+#define SD_BLK  (*(volatile unsigned*)(SD+0x04u))
+#define SD_PTR  (*(volatile unsigned*)(SD+0x08u))
+#define SD_BUF  (*(volatile unsigned*)(SD+0x0Cu))
+
+static int sd_init(void){                 // Karte initialisieren (CMD0..ACMD41..CMD58)
+    SD_CTRL=1u; unsigned t=0;
+    while(SD_CTRL&1u){ if(++t>8000000u) return -1; }  // auf busy=0 warten, mit Timeout
+    return (SD_CTRL&2u)?1:0;               // ready-Bit zurückgeben
+}
+static void sd_read(unsigned blk, unsigned char*buf){
+    SD_BLK=blk; SD_CTRL=2u;                // Blocknummer setzen, Lesen starten
+    while(SD_CTRL&1u){}                    // auf busy=0 warten
+    SD_PTR=0; for(int i=0;i<512;i++) buf[i]=SD_BUF;   // 512 Byte, Zeiger läuft per HW mit
+}
+```
+
+**FAT-Anbindung.** Auf diesem `sd_read` setzt ein kleiner **FAT32-Leser** auf: Er
+liest Sektor 0 (MBR), folgt der Partition zum BPB, berechnet daraus die Lage von FAT
+und Datenbereich und folgt dann den **Clusterketten**. Genau so lädt die Boot-Firmware
+`boot_sd.c` den Kernel und den Device-Tree von der Karte (verifiziert):
+
+```c
+if(!fat_mount()){ ps("FAT32-Mount fehlgeschlagen\r\n"); for(;;){} }          // BPB parsen
+unsigned ksz = load_file("IMAGE      ", (unsigned char*)0x80000000u);        // Kernel -> SDRAM
+unsigned dsz = load_file("BOARD   DTB", (unsigned char*)0x807F0000u);        // Device-Tree
+```
+
+**Lesebeispiel: Root-Verzeichnis listen.** `fat32_demo.c` zeigt den kompletten Weg
+bis zum Dateinamen – hier die Kernschleife, die einen Verzeichnissektor in
+32-Byte-Einträgen durchgeht:
+
+```c
+sd_read(data_start + (cluster-2u)*spc + s, sec);   // einen Root-Sektor lesen
+for(int e=0; e<512; e+=32){                         // 16 Einträge je Sektor
+    unsigned char *d = sec+e;
+    if(d[0]==0x00u) break;                           // 0x00 = Verzeichnisende
+    if(d[0]==0xE5u) continue;                        // 0xE5 = gelöscht
+    if((d[11]&0x0Fu)==0x0Fu) continue;               // Attribut 0x0F = Long-Name-Teil
+    print_name(d);                                   // 8.3-Name ausgeben
+    if(d[11]&0x10u) ps(" <DIR>");                     // 0x10 = Verzeichnis
+    else { unsigned sz=u32(d+28); pd(sz); ps(" B"); } // sonst Dateigröße (Offset 0x1C)
+}
+```
+
+💡 Der volle Code-Durchgang – SPI-Init, CMD17, BPB, Clusterketten, MBR,
+8.3-/Long-Names – steht in [K8 – SD-Karte & FAT-Mount im Code](K8-code-sd-fat.md);
+das SPI-Timing Takt für Takt in [V11](V11-sd-blockread-detail.md).
+
+**Troubleshooting (Kurzüberblick):**
+
+| Symptom | Ursache | Abhilfe |
+|---------|---------|---------|
+| `SD nicht bereit` | keine Karte, `MISO` offen, zu schneller Init-Takt | Pull-Up an `MISO`; Init ≤ 400 kHz; `sd_init()` mehrfach versuchen |
+| `kein Dateisystem` / `VBR ohne 55AA` | Sektor 0 weder MBR noch VBR; falsche Partition | mit FAT32 formatieren; Partitionstyp `0x0C` (FAT32 LBA) prüfen |
+| Datei nicht gefunden | nur als Long-Name vorhanden, 8.3 falsch aufgefüllt | kurze Namen nutzen (`IMAGE`, `BOARD.DTB`), 11 Byte mit Leerzeichen |
+| Datei bricht nach 1 Cluster ab | Clusterkette nicht gefolgt | `next_cluster()` + EOC-Prüfung `< 0x0FFFFFF8` (siehe K8.18/K8.19) |
+
 ## E3.4 Netzwerk: Ethernet
 
 **Stand:** Das Board hat **keinen Ethernet-PHY**, und im Projekt gibt es **keinen
