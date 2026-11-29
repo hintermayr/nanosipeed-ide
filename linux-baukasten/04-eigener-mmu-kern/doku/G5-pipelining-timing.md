@@ -54,11 +54,11 @@ einfachste Timing-Einheit der Welt: zwei Flipflops mit etwas Logik dazwischen.
 📐 **Diagramm – die Grund-Timing-Zelle (Register → Logik → Register):**
 
 ```mermaid
-graph LR
-  CLK(("clk")) -.-> FFA
-  CLK -.-> FFB
-  FFA["FF A<br/>(Quelle)"] -->|"t_cq"| L["Kombinatorik<br/>(ALU, Addierer, …)<br/>t_logic"]
-  L -->|"Leitung t_wire"| FFB["FF B<br/>(Ziel)"]
+flowchart LR
+    CLK["clk"] -.-> FFA
+    CLK -.-> FFB
+    FFA["FF A · Quelle"] -->|"t_cq"| L["Kombinatorik · ALU · Addierer · t_logic"]
+    L -->|"Leitung t_wire"| FFB["FF B · Ziel"]
 ```
 
 Bei der Taktflanke schiebt Flipflop A seinen neuen Wert hinaus. Dieser Wert muss
@@ -116,6 +116,23 @@ ihr schwächstes Glied.
    Pfad 4:  FF ─[kurze Logik]────────────── FF     9 ns   ✓
                                               │
             T_min = 26 ns  →  f_max = 1/26 ns ≈ 38 MHz
+```
+
+Dasselbe als Graph: Zwischen den Quell- und den Ziel-Flipflops liegen viele
+parallele Pfade. Für den Takt zählt allein der **längste** – er zieht die ganze
+Schaltung herunter, so wie das langsamste Glied das Tempo einer Kette bestimmt.
+
+```mermaid
+flowchart LR
+    FFQ["Quell-Flipflops"] --> P1["Pfad 1 · kurze Logik · 12 ns"]
+    FFQ --> P2["Pfad 2 · mittlere Logik · 19 ns"]
+    FFQ --> P3["Pfad 3 · lange Kette · 26 ns · KRITISCH"]
+    FFQ --> P4["Pfad 4 · kurze Logik · 9 ns"]
+    P1 --> FFZ["Ziel-Flipflops"]
+    P2 --> FFZ
+    P3 --> FFZ
+    P4 --> FFZ
+    FFZ --> FMAX["T_min gleich 26 ns · f_max rund 38 MHz"]
 ```
 
 📐 **Formel – vom kritischen Pfad zur Frequenz:**
@@ -294,10 +311,28 @@ Die klassische Lehrbuch-Pipeline hat **fünf Stufen**:
 | **MEM** | Memory | Datenspeicher lesen/schreiben (`LW`/`SW`) |
 | **WB** | Write Back | Ergebnis ins Zielregister zurückschreiben |
 
+📐 **Diagramm – der Datenpfad mit Pipeline-Registern.** Zwischen je zwei Stufen
+sitzt ein Flipflop-Register, das die Zwischenergebnisse genau einen Takt
+weiterreicht. Dadurch wird der lange kombinatorische Pfad in fünf kurze Stücke
+zerschnitten – und genau diese Zerstückelung ist es, die `f_max` anhebt.
+
+```mermaid
+flowchart LR
+    IF["IF · Befehl holen"] --> R1["Pipeline-Register"]
+    R1 --> ID["ID · dekodieren plus Register lesen"]
+    ID --> R2["Pipeline-Register"]
+    R2 --> EX["EX · ALU rechnen"]
+    EX --> R3["Pipeline-Register"]
+    R3 --> MEM["MEM · Speicher lesen oder schreiben"]
+    MEM --> R4["Pipeline-Register"]
+    R4 --> WB["WB · Ergebnis zurückschreiben"]
+    CLK["clk"] -.->|"treibt alle Pipeline-Register"| R1
+```
+
 📐 **Diagramm – Pipeline-Belegung über die Takte:**
 
 ```mermaid
-graph TB
+flowchart TB
   subgraph T5["Takt 5"]
     direction LR
     A5["Bef1: WB"] --- B5["Bef2: MEM"] --- C5["Bef3: EX"] --- D5["Bef4: ID"] --- E5["Bef5: IF"]
@@ -340,6 +375,37 @@ Man sieht beide Kennzahlen aus G5.4 auf einen Blick:
 - **Latenz** eines einzelnen Befehls: 5 Takte (er muss alle Stufen durchlaufen).
 - **Durchsatz** im eingeschwungenen Zustand: **1 Befehl pro Takt** – weil fünf
   Befehle gleichzeitig auf dem Band sind.
+
+🔧 **So sieht ein Pipeline-Register in Verilog aus.** Es ist nur ein getaktetes
+Register (G4.5), das die Signale der einen Stufe an die nächste durchreicht –
+mit zwei Zusatzschaltern `stall` und `flush`, die wir in G5.8 für die Hazards
+brauchen:
+
+```verilog
+// Pipeline-Register zwischen IF und ID: reicht PC und Befehl einen Takt weiter.
+module if_id_reg(
+    input  wire        clk,
+    input  wire        stall,    // 1 = anhalten (Blase): alten Wert halten
+    input  wire        flush,    // 1 = verwerfen (nach falschem Sprung)
+    input  wire [31:0] if_pc,    // PC aus der IF-Stufe
+    input  wire [31:0] if_instr, // geholter Befehl
+    output reg  [31:0] id_pc,    // an die ID-Stufe weitergereicht
+    output reg  [31:0] id_instr
+);
+    always @(posedge clk) begin
+        if (flush)        id_instr <= 32'h0000_0013; // NOP einschleusen (addi x0,x0,0)
+        else if (stall)   id_instr <= id_instr;      // alles stehen lassen (Blase)
+        else begin
+            id_instr <= if_instr;                    // Normalfall: eine Stufe weiter
+            id_pc    <= if_pc;
+        end
+    end
+endmodule
+```
+
+Vier solcher Register (IF/ID, ID/EX, EX/MEM, MEM/WB) trennen die fünf Stufen. Sie
+sind der ganze „Mehraufwand an Speicher", den Pipelining kostet – und der Grund,
+warum fünf Befehle gleichzeitig unterwegs sein können, ohne sich zu überschreiben.
 
 💡 **Warum steigt dadurch auch `f_max`?** Jede Stufe macht nur noch *ein Fünftel*
 der Arbeit. Der kritische Pfad ist jetzt die längste *einzelne* Stufe statt die

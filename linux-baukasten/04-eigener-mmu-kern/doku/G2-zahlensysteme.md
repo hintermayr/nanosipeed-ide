@@ -141,14 +141,26 @@ diesem Buch „das Wort" steht, sind 32 Bit gemeint.
 
 📐 **Ein 32-Bit-Wort und seine Bit-Nummerierung:**
 
-```
-   Bit  31                    24 23        16 15         8 7          0
-        ┌───────────────────────┬────────────┬────────────┬────────────┐
-        │   Byte 3 (MSB)        │   Byte 2   │   Byte 1   │ Byte 0(LSB)│
-        └───────────────────────┴────────────┴────────────┴────────────┘
-   Bit 31 = MSB (most significant)        Bit 0 = LSB (least significant)
-   Wert von Bit i = 2^i
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 120" font-family="DejaVu Sans, Arial" font-size="12">
+  <rect x="25" y="45" width="152" height="44" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <rect x="177" y="45" width="152" height="44" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <rect x="329" y="45" width="152" height="44" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <rect x="481" y="45" width="152" height="44" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="101" y="71" text-anchor="middle" fill="#10233f">Byte 3 (MSB)</text>
+  <text x="253" y="71" text-anchor="middle" fill="#10233f">Byte 2</text>
+  <text x="405" y="71" text-anchor="middle" fill="#10233f">Byte 1</text>
+  <text x="557" y="71" text-anchor="middle" fill="#10233f">Byte 0 (LSB)</text>
+  <text x="27" y="38" fill="#3a5a8c" font-size="11">31</text>
+  <text x="170" y="38" text-anchor="end" fill="#3a5a8c" font-size="11">24</text>
+  <text x="185" y="38" fill="#3a5a8c" font-size="11">23</text>
+  <text x="322" y="38" text-anchor="end" fill="#3a5a8c" font-size="11">16</text>
+  <text x="337" y="38" fill="#3a5a8c" font-size="11">15</text>
+  <text x="474" y="38" text-anchor="end" fill="#3a5a8c" font-size="11">8</text>
+  <text x="489" y="38" fill="#3a5a8c" font-size="11">7</text>
+  <text x="632" y="38" text-anchor="end" fill="#3a5a8c" font-size="11">0</text>
+  <text x="25" y="108" fill="#b23b3b" font-size="11">Bit 31 = MSB (hoechstwertig)</text>
+  <text x="633" y="108" text-anchor="end" fill="#2e7d32" font-size="11">Bit 0 = LSB (niederwertigst) &#183; Wert von Bit i = 2 hoch i</text>
+</svg>
 
 Das **LSB** (least significant bit, Bit 0) hat den kleinsten Stellenwert (2⁰=1),
 das **MSB** (most significant bit, Bit 31) den größten (2³¹). Diese Richtung – wer
@@ -231,24 +243,60 @@ für Addition *und* Subtraktion – genau das meinte der `case`-Block der ALU in
 
 📐 **Der Zahlenkreis (4 Bit) – warum „über null hinaus" automatisch stimmt:**
 
-```
-                 0000 (0)
-          1111         0001
-         (−1)            (1)
-      1110                 0010
-      (−2)                  (2)
-    1101                     0011
-    (−3)                      (3)
-   1100 ◄── hier springt      0100
-   (−4)     unsigned 7→8,       (4)
-   1011     signed +7 → −8     0101
-   (−5)                        (5)
-      1010                 0110
-      (−6)                  (6)
-         1001         0111
-         (−7)         (7)
-              1000 (−8 signed / 8 unsigned)
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 430" font-family="DejaVu Sans, Arial" font-size="12">
+<circle cx="230" cy="210" r="150" fill="none" stroke="#aec3e0" stroke-width="1.5"/>
+<circle cx="230.0" cy="60.0" r="19" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.3"/>
+<text x="230.0" y="58.0" text-anchor="middle" fill="#10233f" font-size="10" font-family="DejaVu Sans Mono,monospace">0000</text>
+<text x="230.0" y="69.0" text-anchor="middle" fill="#1a3a6b" font-size="9">0 / 0</text>
+<circle cx="287.4" cy="71.4" r="19" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.3"/>
+<text x="287.4" y="69.4" text-anchor="middle" fill="#10233f" font-size="10" font-family="DejaVu Sans Mono,monospace">0001</text>
+<text x="287.4" y="80.4" text-anchor="middle" fill="#1a3a6b" font-size="9">+1</text>
+<circle cx="336.1" cy="103.9" r="19" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.3"/>
+<text x="336.1" y="101.9" text-anchor="middle" fill="#10233f" font-size="10" font-family="DejaVu Sans Mono,monospace">0010</text>
+<text x="336.1" y="112.9" text-anchor="middle" fill="#1a3a6b" font-size="9">+2</text>
+<circle cx="368.6" cy="152.6" r="19" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.3"/>
+<text x="368.6" y="150.6" text-anchor="middle" fill="#10233f" font-size="10" font-family="DejaVu Sans Mono,monospace">0011</text>
+<text x="368.6" y="161.6" text-anchor="middle" fill="#1a3a6b" font-size="9">+3</text>
+<circle cx="380.0" cy="210.0" r="19" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.3"/>
+<text x="380.0" y="208.0" text-anchor="middle" fill="#10233f" font-size="10" font-family="DejaVu Sans Mono,monospace">0100</text>
+<text x="380.0" y="219.0" text-anchor="middle" fill="#1a3a6b" font-size="9">+4</text>
+<circle cx="368.6" cy="267.4" r="19" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.3"/>
+<text x="368.6" y="265.4" text-anchor="middle" fill="#10233f" font-size="10" font-family="DejaVu Sans Mono,monospace">0101</text>
+<text x="368.6" y="276.4" text-anchor="middle" fill="#1a3a6b" font-size="9">+5</text>
+<circle cx="336.1" cy="316.1" r="19" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.3"/>
+<text x="336.1" y="314.1" text-anchor="middle" fill="#10233f" font-size="10" font-family="DejaVu Sans Mono,monospace">0110</text>
+<text x="336.1" y="325.1" text-anchor="middle" fill="#1a3a6b" font-size="9">+6</text>
+<circle cx="287.4" cy="348.6" r="19" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.3"/>
+<text x="287.4" y="346.6" text-anchor="middle" fill="#10233f" font-size="10" font-family="DejaVu Sans Mono,monospace">0111</text>
+<text x="287.4" y="357.6" text-anchor="middle" fill="#1a3a6b" font-size="9">+7</text>
+<circle cx="230.0" cy="360.0" r="19" fill="#fdecec" stroke="#b23b3b" stroke-width="1.3"/>
+<text x="230.0" y="358.0" text-anchor="middle" fill="#10233f" font-size="10" font-family="DejaVu Sans Mono,monospace">1000</text>
+<text x="230.0" y="369.0" text-anchor="middle" fill="#b23b3b" font-size="9">-8 / 8</text>
+<circle cx="172.6" cy="348.6" r="19" fill="#fdecec" stroke="#b23b3b" stroke-width="1.3"/>
+<text x="172.6" y="346.6" text-anchor="middle" fill="#10233f" font-size="10" font-family="DejaVu Sans Mono,monospace">1001</text>
+<text x="172.6" y="357.6" text-anchor="middle" fill="#b23b3b" font-size="9">-7</text>
+<circle cx="123.9" cy="316.1" r="19" fill="#fdecec" stroke="#b23b3b" stroke-width="1.3"/>
+<text x="123.9" y="314.1" text-anchor="middle" fill="#10233f" font-size="10" font-family="DejaVu Sans Mono,monospace">1010</text>
+<text x="123.9" y="325.1" text-anchor="middle" fill="#b23b3b" font-size="9">-6</text>
+<circle cx="91.4" cy="267.4" r="19" fill="#fdecec" stroke="#b23b3b" stroke-width="1.3"/>
+<text x="91.4" y="265.4" text-anchor="middle" fill="#10233f" font-size="10" font-family="DejaVu Sans Mono,monospace">1011</text>
+<text x="91.4" y="276.4" text-anchor="middle" fill="#b23b3b" font-size="9">-5</text>
+<circle cx="80.0" cy="210.0" r="19" fill="#fdecec" stroke="#b23b3b" stroke-width="1.3"/>
+<text x="80.0" y="208.0" text-anchor="middle" fill="#10233f" font-size="10" font-family="DejaVu Sans Mono,monospace">1100</text>
+<text x="80.0" y="219.0" text-anchor="middle" fill="#b23b3b" font-size="9">-4</text>
+<circle cx="91.4" cy="152.6" r="19" fill="#fdecec" stroke="#b23b3b" stroke-width="1.3"/>
+<text x="91.4" y="150.6" text-anchor="middle" fill="#10233f" font-size="10" font-family="DejaVu Sans Mono,monospace">1101</text>
+<text x="91.4" y="161.6" text-anchor="middle" fill="#b23b3b" font-size="9">-3</text>
+<circle cx="123.9" cy="103.9" r="19" fill="#fdecec" stroke="#b23b3b" stroke-width="1.3"/>
+<text x="123.9" y="101.9" text-anchor="middle" fill="#10233f" font-size="10" font-family="DejaVu Sans Mono,monospace">1110</text>
+<text x="123.9" y="112.9" text-anchor="middle" fill="#b23b3b" font-size="9">-2</text>
+<circle cx="172.6" cy="71.4" r="19" fill="#fdecec" stroke="#b23b3b" stroke-width="1.3"/>
+<text x="172.6" y="69.4" text-anchor="middle" fill="#10233f" font-size="10" font-family="DejaVu Sans Mono,monospace">1111</text>
+<text x="172.6" y="80.4" text-anchor="middle" fill="#b23b3b" font-size="9">-1</text>
+<text x="230" y="200" text-anchor="middle" fill="#8a1f1f" font-size="11">Sprung +7 nach -8</text>
+<text x="230" y="218" text-anchor="middle" fill="#3a5a8c" font-size="11">(unsigned 7 nach 8)</text>
+<text x="230" y="240" text-anchor="middle" fill="#2e7d32" font-size="11">-1 + 1 = 0 laeuft von selbst rund</text>
+</svg>
 
 Zählt man `1111` (−1) um eins hoch, landet man wieder bei `0000` (0) – der Übertrag
 „fällt hinten raus". Deshalb funktioniert `(−1) + 1 = 0` ganz von selbst, ohne
@@ -262,17 +310,30 @@ einzelne Bits, gibt es vier Fälle. `0+1=1`, aber `1+1=10` (binär zwei) – da
 entsteht ein **Übertrag** (carry). Die Schaltung, die zwei Bits addiert, heißt
 **Halbaddierer** (half adder):
 
-```
-   A ──┬──────────┐
-       │        ┌─┴─┐
-       │        │XOR│──── S  (Summe)
-       │     ┌──┤   │
-   B ──┼──┐  │  └───┘
-       │  │  │
-     ┌─┴──┴┐ │
-     │ AND │─┼──────── C  (Übertrag, carry)
-     └─────┘ │
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 180" font-family="DejaVu Sans, Arial" font-size="13">
+  <text x="16" y="50" fill="#10233f" font-weight="bold">A</text>
+  <text x="16" y="140" fill="#10233f" font-weight="bold">B</text>
+  <line x1="30" y1="45" x2="210" y2="45" stroke="#3a5a8c" stroke-width="1.6"/>
+  <line x1="150" y1="45" x2="150" y2="120" stroke="#3a5a8c" stroke-width="1.6"/>
+  <line x1="150" y1="120" x2="210" y2="120" stroke="#3a5a8c" stroke-width="1.6"/>
+  <circle cx="150" cy="45" r="3" fill="#3a5a8c"/>
+  <line x1="30" y1="135" x2="210" y2="135" stroke="#3a5a8c" stroke-width="1.6"/>
+  <line x1="110" y1="135" x2="110" y2="65" stroke="#3a5a8c" stroke-width="1.6"/>
+  <line x1="110" y1="65" x2="210" y2="65" stroke="#3a5a8c" stroke-width="1.6"/>
+  <circle cx="110" cy="135" r="3" fill="#3a5a8c"/>
+  <rect x="210" y="30" width="72" height="56" rx="5" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.6"/>
+  <text x="246" y="64" text-anchor="middle" font-size="17" fill="#10233f">=1</text>
+  <rect x="210" y="104" width="72" height="56" rx="5" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.6"/>
+  <text x="246" y="138" text-anchor="middle" font-size="17" fill="#10233f">&amp;</text>
+  <line x1="282" y1="58" x2="345" y2="58" stroke="#3a5a8c" stroke-width="1.6"/>
+  <line x1="282" y1="132" x2="345" y2="132" stroke="#3a5a8c" stroke-width="1.6"/>
+  <text x="350" y="54" fill="#1a3a6b" font-weight="bold">S</text>
+  <text x="350" y="67" fill="#3a5a8c" font-size="10">Summe = A XOR B</text>
+  <text x="350" y="128" fill="#1a3a6b" font-weight="bold">C</text>
+  <text x="350" y="141" fill="#3a5a8c" font-size="10">Uebertrag = A AND B</text>
+  <text x="246" y="20" text-anchor="middle" fill="#3a5a8c" font-size="10">XOR</text>
+  <text x="246" y="176" text-anchor="middle" fill="#3a5a8c" font-size="10">AND</text>
+</svg>
 
 | A | B | C (Übertrag) | S (Summe) |
 |:-:|:-:|:-:|:-:|

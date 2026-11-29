@@ -143,11 +143,49 @@ hält. Das Ergebnis: Übernahme in genau einem scharfen Augenblick – der steig
 Flanke. Du musst diese Konstruktion nicht selbst bauen; die Toolchain erzeugt
 DFFs aus deinem Verilog. Aber es erklärt, *warum* „Flanke" und nicht „Pegel".
 
+📐 **Diagramm – das Master-Slave-D-Flipflop.** Zwei D-Latches hintereinander, mit
+entgegengesetzten Taktpegeln freigegeben: Während der Takt tief ist, nimmt das
+Master-Latch den Wert auf; im Moment der steigenden Flanke reicht es ihn an das
+Slave-Latch weiter, das ihn bis zur nächsten Flanke hält. Das Resultat ist die
+gewünschte **flankengenaue** Übernahme.
+
+```mermaid
+flowchart LR
+    D["Eingang D"] --> M["Master-Latch · nimmt auf bei Takt tief"]
+    M --> S["Slave-Latch · gibt aus bei Takt hoch"]
+    S --> Q["Ausgang Q · flankengenau gehalten"]
+    CLK["clk"] -.->|"Takt tief · Master transparent"| M
+    CLK -.->|"steigende Flanke · Übergabe an Slave"| S
+```
+
 🔧 **In Verilog** ist genau dieses D-Flipflop der getaktete Block
 `always @(posedge clk)` aus [Kapitel 3](03-verilog-crashkurs.md): Jedes `reg`,
 dem du dort mit `<=` zuweist, wird zu einem DFF. Der Satz „alle Register ändern
 sich gleichzeitig bei der Flanke" ist nichts anderes als die Flankensteuerung
 aller DFFs an *einem* gemeinsamen Takt.
+
+So sieht ein einzelnes D-Flipflop in Verilog aus – der kleinste getaktete
+Baustein überhaupt:
+
+```verilog
+// D-Flipflop mit synchronem Reset: der Grundbaustein allen Speichers.
+module dff(
+    input  wire clk,     // Takt - nur die steigende Flanke zaehlt
+    input  wire rst,     // synchroner Reset (wirkt nur zur Flanke)
+    input  wire d,       // Dateneingang
+    output reg  q        // gespeicherter Wert
+);
+    // 'posedge clk' = genau der scharfe Moment der steigenden Flanke.
+    always @(posedge clk) begin
+        if (rst) q <= 1'b0;   // bei Reset: 0 uebernehmen
+        else     q <= d;      // sonst: den anliegenden D-Wert einfrieren
+    end
+endmodule
+```
+
+Der Zuweisungspfeil `<=` (nichtblockierend) ist dabei kein Zufall: Er sagt „nimm
+den Wert, der *vor* der Flanke anliegt". Genau deshalb können alle Flipflops
+gleichzeitig ihre Nachbarn lesen und schreiben, ohne sich in die Quere zu kommen.
 
 ## G4.5 Das Register: n Flipflops nebeneinander
 
@@ -317,13 +355,13 @@ Eine FSM besteht aus drei Teilen:
 📐 **Diagramm – der Aufbau jeder FSM:**
 
 ```mermaid
-graph LR
-   E["Eingänge"] --> UE["Übergangs-<br/>funktion<br/>(kombinatorisch)"]
-   ZR["Zustands-<br/>register<br/>(DFFs)"] --> UE
-   UE -->|nächster Zustand| ZR
-   ZR --> AF["Ausgabe-<br/>funktion<br/>(kombinatorisch)"]
-   AF --> A["Ausgänge"]
-   CLK["clk"] -.Flanke.-> ZR
+flowchart LR
+    E["Eingänge"] --> UE["Übergangsfunktion · kombinatorisch"]
+    ZR["Zustandsregister · DFFs"] --> UE
+    UE -->|"nächster Zustand"| ZR
+    ZR --> AF["Ausgabefunktion · kombinatorisch"]
+    AF --> A["Ausgänge"]
+    CLK["clk"] -.->|"Flanke"| ZR
 ```
 
 Man sieht die drei Teile und die zentrale Rückkopplung: Das Zustandsregister
@@ -394,17 +432,12 @@ das macht einen Übergang **Mealy-artig** (er hängt vom Eingang `anf` ab).
 📐 **Diagramm – die Ampel als Zustandsautomat:**
 
 ```mermaid
-stateDiagram-v2
-    [*] --> ROT
-    ROT: ROT\n(rot=1)
-    ROTGELB: ROT+GELB\n(rot=1, gelb=1)
-    GRUEN: GRÜN\n(gruen=1)
-    GELB: GELB\n(gelb=1)
-
-    ROT --> ROTGELB: t_abgelaufen
-    ROTGELB --> GRUEN: t_abgelaufen
-    GRUEN --> GELB: t_abgelaufen UND anf
-    GELB --> ROT: t_abgelaufen
+flowchart LR
+    START(["Start"]) --> ROT["ROT · rot gleich 1"]
+    ROT -->|"t_abgelaufen"| ROTGELB["ROT und GELB · rot gleich 1 · gelb gleich 1"]
+    ROTGELB -->|"t_abgelaufen"| GRUEN["GRÜN · gruen gleich 1"]
+    GRUEN -->|"t_abgelaufen und anf"| GELB["GELB · gelb gleich 1"]
+    GELB -->|"t_abgelaufen"| ROT
 ```
 
 **Die Zustandsübergangstabelle** – sie listet für jede Kombination aus aktuellem
@@ -437,6 +470,46 @@ Zweig die Zuweisung des Folgezustands nach obiger Tabelle. Die Lampen `rot`,
 `state` abhängt (Moore). Mehr Zustände, mehr Eingänge – das Muster bleibt
 identisch.
 
+🔧 **Die ganze Ampel als Verilog.** Hier sieht man die drei FSM-Teile aus G4.9
+sauber getrennt: ein `reg` als **Zustandsregister**, ein getakteter `case` als
+**Übergangsfunktion** und ein kombinatorischer `always @*` als
+**Ausgabefunktion**:
+
+```verilog
+module ampel(
+    input  wire clk,
+    input  wire t_abgelaufen,   // Timer meldet: Zustandszeit vorbei
+    input  wire anf,            // Fussgaenger-Anforderung
+    output reg  rot, gelb, gruen
+);
+    // Zustandskodierung - 2 Bit reichen fuer 4 Zustaende
+    localparam ROT = 2'd0, ROTGELB = 2'd1, GRUEN = 2'd2, GELB = 2'd3;
+    reg [1:0] state = ROT;      // das Zustandsregister (DFFs)
+
+    // 1) Uebergangsfunktion: sequentiell, getaktet -> naechster Zustand
+    always @(posedge clk) begin
+        case (state)
+            ROT:     if (t_abgelaufen)        state <= ROTGELB;
+            ROTGELB: if (t_abgelaufen)        state <= GRUEN;
+            GRUEN:   if (t_abgelaufen && anf) state <= GELB;  // Mealy-artige Bedingung
+            GELB:    if (t_abgelaufen)        state <= ROT;
+        endcase
+    end
+
+    // 2) Ausgabefunktion: rein kombinatorisch, haengt NUR am Zustand -> Moore
+    always @* begin
+        rot   = (state == ROT) || (state == ROTGELB);
+        gelb  = (state == ROTGELB) || (state == GELB);
+        gruen = (state == GRUEN);
+    end
+endmodule
+```
+
+Vergleiche Zeile für Zeile mit der Zustandsübergangstabelle oben: Jeder
+`case`-Zweig ist eine Tabellenzeile, jeder Pfeil im Diagramm eine `state <=`
+-Zuweisung. Genau diese mechanische Entsprechung macht FSMs so verlässlich –
+man kann das Verhalten aus der Tabelle direkt ablesen.
+
 ## G4.12 Ein zweites Beispiel: ein Handshake-Protokoll
 
 Ampeln sind anschaulich, aber unsere Hardware spricht vor allem **Protokolle**.
@@ -445,16 +518,12 @@ Erinnere dich an den `ready`-Handshake des Speicherbusses aus
 eines solchen Zugriffs ist eine kleine FSM:
 
 ```mermaid
-stateDiagram-v2
-    [*] --> IDLE
-    IDLE: IDLE\n(valid=0)
-    REQ: REQUEST\n(valid=1)
-    DONE: ÜBERNEHMEN\n(Daten lesen)
-
-    IDLE --> REQ: Zugriff gewünscht
-    REQ --> REQ: ready=0 (warten)
-    REQ --> DONE: ready=1
-    DONE --> IDLE: fertig
+flowchart LR
+    START(["Start"]) --> IDLE["IDLE · valid gleich 0"]
+    IDLE -->|"Zugriff gewünscht"| REQ["REQUEST · valid gleich 1"]
+    REQ -->|"ready gleich 0 · warten"| REQ
+    REQ -->|"ready gleich 1"| DONE["ÜBERNEHMEN · Daten lesen"]
+    DONE -->|"fertig"| IDLE
 ```
 
 Der spannende Übergang ist `REQ --> REQ` bei `ready=0`: Die FSM **wartet auf sich

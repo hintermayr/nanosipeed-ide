@@ -75,6 +75,28 @@ Stromverbrauch arbeiten – merke sie dir, sie taucht gleich wieder auf.
    Gate-Spannung hoch     →  Strecke LEITET  (Schalter zu)
 ```
 
+Dasselbe Verhalten noch einmal als Entscheidungsfluss – so denkt man einen
+MOSFET bei jeder Analyse durch: Erst schaut man auf die Gate-Spannung, dann
+ergibt sich der Zustand der Schaltstrecke.
+
+```mermaid
+flowchart LR
+    GIN["Gate-Spannung U_GS anlegen"] --> CMP{"U_GS über der Schwelle V_th?"}
+    CMP -->|"ja · deutlich darüber"| ON["Kanal leitet · Drain mit Source verbunden"]
+    CMP -->|"nein · deutlich darunter"| OFF["Kanal sperrt · Drain von Source getrennt"]
+    ON --> USE["Schalter geschlossen"]
+    OFF --> USE2["Schalter offen"]
+```
+
+Beachte, dass das Gate selbst in beiden Fällen **keinen** nennenswerten Strom
+zieht – es wirkt rein über sein elektrisches Feld auf den darunterliegenden
+Kanal. Man kann sich das Gate wie die Platte eines winzigen Kondensators
+vorstellen: Lädt man sie auf, bildet sich im Halbleiter darunter ein leitfähiger
+Kanal; entlädt man sie, verschwindet der Kanal wieder. Weil das Aufladen dieses
+„Gate-Kondensators" Zeit kostet, schaltet kein realer Transistor unendlich
+schnell – ein Gedanke, der in [G1.8](#g18-gatterlaufzeit-logik-braucht-zeit)
+direkt zur Gatterlaufzeit führt.
+
 ### Die Schwellspannung
 
 Ein MOSFET schaltet nicht bei jeder Spannung, sondern erst, wenn die
@@ -181,22 +203,39 @@ PMOS oben, einen NMOS unten, beide mit *demselben* Eingang am Gate.
 
 📐 **Diagramm – der CMOS-Inverter (Schaltbild):**
 
-```
-                 VDD
-                  │
-                  │
-              ┌───┴───┐
-     A ───────┤ PMOS  │     PMOS: leitet, wenn A = 0
-       │      └───┬───┘           → zieht Y auf 1
-       │          │
-       │          ├──────────► Y   (Ausgang = NICHT A)
-       │          │
-       │      ┌───┴───┐
-     A ───────┤ NMOS  │     NMOS: leitet, wenn A = 1
-              └───┬───┘           → zieht Y auf 0
-                  │
-                 GND
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 300" font-family="DejaVu Sans, Arial" font-size="12">
+  <!-- VDD -->
+  <line x1="190" y1="18" x2="230" y2="18" stroke="#1a3a6b" stroke-width="2"/>
+  <text x="235" y="22" fill="#b23b3b" font-weight="bold">VDD = 1</text>
+  <line x1="210" y1="18" x2="210" y2="60" stroke="#3a5a8c" stroke-width="1.6"/>
+  <!-- PMOS -->
+  <rect x="175" y="60" width="70" height="44" rx="4" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.6"/>
+  <text x="210" y="87" text-anchor="middle" fill="#10233f">PMOS</text>
+  <!-- NMOS -->
+  <rect x="175" y="156" width="70" height="44" rx="4" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.6"/>
+  <text x="210" y="183" text-anchor="middle" fill="#10233f">NMOS</text>
+  <!-- Mitte: Ausgang Y -->
+  <line x1="210" y1="104" x2="210" y2="156" stroke="#3a5a8c" stroke-width="1.6"/>
+  <line x1="210" y1="130" x2="330" y2="130" stroke="#3a5a8c" stroke-width="1.6"/>
+  <circle cx="210" cy="130" r="3.2" fill="#3a5a8c"/>
+  <text x="335" y="126" fill="#1a3a6b" font-weight="bold">Y</text>
+  <text x="335" y="139" fill="#3a5a8c" font-size="10">Ausgang = NICHT A</text>
+  <!-- GND -->
+  <line x1="210" y1="200" x2="210" y2="244" stroke="#3a5a8c" stroke-width="1.6"/>
+  <line x1="190" y1="244" x2="230" y2="244" stroke="#1a3a6b" stroke-width="2"/>
+  <text x="235" y="248" fill="#2e7d32" font-weight="bold">GND = 0</text>
+  <!-- Eingang A an beide Gates -->
+  <text x="18" y="134" fill="#10233f" font-weight="bold">A</text>
+  <line x1="30" y1="130" x2="60" y2="130" stroke="#3a5a8c" stroke-width="1.6"/>
+  <line x1="60" y1="82" x2="60" y2="178" stroke="#3a5a8c" stroke-width="1.6"/>
+  <line x1="60" y1="82" x2="168" y2="82" stroke="#3a5a8c" stroke-width="1.6"/>
+  <circle cx="162" cy="82" r="5" fill="#fff" stroke="#1a3a6b" stroke-width="1.4"/>
+  <line x1="60" y1="178" x2="175" y2="178" stroke="#3a5a8c" stroke-width="1.6"/>
+  <circle cx="60" cy="130" r="3.2" fill="#3a5a8c"/>
+  <!-- Hinweise -->
+  <text x="260" y="84" fill="#3a5a8c" font-size="10">leitet bei A = 0 (Kreis am Gate)</text>
+  <text x="260" y="180" fill="#3a5a8c" font-size="10">leitet bei A = 1</text>
+</svg>
 
 Spielen wir beide Fälle durch – genau so denkt man CMOS-Schaltungen immer durch:
 
@@ -274,6 +313,17 @@ PMOS **parallel**.
 | 1 | 0 | 1 |
 | 1 | 1 | 0 |
 
+Auf der Gatter-Ebene – also eine Abstraktionsstufe über den vier Transistoren –
+schrumpft dieselbe Schaltung zu einem einzigen Symbol zusammen. Genau so werden
+wir ab [G1.6](#g16-die-grundgatter-im-überblick) weiterzeichnen:
+
+```mermaid
+flowchart LR
+    A["Eingang A"] --> N["NAND-Gatter"]
+    B["Eingang B"] --> N
+    N --> Y["Ausgang Y gleich nicht A und B"]
+```
+
 ### NOR (A ODER B, dann negiert)
 
 Für ein **NOR** soll der Ausgang nur dann 1 sein, wenn **beide** Eingänge 0 sind.
@@ -310,6 +360,34 @@ aus NOT/AND/OR bestehbar ist) **alles**:
 | **NOT A** | `NAND(A, A)` | beide Eingänge gleich → invertiert |
 | **AND A,B** | `NOT(NAND(A,B))` | NAND, dann mit einem NAND-als-NOT umkehren |
 | **OR A,B** | `NAND(NOT A, NOT B)` | De Morgan: ¬(¬A · ¬B) = A + B |
+
+So sieht das **AND aus zwei NAND** als Gatter-Netz aus: ein NAND verknüpft die
+Eingänge, das zweite (mit zusammengelegten Eingängen) dreht das Ergebnis wieder
+um. Der kleine Umweg über zwei Gatter ist genau der „Preis", von dem der
+nächste Kasten spricht.
+
+```mermaid
+flowchart LR
+    A["A"] --> N1["NAND 1"]
+    B["B"] --> N1
+    N1 --> N2["NAND 2 verschaltet als Inverter"]
+    N2 --> Y["Y gleich A und B"]
+```
+
+Und hier ein erstes echtes **Gatter-Netz** – mehrere Gatter, die zusammen eine
+zusammengesetzte Funktion bilden, hier `Y = (A und B) oder C`. Jedes Kästchen
+ist eines der Symbole aus [G1.6](#g16-die-grundgatter-im-überblick); der Ausgang
+des einen wird zum Eingang des nächsten. Genau aus solchen Netzen bestehen alle
+größeren Blöcke des Buches.
+
+```mermaid
+flowchart LR
+    A["A"] --> AND["AND-Gatter"]
+    B["B"] --> AND
+    AND --> OR["OR-Gatter"]
+    C["C"] --> OR
+    OR --> Y["Ausgang Y"]
+```
 
 💡 **Hintergrund – die praktische Tragweite.** Weil ein einziger Gattertyp
 genügt, kann ein Chiphersteller eine Fertigung auf *ein* hochoptimiertes
@@ -391,6 +469,20 @@ Die Erkenntnis: Die Summe ist ein **XOR**, der Übertrag ein **AND**.
                        └─┘
 ```
 
+Dasselbe als sauberer Gatter-Graph – zwei Eingänge, zwei Gatter, zwei Ausgänge.
+Man sieht sofort, dass `A` und `B` beide **sowohl** ins XOR **als auch** ins AND
+laufen (die Leitungen verzweigen sich, ein sogenannter *Fan-out* von zwei):
+
+```mermaid
+flowchart LR
+    A["Eingang A"] --> X["XOR-Gatter"]
+    B["Eingang B"] --> X
+    A --> U["AND-Gatter"]
+    B --> U
+    X --> S["Summe S · unteres Bit"]
+    U --> C["Übertrag C · oberes Bit"]
+```
+
 **Wahrheitstabelle Halbaddierer:**
 
 | A | B | Übertrag C (AND) | Summe S (XOR) | als Zahl: A+B |
@@ -407,6 +499,30 @@ unser RISC-V für jedes `add` benutzt. Der Weg vom XOR-Gatter zum
 Prozessor-Addierwerk ist also kurz und geradlinig. Das Addierwerk unseres Kerns
 (die „ALU") ist im Grunde ein großes Feld aus genau diesen Volladdierern – nur
 dass es im FPGA aus LUTs *nachgebaut* statt aus Transistoren *geätzt* ist.
+
+🔧 **Derselbe Halbaddierer in Verilog.** Was wir eben als Gatter-Graph gezeichnet
+haben, schreibt man in Verilog als zwei Zuweisungen. Die Toolchain erkennt daraus
+selbständig „ein XOR und ein AND" und bildet sie auf LUTs ab – man beschreibt
+also *Verhalten*, nicht einzelne Transistoren:
+
+```verilog
+// Halbaddierer: addiert zwei einzelne Bits a und b.
+// Ergebnis: summe (unteres Bit) und carry (Uebertrag, oberes Bit).
+module halbaddierer(
+    input  wire a,       // erster  Summand (1 Bit)
+    input  wire b,       // zweiter Summand (1 Bit)
+    output wire summe,   // Summenbit  = a XOR b
+    output wire carry    // Uebertrag  = a UND b
+);
+    assign summe = a ^ b;   // '^' ist XOR: 1, wenn a und b verschieden sind
+    assign carry = a & b;   // '&' ist UND: 1 nur, wenn a=1 UND b=1
+endmodule
+```
+
+Beide `assign` beschreiben **reine Kombinatorik** – es gibt keinen Takt, kein
+Gedächtnis. Lege `a` und `b` an, und nach der Gatterlaufzeit stehen `summe` und
+`carry` fest. Genau diese „sofortige" Reaktion ist das Thema der nächsten beiden
+Abschnitte: Sie ist nämlich doch nicht ganz sofort.
 
 ## G1.8 Gatterlaufzeit: Logik braucht Zeit
 
@@ -506,26 +622,25 @@ Fassen wir den Bogen dieses Kapitels zusammen – und spannen ihn gleich über d
 ganze Buch. Alles, was folgt, steht auf genau dieser Leiter:
 
 ```mermaid
-graph TD
-  T["Transistor (MOSFET)<br/>ein spannungsgesteuerter Schalter"]
-    --> P["CMOS-Paar<br/>PMOS (pull-up) + NMOS (pull-down)"]
-  P --> G["Logikgatter<br/>NOT · NAND · NOR · AND · OR · XOR"]
-  G --> F["Funktionsblöcke<br/>Addierer, Multiplexer, Register"]
-  F --> C["Prozessor (CPU)<br/>unser RISC-V-Kern"]
-  C --> S["Betriebssystem<br/>Linux bootet"]
+flowchart TB
+    T["Transistor MOSFET · ein spannungsgesteuerter Schalter"] --> P["CMOS-Paar · PMOS pull-up plus NMOS pull-down"]
+    P --> G["Logikgatter · NOT · NAND · NOR · AND · OR · XOR"]
+    G --> F["Funktionsblöcke · Addierer · Multiplexer · Register"]
+    F --> C["Prozessor CPU · unser RISC-V-Kern"]
+    C --> S["Betriebssystem · Linux bootet"]
 ```
 
 Und so verhält sich das zum **FPGA**, dem Thema des nächsten Kapitels:
 
 ```mermaid
-graph LR
-  subgraph Echter_Chip["Echter Chip (ASIC)"]
-    A1["Transistoren"] --> A2["feste Gatter"] --> A3["feste Schaltung"]
-  end
-  subgraph FPGA["FPGA (Tang Nano 20K)"]
-    B1["Transistoren"] --> B2["LUTs + Flipflops"] --> B3["konfigurierbare Schaltung"]
-  end
-  A3 -.->|"gleiches Verhalten,<br/>anderer Weg"| B3
+flowchart LR
+    subgraph Echter_Chip["Echter Chip · ASIC"]
+        A1["Transistoren"] --> A2["feste Gatter"] --> A3["feste Schaltung"]
+    end
+    subgraph FPGA["FPGA · Tang Nano 20K"]
+        B1["Transistoren"] --> B2["LUTs plus Flipflops"] --> B3["konfigurierbare Schaltung"]
+    end
+    A3 -.->|"gleiches Verhalten · anderer Weg"| B3
 ```
 
 Der Unterschied ist fundamental und doch klein:

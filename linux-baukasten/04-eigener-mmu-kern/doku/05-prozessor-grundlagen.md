@@ -32,6 +32,43 @@ graph LR
   U --> F
 ```
 
+### 5.1.1 Von-Neumann: Programm und Daten im selben Speicher
+
+Unser Kern folgt der **Von-Neumann-Architektur**: Befehle *und* Daten liegen im
+**selben** Hauptspeicher und werden über **dieselbe** Busschnittstelle geholt. Das
+ist der Gegenentwurf zur Harvard-Architektur, die getrennte Befehls- und
+Datenspeicher hat. Von-Neumann ist einfacher zu bauen (nur ein Bus, nur ein
+Adressdekoder) und flexibel (Programme können sich selbst laden – genau das tut
+unser Bootloader, wenn er den Linux-Kernel von der SD-Karte ins SDRAM kopiert und
+anschließend hineinspringt). Der Preis: Befehlsabruf und Datenzugriff teilen sich
+denselben Bus und können nicht gleichzeitig laufen – ein „Von-Neumann-Flaschenhals",
+der bei unserem mehrzykligen Kern aber ohnehin keine Rolle spielt, weil er immer nur
+*einen* Zugriff zur Zeit macht.
+
+Innerlich teilt sich die CPU in zwei Hälften: das **Steuerwerk** (die FSM mit PC und
+Befehlsregister – es entscheidet, *was als Nächstes passiert*) und das **Rechenwerk**
+(ALU und Register – es *tut* das Rechnen). Das Steuerwerk gibt dem Rechenwerk über
+Steuersignale vor, welche Operation die ALU ausführt, welche Register gelesen und
+beschrieben werden und wann ein Speicherzugriff startet.
+
+📐 **Diagramm – die Von-Neumann-Gesamtsicht:**
+
+```mermaid
+flowchart TB
+    subgraph CPU["Prozessor · unser RV32-Kern"]
+        direction TB
+        SW["Steuerwerk · FSM mit PC und IR · entscheidet was passiert"]
+        RW["Rechenwerk · ALU und 32 Register · fuehrt aus"]
+    end
+    MEM["Hauptspeicher · Befehle und Daten gemeinsam"]
+    IO["Peripherie · UART Timer SD-Karte"]
+    SW -->|Steuersignale| RW
+    CPU -->|Adresse und Schreibdaten| MEM
+    MEM -->|Befehl oder Lesedaten| CPU
+    CPU -->|Zugriff| IO
+    IO -->|Statuswerte und Daten| CPU
+```
+
 ## 5.2 Register: der Schreibtisch der CPU
 
 Rechnen direkt im Hauptspeicher wäre langsam. Darum hat die CPU einen kleinen Satz
@@ -102,6 +139,50 @@ Das Boot-RAM antwortet in 1 Takt, das SDRAM braucht viele Takte (Zeile öffnen,
 Spalte lesen …). Der `ready`-Handshake lässt die CPU **warten**, bis die Daten da
 sind – egal wie lange das dauert. So funktioniert dieselbe CPU mit schnellem und
 langsamem Speicher.
+
+### 5.4.1 Der Datenpfad als Ganzes
+
+Wir haben jetzt alle Bausteine einzeln gesehen: PC und Befehlsregister, Dekoder,
+Registerdatei, ALU und Speicherbus. Zusammengesteckt ergeben sie den **Datenpfad** –
+den Weg, den Bits durch die CPU nehmen, während ein Befehl abgearbeitet wird. Man
+liest ihn am besten von links nach rechts und wieder zurück:
+
+1. Der **PC** nennt die Adresse des nächsten Befehls; über den Bus kommt der
+   32-Bit-Befehl ins **Befehlsregister (IR)**.
+2. Der **Dekoder** zerschneidet den Befehl in seine Felder (`opcode`, `funct3`,
+   `funct7`, Registernummern) und baut den passenden **Immediate**-Wert.
+3. Die **Registerdatei** liefert aus den Feldern `rs1`/`rs2` die beiden Operanden.
+4. Die **ALU** rechnet – mit zwei Registern oder mit Register plus Immediate – und
+   erzeugt ein Ergebnis oder ein Sprungziel.
+5. Das Ergebnis geht entweder **ins Register `rd` zurück**, oder es wird (bei Load
+   und Store) als **Adresse an den Bus** gelegt; bei Sprüngen fließt es **zurück in
+   den PC**.
+
+Dieser Rückfluss ins Registerfile und in den PC ist das, was die CPU „im Kreis"
+laufen lässt. Jede Kante im folgenden Bild ist in Verilog ein echtes Signalbündel;
+das Steuerwerk aus 5.1.1 öffnet und schließt diese Pfade taktweise.
+
+📐 **Diagramm – der Datenpfad im Überblick:**
+
+```mermaid
+flowchart LR
+    PC["PC · Programmzaehler"] -->|Adresse| IR["IR · Befehlsregister"]
+    IR -->|32 Bit Befehl| DEC["Dekoder · opcode f3 f7 · Immediates"]
+    DEC -->|Nummern rs1 rs2 rd| RF["Registerfile · 32 x 32 Bit"]
+    RF -->|Operand A| ALU["ALU · kombinatorisch"]
+    RF -->|Operand B| ALU
+    DEC -->|Immediate| ALU
+    ALU -->|Ergebnis| RF
+    ALU -->|Sprungziel| PC
+    DEC -->|Load oder Store| BUS["Speicherbus · mem_valid bis mem_ready"]
+    BUS -->|Lesedaten| RF
+```
+
+Man erkennt hier gut, warum `x0` ein Register sein *kann*, obwohl es immer 0 ist: Es
+sitzt physisch in derselben Registerdatei, nur wird sein Schreibpfad hardwareseitig
+unterdrückt. Und man sieht, dass die ALU zwei Aufgaben zugleich erledigt – reine
+Rechnung (Ergebnis nach `rd`) und Adressrechnung (Ergebnis an den Bus) –, weshalb wir
+sie in keinem Befehl „doppelt" brauchen.
 
 ## 5.5 Mehrzyklen vs. Pipeline
 

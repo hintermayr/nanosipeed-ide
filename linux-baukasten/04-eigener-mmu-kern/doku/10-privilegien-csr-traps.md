@@ -111,6 +111,34 @@ Hardware stellt Ebene und Interrupt-Status aus `mstatus` wieder her und springt 
    [HW] PC=mepc, Ebene wiederhergestellt → weiter wie vorher
 ```
 
+Dasselbe als Flussdiagramm, diesmal mit der **Delegationsentscheidung** explizit: Beim
+Eintritt prüft die Hardware, ob der Trap laut `medeleg`/`mideleg` nach S delegiert ist.
+Davon hängt ab, *welcher* Satz CSRs (`m…` oder `s…`) gefüllt und *welcher* Vektor
+(`mtvec` oder `stvec`) angesprungen wird:
+
+📐 **Diagramm – Trap-Eintritt, Handler und Rückkehr:**
+
+```mermaid
+flowchart TB
+    RUN["Code laeuft · Ebene U oder S"] -->|ECALL oder Seitenfehler oder Interrupt| CHK{"laut medeleg oder mideleg an S delegiert"}
+    CHK -->|ja| SENT["Eintritt S-Mode · sepc gleich PC · scause gleich Ursache · PC gleich stvec"]
+    CHK -->|nein| MENT["Eintritt M-Mode · mepc gleich PC · mcause gleich Ursache · PC gleich mtvec"]
+    MENT --> MSAVE["mstatus · MPP gleich alte Ebene · MIE nach MPIE · MIE gleich 0"]
+    SENT --> SSAVE["sstatus · SPP gleich alte Ebene · SIE nach SPIE · SIE gleich 0"]
+    MSAVE --> HAND["Trap-Handler bearbeitet · Kontext ueber mscratch oder sscratch retten"]
+    SSAVE --> HAND
+    HAND -->|mret oder sret| RET["HW stellt Ebene und Interrupt-Status her · PC gleich mepc oder sepc"]
+    RET --> RUN
+```
+
+💡 **Hintergrund – warum die Hardware so viel automatisch sichert.** Ein Trap kann den
+Nutzercode an *jeder* Stelle unterbrechen. Würde die Hardware nicht selbsttätig `mepc`,
+`mcause` und die alte Ebene retten *und zugleich* die Interrupts sperren, könnte schon
+der allererste Befehl des Handlers (der ja seine eigenen Register braucht) den Zustand
+zerstören, bevor er ihn sichern kann – ein klassisches Henne-Ei-Problem. Deshalb macht
+die CPU diese fünf Schritte **in einem einzigen, unteilbaren Takt**, bevor der erste
+Handler-Befehl läuft. Der Handler findet so immer eine saubere Ausgangslage vor.
+
 ## 10.5 `mcause` – die Ursachen-Codes
 
 Das oberste Bit von `mcause` sagt: Interrupt (1) oder Ausnahme (0). Der Rest ist
@@ -141,6 +169,28 @@ Beispiel: Wir delegieren den Supervisor-Timer-Interrupt an S, damit der Linux-
 Scheduler seinen Takt direkt bekommt. Nicht delegierbar ist `ECALL aus S` (Code 9)
 – der geht *immer* an M (dort sitzt ja die SBI).
 
+Das folgende Bild zeigt die drei Ebenen, die typischen Übergänge zwischen ihnen und
+die Rolle der Delegation. Pfeile nach oben sind **Traps** (Rechte steigen), Pfeile
+nach unten sind **Rückkehr** per `mret`/`sret` (Rechte sinken):
+
+📐 **Diagramm – Privilegstufen und Delegation:**
+
+```mermaid
+flowchart TB
+    U["U-Mode · Anwendungen · wenigste Rechte"] -->|ECALL Code 8| M["M-Mode · Firmware SBI · volle Kontrolle"]
+    U -->|Seitenfehler · per medeleg delegiert| S["S-Mode · Linux-Kernel"]
+    S -->|ECALL Code 9 · nie delegierbar| M
+    M -->|mret senkt Ebene nach MPP| S
+    S -->|sret senkt Ebene nach SPP| U
+    M -->|setzt medeleg und mideleg| DEL["Delegation · welche Traps direkt nach S"]
+    DEL -.->|lenkt kuenftige Traps| S
+```
+
+Der Normalfall im laufenden Linux-Betrieb ist, dass fast alle Traps dank Delegation
+**direkt** in S landen und den M-Mode gar nicht erst stören. Nur zwei Dinge gehen
+zwingend über M: die `ECALL`s des Kernels an die SBI (Code 9) und alles, was M sich
+bewusst *nicht* delegiert hat (etwa zum Nachbilden fehlender Hardware).
+
 ## 10.7 Die Privileg-Ebenen-Sichten: sstatus, sie, sip
 
 S-Mode darf nicht alle M-Bits sehen. Darum sind `sstatus`, `sie`, `sip`
@@ -149,6 +199,26 @@ Bits. In Hardware ist das eine Bitmaske beim Lesen/Schreiben:
 ```verilog
 12'h100: csr_rdata = csr_mstatus & SSTATUS_MASK;   // sstatus = Teil von mstatus
 ```
+
+Konkret arbeitet der Linux-Kernel überwiegend mit den **S-Sichten**. Sie sind keine
+eigenen Register, sondern maskierte Fenster auf dieselbe Hardware, die M nutzt – so
+teilen sich beide Ebenen z. B. *ein* Status-Register, sehen aber nur „ihre" Bits:
+
+| S-CSR | gespiegelt auf | Bedeutung für den Kernel |
+|-------|----------------|--------------------------|
+| `sstatus` | `mstatus` (maskiert) | Status aus S-Sicht: `SIE`, `SPIE`, `SPP`, `SUM`, `MXR` |
+| `stvec` | eigenes Register | Adresse des S-Trap-Handlers |
+| `sepc` | eigenes Register | Rücksprung-PC eines nach S delegierten Traps |
+| `scause` | eigenes Register | Ursache des S-Traps |
+| `stval` | eigenes Register | Zusatzinfo, z. B. fehlerhafte Adresse |
+| `sie` / `sip` | `mie` / `mip` (maskiert) | Interrupt-Freigabe / anstehend, S-Sicht |
+| `sscratch` | eigenes Register | Rettungsregister für den S-Handler |
+| `satp` | eigenes Register | MMU-Steuerung: Wurzel-Seitentabelle und Modus (Kapitel 11) |
+
+Dass `sstatus`, `sie` und `sip` nur **Fenster** auf die `m…`-Register sind, ist genau
+die Trennung, die S-Mode daran hindert, an den M-eigenen Bits (etwa `MPP` oder der
+globalen M-Interrupt-Freigabe) zu drehen – ohne dass dafür doppelte Hardware nötig
+wäre.
 
 ## 10.8 Verifikation: selbstprüfend, 13/13
 

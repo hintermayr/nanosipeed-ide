@@ -45,6 +45,39 @@ stateDiagram-v2
     S_SWAIT --> S_FETCH: quittiert
 ```
 
+Diese fünf Zustände sind der Kern des M1-Automaten; in späteren Meilensteinen kommen
+weitere hinzu (`S_DIV` für die Division, `S_AMO_LD`/`S_AMO_ST`/`S_SC_ST` für Atomics,
+`S_TR_L1W`/`S_TR_L2W`/`S_TR_AD` für den MMU-Seitenlauf) – zusammen die **12 Zustände**
+aus dem Kapitel KS. Wichtig ist das Grundmuster, das schon hier sichtbar ist: **Jeder
+Pfad endet wieder in `S_FETCH`**, und vor jedem neuen Befehl steht garantiert ein
+frischer Holen-Zyklus. So kann der Automat nie „steckenbleiben".
+
+### 7.3.1 Der Datenpfad unseres Kerns
+
+Der mehrzyklige Aufbau bedeutet: Es gibt nur **einen** Satz Hardware (ein ALU, eine
+Registerdatei, einen Busanschluss), und die FSM schaltet ihn in jedem Takt auf eine
+andere Aufgabe. Das Steuerwerk ist also der „Dirigent", der entscheidet, welche Kante
+des Datenpfads gerade aktiv ist. Das folgende Bild zeigt denselben Datenpfad wie in
+Kapitel 5, aber mit der FSM explizit als Taktgeber darübergelegt:
+
+📐 **Diagramm – Datenpfad und Steuerwerk des M1-Kerns:**
+
+```mermaid
+flowchart LR
+    FSM["Steuerwerk · FSM · Takt und Freigaben"] -->|steuert| PC["PC"]
+    PC -->|Adresse in S_FETCH| BUS["Speicherbus · mem_valid bis mem_ready"]
+    BUS -->|Befehl in S_FWAIT| IR["IR · Befehlsregister"]
+    IR --> DEC["Dekoder · Felder und Immediates"]
+    DEC -->|rs1 rs2| RF["Registerfile · 32 x 32"]
+    RF --> ALU["ALU · ADD SUB AND OR SLT Shift"]
+    DEC -->|Immediate| ALU
+    ALU -->|Ergebnis in S_EXEC| RF
+    ALU -->|neuer PC bei Sprung| PC
+    DEC -->|Load oder Store| BUS
+    BUS -->|Lesedaten in S_LWAIT| RF
+    FSM -->|startet Zugriff| BUS
+```
+
 ## 7.4 FETCH – den Befehl holen
 
 Im Zustand `S_FETCH` legt die CPU den PC als Adresse an und fordert einen Zugriff
@@ -86,6 +119,34 @@ wire [31:0] imm_i = {{20{ir[31]}}, ir[31:20]};
 `{20{ir[31]}}` wiederholt das Vorzeichenbit 20-mal – so wird aus 12 Bit eine
 korrekte vorzeichenbehaftete 32-Bit-Zahl.
 
+Das Schöne an RISC-V ist, dass die **Positionen** von `rd`, `rs1`, `rs2`, `funct3`
+und `opcode` in *allen* Formaten gleich liegen. Der Dekoder muss sie also nie „suchen"
+– er schneidet immer dieselben Bits heraus, und nur die **Immediate-Bildung** hängt
+vom Format ab (I, S, B, U, J). Das folgende Bild zeigt, wie ein 32-Bit-Befehl im IR in
+seine Felder zerfällt und wie daraus der eine Immediate-Wert entsteht:
+
+📐 **Diagramm – Verarbeitung der Befehlsfelder:**
+
+```mermaid
+flowchart LR
+    IR["IR · 32 Bit Befehl"] -->|Bit 6 bis 0| OP["opcode · Befehlsklasse"]
+    IR -->|Bit 11 bis 7| RD["rd · Zielregister"]
+    IR -->|Bit 14 bis 12| F3["funct3 · Unterart"]
+    IR -->|Bit 19 bis 15| RS1["rs1 · Quelle 1"]
+    IR -->|Bit 24 bis 20| RS2["rs2 · Quelle 2"]
+    IR -->|Bit 31 bis 25| F7["funct7 · ALU-Variante"]
+    IR -->|je nach Format| IMM["Immediate-Bildung · I S B U J · vorzeichenerweitert"]
+    OP --> STEUER["Steuerung · welche Operation welche Quelle"]
+    F3 --> STEUER
+    F7 --> STEUER
+```
+
+💡 **Hintergrund – warum nicht alle Felder immer gültig sind.** Ein `ADDI` hat kein
+`rs2`, ein `LUI` weder `rs2` noch `funct3`/`funct7`. Der Dekoder schneidet die Felder
+trotzdem *bedingungslos* heraus – sie werden eben nur dort benutzt, wo der `opcode` es
+vorsieht. Das ist typisch für Hardware: Es ist billiger, immer alles zu dekodieren und
+hinterher das Unbrauchbare zu ignorieren, als selektiv zu arbeiten.
+
 ## 7.6 Die Registerdatei
 
 ```verilog
@@ -113,6 +174,36 @@ endcase
 regs[rd] <= ergebnis;
 pc <= pc + 4;
 ```
+
+**Rechnen Register-Register (ADD/SUB/… , opcode 0110011):** Hier kommt der zweite
+Operand aus `rs2` statt aus dem Immediate, und `funct7` unterscheidet Varianten (z. B.
+`ADD` vs. `SUB`, `SRL` vs. `SRA`). Ein kommentierter Ausschnitt der ALU zeigt das
+Zusammenspiel von `funct3` (Grundoperation) und `funct7` (Variante):
+
+```verilog
+// op_b ist bei Register-Register x_rs2, bei ADDI/... der Immediate-Wert.
+// bit30 = ir[30] trennt ADD/SUB und SRL/SRA (steckt in funct7).
+case (funct3)
+  3'b000: ergebnis = bit30 ? (x_rs1 - op_b)        // SUB  (nur bei R-Typ)
+                            : (x_rs1 + op_b);       // ADD / ADDI
+  3'b001: ergebnis = x_rs1 << op_b[4:0];           // SLL  / SLLI (nur 5 Bit Schub)
+  3'b010: ergebnis = ($signed(x_rs1) < $signed(op_b)) ? 1 : 0; // SLT  (vorzeichenbehaftet)
+  3'b011: ergebnis = (x_rs1 < op_b) ? 1 : 0;       // SLTU (vorzeichenlos)
+  3'b100: ergebnis = x_rs1 ^ op_b;                 // XOR / XORI
+  3'b101: ergebnis = bit30 ? ($signed(x_rs1) >>> op_b[4:0]) // SRA (arithmetisch)
+                           : (x_rs1 >> op_b[4:0]); // SRL (logisch)
+  3'b110: ergebnis = x_rs1 | op_b;                 // OR  / ORI
+  3'b111: ergebnis = x_rs1 & op_b;                 // AND / ANDI
+endcase
+```
+
+Zwei Details lohnen den Blick: Erstens begrenzt `op_b[4:0]` den Schiebebetrag auf
+0–31 – mehr ergibt bei einem 32-Bit-Wort keinen Sinn, und die RISC-V-Spezifikation
+schreibt genau diese fünf Bit vor. Zweitens erzwingt `$signed(...)` bei `SLT` und
+`SRA` die **vorzeichenbehaftete** Interpretation; ohne diesen Cast würde Verilog
+vorzeichenlos rechnen und z. B. `-1 < 0` falsch beantworten. Genau dieselbe `case`-
+Logik dient I-Typ (`ADDI` & Co.) und R-Typ – nur die Quelle `op_b` und die beiden
+`funct7`-Varianten unterscheiden sie.
 
 **Bedingter Sprung (BEQ etc., opcode 1100011):**
 ```verilog

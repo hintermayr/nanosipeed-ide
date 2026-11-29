@@ -147,6 +147,24 @@ Zeilen `01` und `10`:
    1 1 │ 0
 ```
 
+Die DNF `Y = (Ā·B) + (A·B̄)` lässt sich **eins zu eins** in ein Gatter-Netz
+übersetzen: Jeder Minterm wird ein UND-Gatter (mit den passend negierten
+Eingängen), und ein ODER-Gatter sammelt die Minterme ein. Genau das ist der
+mechanische Weg von der Tabelle zur Schaltung:
+
+```mermaid
+flowchart LR
+    A["A"] --> NA["NICHT A"]
+    B["B"] --> NB["NICHT B"]
+    NA --> U1["UND · erster Minterm"]
+    B --> U1
+    A --> U2["UND · zweiter Minterm"]
+    NB --> U2
+    U1 --> OR["ODER · sammelt die Minterme"]
+    U2 --> OR
+    OR --> Y["Y gleich A XOR B"]
+```
+
 Das ist die bekannte Definition von XOR: „A und B verschieden". Der Weg dahin war
 aber rein mechanisch – man braucht keine Eingebung, nur die Tabelle. **Jede**
 Wahrheitstabelle lässt sich so in einen Ausdruck übersetzen, und damit in eine
@@ -242,17 +260,17 @@ baut man aus drei 2:1-MUX. Die Select-Bits arbeiten in Stufen: `S0` wählt inner
 der Paare, `S1` zwischen den Ergebnissen.
 
 ```mermaid
-graph LR
-  D0["D0"] --> M0["2:1 MUX"]
-  D1["D1"] --> M0
-  D2["D2"] --> M1["2:1 MUX"]
-  D3["D3"] --> M1
-  M0 --> M2["2:1 MUX"]
-  M1 --> M2
-  M2 --> Y["Y"]
-  S0(["S0"]) -.Stufe 1.-> M0
-  S0 -.Stufe 1.-> M1
-  S1(["S1"]) -.Stufe 2.-> M2
+flowchart LR
+    D0["D0"] --> M0["2 zu 1 MUX"]
+    D1["D1"] --> M0
+    D2["D2"] --> M1["2 zu 1 MUX"]
+    D3["D3"] --> M1
+    M0 --> M2["2 zu 1 MUX"]
+    M1 --> M2
+    M2 --> Y["Y"]
+    S0["S0"] -.->|"Stufe 1"| M0
+    S0 -.->|"Stufe 1"| M1
+    S1["S1"] -.->|"Stufe 2"| M2
 ```
 
 💡 **Der MUX ist das Herz der LUT.** Erinnerst du dich an die LUT4 aus
@@ -335,6 +353,27 @@ zwei Ausgänge (Summe `S`, Übertrag-Hinaus `Cout`).
     1 1  1 │  1   1
 ```
 
+Als Gatter-Graph entsteht der Volladdierer aus zwei verketteten Halbaddierern
+(G1.7) plus einem ODER für den Übertrag. Verfolge die Wege: `A` und `B` gehen in
+den ersten Halbaddierer, dessen Summe mit `Cin` in den zweiten; die beiden
+Teil-Überträge werden mit einem ODER zu `Cout` vereint.
+
+```mermaid
+flowchart LR
+    A["A"] --> X1["XOR 1"]
+    B["B"] --> X1
+    A --> U1["AND 1"]
+    B --> U1
+    X1 --> X2["XOR 2"]
+    CIN["Cin"] --> X2
+    X1 --> U2["AND 2"]
+    CIN --> U2
+    X2 --> S["Summe S"]
+    U1 --> OR["ODER"]
+    U2 --> OR
+    OR --> COUT["Übertrag Cout"]
+```
+
 Einen **n-Bit-Addierer** baut man, indem man n Volladdierer aneinanderkettet: Das
 `Cout` einer Stelle wird zum `Cin` der nächsten (**Ripple-Carry**, „durchrieselnder
 Übertrag"):
@@ -346,6 +385,48 @@ Einen **n-Bit-Addierer** baut man, indem man n Volladdierer aneinanderkettet: Da
    │FA │◄──│FA │◄──│FA │◄──│FA │◄── Cin=0
    └─┬─┘Cout└─┬─┘   └─┬─┘   └─┬─┘
     S3       S2      S1      S0
+```
+
+Der **Carry-Pfad** ist hier das Entscheidende. Zeichnet man nur die Übertragskette,
+wird sichtbar, warum der Addierer mit wachsender Bitbreite langsamer wird: Der
+Übertrag muss **der Reihe nach** durch jede Stufe, bevor das oberste Summenbit
+endgültig feststeht.
+
+```mermaid
+flowchart LR
+    CIN["Cin gleich 0"] --> FA0["Volladdierer Bit 0"]
+    FA0 -->|"Carry 0"| FA1["Volladdierer Bit 1"]
+    FA1 -->|"Carry 1"| FA2["Volladdierer Bit 2"]
+    FA2 -->|"Carry 2"| FA3["Volladdierer Bit 3"]
+    FA3 --> COUT["Cout · Übertrag hinaus"]
+```
+
+🔧 **Volladdierer und 4-Bit-Addierer in Verilog.** Man kann einen Addierer
+Gatter für Gatter beschreiben – oder man schreibt einfach `+` und überlässt der
+Synthese den Aufbau der Carry-Kette. Beide Wege führen zu derselben Hardware:
+
+```verilog
+// Variante 1: ein Volladdierer, explizit aus der Logik von oben.
+module volladdierer(
+    input  wire a, b, cin,     // zwei Bits plus Uebertrag herein
+    output wire s, cout        // Summe und Uebertrag hinaus
+);
+    assign s    = a ^ b ^ cin;              // dreifaches XOR
+    assign cout = (a & b) | (cin & (a ^ b)); // "mindestens zwei von drei sind 1"
+endmodule
+
+// Variante 2: ein 4-Bit-Addierer, rein ueber '+'.
+// Die Toolchain baut daraus selbst eine Carry-Kette (im FPGA mit
+// dedizierten Carry-Ressourcen, siehe unten).
+module addierer4(
+    input  wire [3:0] a, b,    // zwei 4-Bit-Zahlen
+    input  wire       cin,     // Uebertrag herein
+    output wire [3:0] summe,   // 4-Bit-Ergebnis
+    output wire       cout     // Uebertrag hinaus (5. Bit)
+);
+    // {cout, summe} fasst Uebertrag und Summe zu 5 Bit zusammen:
+    assign {cout, summe} = a + b + cin;
+endmodule
 ```
 
 ⚠️ **Der Preis des Durchrieselns.** Das oberste Summenbit kann erst stehen, wenn der
@@ -370,24 +451,24 @@ Operationen gleichzeitig** (Schaltnetze sind ja parallel!) und lässt am Ende ei
 📐 **Blockbild einer einfachen ALU:**
 
 ```mermaid
-graph TD
-  A["Operand A"] --> ADD["Addierer/Subtr.<br/>A+B / A-B"]
-  B["Operand B"] --> ADD
-  A --> ANDG["UND<br/>A & B"]
-  B --> ANDG
-  A --> ORG["ODER<br/>A | B"]
-  B --> ORG
-  A --> XORG["XOR<br/>A ^ B"]
-  B --> XORG
-  A --> SLT["Vergleich<br/>A < B ?"]
-  B --> SLT
-  ADD --> M["Ergebnis-<br/>MUX"]
-  ANDG --> M
-  ORG --> M
-  XORG --> M
-  SLT --> M
-  FUNC(["ALU-Funktion<br/>(Select)"]) -.-> M
-  M --> R["Ergebnis Y"]
+flowchart TB
+    A["Operand A"] --> ADD["Addierer Subtrahierer · A plus B oder A minus B"]
+    B["Operand B"] --> ADD
+    A --> ANDG["UND · A und B"]
+    B --> ANDG
+    A --> ORG["ODER · A oder B"]
+    B --> ORG
+    A --> XORG["XOR · A exklusiv-oder B"]
+    B --> XORG
+    A --> SLT["Vergleich · A kleiner B"]
+    B --> SLT
+    ADD --> M["Ergebnis-MUX"]
+    ANDG --> M
+    ORG --> M
+    XORG --> M
+    SLT --> M
+    FUNC["ALU-Funktion · Select"] -.-> M
+    M --> R["Ergebnis Y"]
 ```
 
 So liest sich das Bild: Links liegen die **Rechenwerke** (ein Addierer/Subtrahierer
@@ -405,6 +486,39 @@ extra, wenn ihr Ausgang ignoriert wird, und so entfällt jede Wartezeit.
 | 011           | A ODER B           | ODER-Gatterreihe          |
 | 100           | A XOR B            | XOR-Gatterreihe           |
 | 101           | A < B (gesetzt=1)  | Subtraktion → Vorzeichen  |
+
+🔧 **Die ALU als Verilog-Schaltnetz.** Genau das Blockbild oben – alle Werke
+rechnen parallel, ein MUX wählt aus – schreibt man in Verilog als *einen*
+kombinatorischen Block. Der `case` über den Funktionscode **ist** der
+Ergebnis-MUX; es gibt bewusst keinen Takt:
+
+```verilog
+module alu(
+    input  wire [31:0] a, b,     // zwei 32-Bit-Operanden
+    input  wire [2:0]  funct,    // Funktionscode = Select des Ergebnis-MUX
+    output reg  [31:0] y         // Ergebnis (reg nur wegen always, KEIN Register!)
+);
+    // 'always @*' = reines Schaltnetz: y haengt nur von a, b, funct ab.
+    always @* begin
+        case (funct)
+            3'b000: y = a + b;                       // Addition
+            3'b001: y = a - b;                       // Subtraktion (a + ~b + 1)
+            3'b010: y = a & b;                       // bitweises UND
+            3'b011: y = a | b;                       // bitweises ODER
+            3'b100: y = a ^ b;                       // bitweises XOR
+            3'b101: y = ($signed(a) < $signed(b))    // Vergleich mit Vorzeichen
+                        ? 32'd1 : 32'd0;             //   -> 1 oder 0 (wie RISC-V SLT)
+            default: y = 32'd0;                      // sauberer Rueckfall
+        endcase
+    end
+endmodule
+```
+
+Obwohl im `case` immer nur ein Zweig „gewinnt", existiert in der Hardware
+**jedes** Rechenwerk gleichzeitig – der Addierer, die Logikgatter, der
+Vergleicher. Der `case` beschreibt nur, *welches* Ergebnis der MUX durchlässt.
+Das ist der Unterschied zwischen Software (ein Zweig läuft) und Hardware (alle
+Zweige existieren, einer wird gewählt).
 
 💡 **Bezug zu unserem Kern.** Genau diese Struktur steckt in der ALU unseres
 RISC-V-Prozessors ([Kapitel 7](07-alu-und-register.md)): ein breiter Addierer, ein
