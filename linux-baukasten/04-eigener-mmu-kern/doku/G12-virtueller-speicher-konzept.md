@@ -130,19 +130,31 @@ Blöcke, typischerweise **4 KB**. Nur die obere Hälfte der Adresse (die **Seite
 wird übersetzt; die untere Hälfte (der **Offset** innerhalb der Seite) bleibt
 unverändert.
 
-```
-   virtuelle Adresse (32 Bit)
-   ┌───────────────────────────────┬──────────────────┐
-   │        Seitennummer           │      Offset       │
-   │   (wird ÜBERSETZT)            │  (bleibt GLEICH)  │
-   └───────────────────────────────┴──────────────────┘
-                 │                          │
-                 ▼                          ▼
-   ┌───────────────────────────────┬──────────────────┐
-   │   physische Seitennummer      │      Offset       │
-   └───────────────────────────────┴──────────────────┘
-   physische Adresse
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 220" font-family="DejaVu Sans, Arial" font-size="12">
+  <text x="310" y="24" text-anchor="middle" fill="#10233f">virtuelle Adresse (32 Bit)</text>
+
+  <rect x="60" y="34" width="330" height="44" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="225" y="54" text-anchor="middle" fill="#10233f">Seitennummer</text>
+  <text x="225" y="70" text-anchor="middle" fill="#b23b3b" font-size="10">wird UEBERSETZT</text>
+
+  <rect x="390" y="34" width="170" height="44" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="475" y="54" text-anchor="middle" fill="#10233f">Offset</text>
+  <text x="475" y="70" text-anchor="middle" fill="#2e7d32" font-size="10">bleibt gleich</text>
+
+  <line x1="225" y1="78" x2="225" y2="146" stroke="#b23b3b" stroke-width="1.6"/>
+  <polygon points="220,146 230,146 225,156" fill="#b23b3b"/>
+  <text x="235" y="116" fill="#b23b3b" font-size="10">Tabelle</text>
+  <line x1="475" y1="78" x2="475" y2="146" stroke="#2e7d32" stroke-width="1.6"/>
+  <polygon points="470,146 480,146 475,156" fill="#2e7d32"/>
+  <text x="485" y="116" fill="#2e7d32" font-size="10">1:1</text>
+
+  <rect x="60" y="156" width="330" height="44" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="225" y="182" text-anchor="middle" fill="#10233f">physische Seitennummer</text>
+  <rect x="390" y="156" width="170" height="44" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="475" y="182" text-anchor="middle" fill="#10233f">Offset</text>
+
+  <text x="310" y="214" text-anchor="middle" fill="#10233f">physische Adresse</text>
+</svg>
 
 Bei einer 4-KB-Seite ist der Offset 12 Bit breit (2¹² = 4096). Alles, was innerhalb
 derselben Seite liegt, teilt sich **eine** Übersetzung. Das hat zwei große Vorteile:
@@ -166,16 +178,37 @@ Die Zuordnung „virtuelle Seite → physische Seite + Rechte" steht in einer Da
 im RAM: der **Seitentabelle (Page Table)**. Man kann sie sich zunächst als großes
 Nachschlagewerk vorstellen:
 
-```
-   virtuelle          Seitentabelle               physische
-   Seitennummer   ┌──────┬───────────────┐        Seite
-   ───────────►   │ #0   │ phys #42, RW  │
-                  │ #1   │ (ungültig)    │  ──►  Seitenfehler
-                  │ #2   │ phys #7,  R-X │
-                  │ ...  │ ...           │
-                  │ #N   │ phys #99, RW- │
-                  └──────┴───────────────┘
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 210" font-family="DejaVu Sans, Arial" font-size="12">
+  <text x="90" y="100" text-anchor="middle" fill="#10233f" font-size="11">virtuelle</text>
+  <text x="90" y="116" text-anchor="middle" fill="#10233f" font-size="11">Seitennummer</text>
+  <line x1="150" y1="108" x2="196" y2="108" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="196,103 208,108 196,113" fill="#3a5a8c"/>
+
+  <text x="340" y="22" text-anchor="middle" fill="#10233f" font-size="11">Seitentabelle</text>
+  <rect x="210" y="30" width="260" height="150" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <line x1="210" y1="60" x2="470" y2="60" stroke="#3a5a8c" stroke-width="1"/>
+  <line x1="210" y1="90" x2="470" y2="90" stroke="#3a5a8c" stroke-width="1"/>
+  <line x1="210" y1="120" x2="470" y2="120" stroke="#3a5a8c" stroke-width="1"/>
+  <line x1="210" y1="150" x2="470" y2="150" stroke="#3a5a8c" stroke-width="1"/>
+  <line x1="260" y1="30" x2="260" y2="180" stroke="#3a5a8c" stroke-width="1"/>
+  <text x="235" y="50" text-anchor="middle" fill="#10233f">#0</text>
+  <text x="365" y="50" text-anchor="middle" fill="#10233f">phys #42, RW</text>
+  <text x="235" y="80" text-anchor="middle" fill="#10233f">#1</text>
+  <text x="365" y="80" text-anchor="middle" fill="#b23b3b">(ungueltig)</text>
+  <text x="235" y="110" text-anchor="middle" fill="#10233f">#2</text>
+  <text x="365" y="110" text-anchor="middle" fill="#10233f">phys #7, R-X</text>
+  <text x="235" y="140" text-anchor="middle" fill="#10233f">...</text>
+  <text x="365" y="140" text-anchor="middle" fill="#10233f">...</text>
+  <text x="235" y="170" text-anchor="middle" fill="#10233f">#N</text>
+  <text x="365" y="170" text-anchor="middle" fill="#10233f">phys #99, RW-</text>
+
+  <line x1="470" y1="44" x2="540" y2="44" stroke="#2e7d32" stroke-width="1.6"/>
+  <polygon points="540,39 552,44 540,49" fill="#2e7d32"/>
+  <text x="556" y="48" fill="#2e7d32" font-size="11">phys. Seite</text>
+  <line x1="470" y1="80" x2="540" y2="80" stroke="#b23b3b" stroke-width="1.6"/>
+  <polygon points="540,75 552,80 540,85" fill="#b23b3b"/>
+  <text x="556" y="84" fill="#b23b3b" font-size="11">Seitenfehler</text>
+</svg>
 
 Jeder Prozess hat seine **eigene** Seitentabelle. Beim Prozesswechsel lädt das OS
 einfach einen anderen Tabellenzeiger – und schon sieht die CPU einen komplett anderen
@@ -304,16 +337,31 @@ Echte Prozessoren lösen das mit einem **TLB** (Translation Lookaside Buffer) �
 kleinen, sehr schnellen Zwischenspeicher **im Prozessor**, der die zuletzt benutzten
 Übersetzungen merkt:
 
-```
-   virtuelle Seite ──► ┌──────────── TLB ────────────┐
-                       │  virt #42 → phys #99 (RW)   │ ◄─ Treffer: fertig in 1 Takt
-                       │  virt #7  → phys #13 (R-X)  │
-                       └─────────────────────────────┘
-                                   │ kein Treffer (Miss)
-                                   ▼
-                       voller Page-Table-Walk im RAM
-                       (2 Extra-Zugriffe) → Ergebnis in den TLB
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 210" font-family="DejaVu Sans, Arial" font-size="12">
+  <text x="70" y="52" text-anchor="middle" fill="#10233f" font-size="11">virtuelle</text>
+  <text x="70" y="68" text-anchor="middle" fill="#10233f" font-size="11">Seite</text>
+  <line x1="120" y1="60" x2="166" y2="60" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="166,55 178,60 166,65" fill="#3a5a8c"/>
+
+  <text x="300" y="22" text-anchor="middle" fill="#10233f" font-size="11">TLB (im Prozessor)</text>
+  <rect x="180" y="30" width="240" height="64" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <line x1="180" y1="62" x2="420" y2="62" stroke="#3a5a8c" stroke-width="1"/>
+  <text x="300" y="51" text-anchor="middle" fill="#10233f">virt #42 &#8594; phys #99 (RW)</text>
+  <text x="300" y="83" text-anchor="middle" fill="#10233f">virt #7 &#8594; phys #13 (R-X)</text>
+
+  <line x1="420" y1="51" x2="470" y2="51" stroke="#2e7d32" stroke-width="1.6"/>
+  <polygon points="470,46 482,51 470,56" fill="#2e7d32"/>
+  <text x="486" y="48" fill="#2e7d32" font-size="10">Treffer:</text>
+  <text x="486" y="62" fill="#2e7d32" font-size="10">fertig in 1 Takt</text>
+
+  <line x1="300" y1="94" x2="300" y2="134" stroke="#b23b3b" stroke-width="1.6"/>
+  <polygon points="295,134 305,134 300,144" fill="#b23b3b"/>
+  <text x="310" y="118" fill="#b23b3b" font-size="10">kein Treffer (Miss)</text>
+
+  <rect x="170" y="144" width="300" height="46" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="320" y="164" text-anchor="middle" fill="#10233f" font-size="11">voller Page-Table-Walk im RAM</text>
+  <text x="320" y="181" text-anchor="middle" fill="#10233f" font-size="11">(2 Extra-Zugriffe) &#8594; Ergebnis in den TLB</text>
+</svg>
 
 Weil Programme wegen der **Lokalität** ([G9](G9-speicherhierarchie-cache.md)) immer
 wieder auf dieselben Seiten zugreifen, ist der TLB fast immer ein Treffer – der teure

@@ -6,10 +6,28 @@ nackte Zahlenkolonne. Zwischen dem lesbaren Quelltext und dem, was im Befehls-RA
 liegt, steht eine ganze Übersetzungskette. Dieses Kapitel verbindet die drei
 Ebenen, über die bisher getrennt gesprochen wurde:
 
-```
-   Assembler-Text   ↔   Maschinencode   ↔   ELF-Datei
-   addi x1,x0,5          0x00500093          bootlx.elf
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 150" font-family="DejaVu Sans, Arial" font-size="12">
+  <rect x="40.0" y="40.0" width="180.0" height="52.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="130.0" y="62.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">Assembler-Text</text>
+  <text x="130.0" y="82.0" text-anchor="middle" fill="#10233f" font-size="12" font-family="DejaVu Sans Mono,monospace">addi x1,x0,5</text>
+  <rect x="250.0" y="40.0" width="180.0" height="52.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="340.0" y="62.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">Maschinencode</text>
+  <text x="340.0" y="82.0" text-anchor="middle" fill="#10233f" font-size="12" font-family="DejaVu Sans Mono,monospace">0x00500093</text>
+  <rect x="460.0" y="40.0" width="180.0" height="52.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="550.0" y="62.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">ELF-Datei</text>
+  <text x="550.0" y="82.0" text-anchor="middle" fill="#10233f" font-size="12" font-family="DejaVu Sans Mono,monospace">bootlx.elf</text>
+  <line x1="222.0" y1="66.0" x2="224.0" y2="66.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="224.0,66.0 217.0,69.8 217.0,62.2" fill="#3a5a8c"/>
+  <line x1="248.0" y1="66.0" x2="246.0" y2="66.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="246.0,66.0 253.0,62.2 253.0,69.8" fill="#3a5a8c"/>
+  <line x1="222.0" y1="66.0" x2="248.0" y2="66.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <line x1="432.0" y1="66.0" x2="434.0" y2="66.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="434.0,66.0 427.0,69.8 427.0,62.2" fill="#3a5a8c"/>
+  <line x1="458.0" y1="66.0" x2="456.0" y2="66.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="456.0,66.0 463.0,62.2 463.0,69.8" fill="#3a5a8c"/>
+  <line x1="432.0" y1="66.0" x2="458.0" y2="66.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <text x="340.0" y="122.0" text-anchor="middle" fill="#10233f" font-size="11">dieselbe Information &#8211; nur drei Schreibweisen</text>
+</svg>
 
 Kapitel 6 hat die **Befehle** aufgezählt. G7 zeigt, *wie* aus `addi x1,x0,5` die
 Zahl `0x00500093` wird, wie der Übersetzer das in eine `.elf`-Datei packt, und
@@ -57,22 +75,85 @@ darin, *wo* im 32-Bit-Wort die Felder stehen. Fünf Feldarten tauchen auf:
 
 📐 **Diagramm – die sechs Formate und ihre Feldlage:**
 
-```
-   31        25 24   20 19   15 14 12 11    7 6      0
-  ┌───────────┬───────┬───────┬─────┬────────┬────────┐
-R │  funct7   │  rs2  │  rs1  │ fn3 │   rd   │ opcode │  ADD, SUB, AND …
-  ├───────────┴───────┼───────┼─────┼────────┼────────┤
-I │   imm[11:0]       │  rs1  │ fn3 │   rd   │ opcode │  ADDI, LW, JALR
-  ├───────────┬───────┼───────┼─────┼────────┼────────┤
-S │ imm[11:5] │  rs2  │  rs1  │ fn3 │imm[4:0]│ opcode │  SW, SH, SB
-  ├──────┬────┴───────┼───────┼─────┼────┬───┼────────┤
-B │i[12] │imm[10:5]rs2│  rs1  │ fn3 │im  │i11│ opcode │  BEQ, BNE … (Sprünge)
-  ├──────┴────────────┴───────┴─────┴────┴───┼────────┤
-U │              imm[31:12]                  │   rd   │ opcode │  LUI, AUIPC
-  ├──────────────────────────────────────────┴────────┤
-J │   imm[20|10:1|11|19:12]                  │   rd   │ opcode │  JAL
-  └───────────────────────────────────────────────────┘
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 250" font-family="DejaVu Sans, Arial" font-size="12">
+  <text x="70.0" y="38.0" text-anchor="middle" fill="#3a5a8c" font-size="8">31</text>
+  <text x="177.2" y="38.0" text-anchor="middle" fill="#3a5a8c" font-size="8">25|24</text>
+  <text x="253.8" y="38.0" text-anchor="middle" fill="#3a5a8c" font-size="8">20|19</text>
+  <text x="330.3" y="38.0" text-anchor="middle" fill="#3a5a8c" font-size="8">15|14</text>
+  <text x="376.3" y="38.0" text-anchor="middle" fill="#3a5a8c" font-size="8">12|11</text>
+  <text x="452.8" y="38.0" text-anchor="middle" fill="#3a5a8c" font-size="8">7|6</text>
+  <text x="560.0" y="38.0" text-anchor="middle" fill="#3a5a8c" font-size="8">0</text>
+  <text x="38.0" y="65.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">R</text>
+  <rect x="70.0" y="48.0" width="107.2" height="26.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="123.6" y="65.0" text-anchor="middle" fill="#10233f" font-size="9">funct7</text>
+  <rect x="177.2" y="48.0" width="76.6" height="26.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="215.5" y="65.0" text-anchor="middle" fill="#10233f" font-size="9">rs2</text>
+  <rect x="253.8" y="48.0" width="76.6" height="26.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="292.0" y="65.0" text-anchor="middle" fill="#10233f" font-size="9">rs1</text>
+  <rect x="330.3" y="48.0" width="45.9" height="26.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="353.3" y="65.0" text-anchor="middle" fill="#10233f" font-size="9">f3</text>
+  <rect x="376.2" y="48.0" width="76.6" height="26.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="414.5" y="65.0" text-anchor="middle" fill="#10233f" font-size="9">rd</text>
+  <rect x="452.8" y="48.0" width="107.2" height="26.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="506.4" y="65.0" text-anchor="middle" fill="#10233f" font-size="9">opcode</text>
+  <text x="566.0" y="65.0" text-anchor="start" fill="#3a5a8c" font-size="9">ADD, SUB, AND</text>
+  <text x="38.0" y="97.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">I</text>
+  <rect x="70.0" y="80.0" width="183.8" height="26.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="161.9" y="97.0" text-anchor="middle" fill="#10233f" font-size="9">imm[11:0]</text>
+  <rect x="253.8" y="80.0" width="76.6" height="26.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="292.0" y="97.0" text-anchor="middle" fill="#10233f" font-size="9">rs1</text>
+  <rect x="330.3" y="80.0" width="45.9" height="26.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="353.3" y="97.0" text-anchor="middle" fill="#10233f" font-size="9">f3</text>
+  <rect x="376.2" y="80.0" width="76.6" height="26.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="414.5" y="97.0" text-anchor="middle" fill="#10233f" font-size="9">rd</text>
+  <rect x="452.8" y="80.0" width="107.2" height="26.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="506.4" y="97.0" text-anchor="middle" fill="#10233f" font-size="9">opcode</text>
+  <text x="566.0" y="97.0" text-anchor="start" fill="#3a5a8c" font-size="9">ADDI, LW, JALR</text>
+  <text x="38.0" y="129.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">S</text>
+  <rect x="70.0" y="112.0" width="107.2" height="26.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="123.6" y="129.0" text-anchor="middle" fill="#10233f" font-size="9">imm[11:5]</text>
+  <rect x="177.2" y="112.0" width="76.6" height="26.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="215.5" y="129.0" text-anchor="middle" fill="#10233f" font-size="9">rs2</text>
+  <rect x="253.8" y="112.0" width="76.6" height="26.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="292.0" y="129.0" text-anchor="middle" fill="#10233f" font-size="9">rs1</text>
+  <rect x="330.3" y="112.0" width="45.9" height="26.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="353.3" y="129.0" text-anchor="middle" fill="#10233f" font-size="9">f3</text>
+  <rect x="376.2" y="112.0" width="76.6" height="26.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="414.5" y="129.0" text-anchor="middle" fill="#10233f" font-size="9">imm[4:0]</text>
+  <rect x="452.8" y="112.0" width="107.2" height="26.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="506.4" y="129.0" text-anchor="middle" fill="#10233f" font-size="9">opcode</text>
+  <text x="566.0" y="129.0" text-anchor="start" fill="#3a5a8c" font-size="9">SW, SH, SB</text>
+  <text x="38.0" y="161.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">B</text>
+  <rect x="70.0" y="144.0" width="107.2" height="26.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="123.6" y="161.0" text-anchor="middle" fill="#10233f" font-size="9">imm12|10:5</text>
+  <rect x="177.2" y="144.0" width="76.6" height="26.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="215.5" y="161.0" text-anchor="middle" fill="#10233f" font-size="9">rs2</text>
+  <rect x="253.8" y="144.0" width="76.6" height="26.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="292.0" y="161.0" text-anchor="middle" fill="#10233f" font-size="9">rs1</text>
+  <rect x="330.3" y="144.0" width="45.9" height="26.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="353.3" y="161.0" text-anchor="middle" fill="#10233f" font-size="9">f3</text>
+  <rect x="376.2" y="144.0" width="76.6" height="26.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="414.5" y="161.0" text-anchor="middle" fill="#10233f" font-size="9">imm4:1|11</text>
+  <rect x="452.8" y="144.0" width="107.2" height="26.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="506.4" y="161.0" text-anchor="middle" fill="#10233f" font-size="9">opcode</text>
+  <text x="566.0" y="161.0" text-anchor="start" fill="#3a5a8c" font-size="9">BEQ, BNE (Sprünge)</text>
+  <text x="38.0" y="193.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">U</text>
+  <rect x="70.0" y="176.0" width="306.2" height="26.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="223.1" y="193.0" text-anchor="middle" fill="#10233f" font-size="9">imm[31:12]</text>
+  <rect x="376.2" y="176.0" width="76.6" height="26.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="414.5" y="193.0" text-anchor="middle" fill="#10233f" font-size="9">rd</text>
+  <rect x="452.8" y="176.0" width="107.2" height="26.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="506.4" y="193.0" text-anchor="middle" fill="#10233f" font-size="9">opcode</text>
+  <text x="566.0" y="193.0" text-anchor="start" fill="#3a5a8c" font-size="9">LUI, AUIPC</text>
+  <text x="38.0" y="225.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">J</text>
+  <rect x="70.0" y="208.0" width="306.2" height="26.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="223.1" y="225.0" text-anchor="middle" fill="#10233f" font-size="9">imm[20|10:1|11|19:12]</text>
+  <rect x="376.2" y="208.0" width="76.6" height="26.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="414.5" y="225.0" text-anchor="middle" fill="#10233f" font-size="9">rd</text>
+  <rect x="452.8" y="208.0" width="107.2" height="26.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="506.4" y="225.0" text-anchor="middle" fill="#10233f" font-size="9">opcode</text>
+  <text x="566.0" y="225.0" text-anchor="start" fill="#3a5a8c" font-size="9">JAL</text>
+</svg>
 
 Man sieht das System dahinter:
 
@@ -114,21 +195,28 @@ Werte, die wir aus Kapitel 6 / Anhang A ablesen:
 
 Nun setzen wir die Felder an ihre Plätze (I-Format aus G7.2):
 
-```
-  31                  20 19   15 14 12 11  7 6       0
- ┌──────────────────────┬───────┬─────┬─────┬─────────┐
- │  000000000101        │ 00000 │ 000 │00001│ 0010011 │
- └──────────────────────┴───────┴─────┴─────┴─────────┘
-    imm[11:0]=5            rs1=x0  f3    rd=x1  opcode
-    └── obere 12 Bit ──┘                └─ untere 20 Bit ─┘
-
-  als durchgehende 32-Bit-Zahl:
-  0000 0000 0101   0000 0   000   0000 1   0010011
-  └──────────┬─────────────────────────────────────┘
-             │ in Vierergruppen (Nibbles) zusammengefasst:
-  0000 0000 0101 0000 0000 0000 1001 0011
-    0    0    5    0    0    0    9    3
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 212" font-family="DejaVu Sans, Arial" font-size="12">
+  <rect x="70.0" y="46.0" width="183.8" height="32.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="161.9" y="66.0" text-anchor="middle" fill="#10233f" font-size="10" font-family="DejaVu Sans Mono,monospace">000000000101</text>
+  <text x="161.9" y="94.0" text-anchor="middle" fill="#10233f" font-size="9">imm[11:0] = 5</text>
+  <rect x="253.8" y="46.0" width="76.6" height="32.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="292.0" y="66.0" text-anchor="middle" fill="#10233f" font-size="10" font-family="DejaVu Sans Mono,monospace">00000</text>
+  <text x="292.0" y="94.0" text-anchor="middle" fill="#10233f" font-size="9">rs1 = x0</text>
+  <rect x="330.3" y="46.0" width="45.9" height="32.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="353.3" y="66.0" text-anchor="middle" fill="#10233f" font-size="10" font-family="DejaVu Sans Mono,monospace">000</text>
+  <text x="353.3" y="94.0" text-anchor="middle" fill="#10233f" font-size="9">f3</text>
+  <rect x="376.2" y="46.0" width="76.6" height="32.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="414.5" y="66.0" text-anchor="middle" fill="#10233f" font-size="10" font-family="DejaVu Sans Mono,monospace">00001</text>
+  <text x="414.5" y="94.0" text-anchor="middle" fill="#10233f" font-size="9">rd = x1</text>
+  <rect x="452.8" y="46.0" width="107.2" height="32.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="506.4" y="66.0" text-anchor="middle" fill="#10233f" font-size="10" font-family="DejaVu Sans Mono,monospace">0010011</text>
+  <text x="506.4" y="94.0" text-anchor="middle" fill="#10233f" font-size="9">opcode</text>
+  <text x="70.0" y="122.0" text-anchor="start" fill="#10233f" font-size="10">als durchgehende 32-Bit-Zahl:</text>
+  <text x="340.0" y="142.0" text-anchor="middle" fill="#10233f" font-size="12" font-family="DejaVu Sans Mono,monospace">0000 0000 0101 0000 0000 0000 1001 0011</text>
+  <text x="340.0" y="160.0" text-anchor="middle" fill="#3a5a8c" font-size="11" font-family="DejaVu Sans Mono,monospace">0&#9;&#9;0&#9;&#9;5&#9;&#9;0&#9;&#9;0&#9;&#9;0&#9;&#9;9&#9;&#9;3</text>
+  <rect x="270.0" y="172.0" width="140.0" height="28.0" fill="#eaf0fa" stroke="#b23b3b" stroke-width="1.8"/>
+  <text x="340.0" y="191.0" text-anchor="middle" fill="#b23b3b" font-size="12" font-family="DejaVu Sans Mono,monospace" font-weight="bold">0x00500093</text>
+</svg>
 
 Das Ergebnis:
 
@@ -267,21 +355,35 @@ Standard für ausführbare Dateien unter Linux und in der Embedded-Welt. Unser
 
 📐 **Diagramm – Aufbau einer ELF-Datei:**
 
-```mermaid
-graph TD
-  subgraph ELF["bootlx.elf"]
-    H["ELF-Header<br/>Magic 0x7F 'ELF', 32-Bit, RISC-V,<br/>Einstiegspunkt (entry)"]
-    PH["Program-Header-Tabelle<br/>(Segmente: was wird wohin geladen)"]
-    subgraph SEC["Sektionen"]
-      T[".text — Programmcode"]
-      R[".rodata — Konstanten"]
-      D[".data — initialisierte Variablen"]
-      B[".bss — Nullvariablen (nur Größe)"]
-    end
-    SH["Section-Header-Tabelle<br/>(für Linker & Werkzeuge)"]
-  end
-  H --> PH --> SEC --> SH
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 430" font-family="DejaVu Sans, Arial" font-size="12">
+  <text x="128.0" y="24.0" text-anchor="start" fill="#10233f" font-size="12" font-weight="bold">bootlx.elf</text>
+  <rect x="120.0" y="30.0" width="440.0" height="380.0" fill="none" stroke="#1a3a6b" stroke-width="1.8"/>
+  <rect x="150.0" y="56.0" width="380.0" height="52.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="340.0" y="76.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">ELF-Header</text>
+  <text x="340.0" y="94.0" text-anchor="middle" fill="#10233f" font-size="9">Magic 0x7F 'ELF', 32-Bit, RISC-V, Einstiegspunkt (entry)</text>
+  <line x1="340.0" y1="110.0" x2="340.0" y2="122.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="340.0,122.0 336.2,115.0 343.8,115.0" fill="#3a5a8c"/>
+  <rect x="150.0" y="124.0" width="380.0" height="44.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="340.0" y="142.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">Program-Header-Tabelle</text>
+  <text x="340.0" y="158.0" text-anchor="middle" fill="#10233f" font-size="9">Segmente: was wird wohin geladen</text>
+  <line x1="340.0" y1="170.0" x2="340.0" y2="182.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="340.0,182.0 336.2,175.0 343.8,175.0" fill="#3a5a8c"/>
+  <rect x="150.0" y="184.0" width="380.0" height="150.0" fill="#ffffff" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="340.0" y="202.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">Sektionen</text>
+  <rect x="166.0" y="212.0" width="348.0" height="26.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.2"/>
+  <text x="340.0" y="229.0" text-anchor="middle" fill="#10233f" font-size="10">.text &#8212; Programmcode</text>
+  <rect x="166.0" y="242.0" width="348.0" height="26.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.2"/>
+  <text x="340.0" y="259.0" text-anchor="middle" fill="#10233f" font-size="10">.rodata &#8212; Konstanten</text>
+  <rect x="166.0" y="272.0" width="348.0" height="26.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.2"/>
+  <text x="340.0" y="289.0" text-anchor="middle" fill="#10233f" font-size="10">.data &#8212; initialisierte Variablen</text>
+  <rect x="166.0" y="302.0" width="348.0" height="26.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.2"/>
+  <text x="340.0" y="319.0" text-anchor="middle" fill="#10233f" font-size="10">.bss &#8212; Nullvariablen (nur Größe)</text>
+  <line x1="340.0" y1="336.0" x2="340.0" y2="348.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="340.0,348.0 336.2,341.0 343.8,341.0" fill="#3a5a8c"/>
+  <rect x="150.0" y="350.0" width="380.0" height="44.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="340.0" y="368.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">Section-Header-Tabelle</text>
+  <text x="340.0" y="384.0" text-anchor="middle" fill="#10233f" font-size="9">für Linker &amp; Werkzeuge</text>
+</svg>
 
 Die wichtigsten Bestandteile:
 
@@ -318,13 +420,35 @@ diesen Dreischritt macht unser Build-Skript `build_boot_linux.sh`:
 
 📐 **Diagramm – die Werkzeugkette von C bis in den RAM:**
 
-```mermaid
-graph LR
-  C["bootlx.c<br/>(C-Quelltext)"] -->|"riscv-none-elf-gcc<br/>-march=rv32ima_zicsr<br/>-mabi=ilp32"| E["bootlx.elf<br/>(Header + Sektionen)"]
-  E -->|"riscv-none-elf-objcopy<br/>-O binary"| B["bootlx.bin<br/>(rohe Bytes, kein Header)"]
-  B -->|"python3 bin2hex.py"| HEX["firmware.hex<br/>(ASCII-Hex, ein Wort je Zeile)"]
-  HEX -->|"$readmemh"| RAM["Befehls-RAM<br/>im FPGA"]
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 390" font-family="DejaVu Sans, Arial" font-size="12">
+  <rect x="50.0" y="30.0" width="230.0" height="48.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="165.0" y="51.0" text-anchor="middle" fill="#10233f" font-size="12" font-family="DejaVu Sans Mono,monospace" font-weight="bold">bootlx.c</text>
+  <text x="165.0" y="68.0" text-anchor="middle" fill="#10233f" font-size="9">(C-Quelltext)</text>
+  <rect x="50.0" y="104.0" width="230.0" height="48.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="165.0" y="125.0" text-anchor="middle" fill="#10233f" font-size="12" font-family="DejaVu Sans Mono,monospace" font-weight="bold">bootlx.elf</text>
+  <text x="165.0" y="142.0" text-anchor="middle" fill="#10233f" font-size="9">(Header + Sektionen)</text>
+  <rect x="50.0" y="178.0" width="230.0" height="48.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="165.0" y="199.0" text-anchor="middle" fill="#10233f" font-size="12" font-family="DejaVu Sans Mono,monospace" font-weight="bold">bootlx.bin</text>
+  <text x="165.0" y="216.0" text-anchor="middle" fill="#10233f" font-size="9">(rohe Bytes, kein Header)</text>
+  <rect x="50.0" y="252.0" width="230.0" height="48.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="165.0" y="273.0" text-anchor="middle" fill="#10233f" font-size="12" font-family="DejaVu Sans Mono,monospace" font-weight="bold">firmware.hex</text>
+  <text x="165.0" y="290.0" text-anchor="middle" fill="#10233f" font-size="9">(ASCII-Hex, ein Wort/Zeile)</text>
+  <rect x="50.0" y="326.0" width="230.0" height="48.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="165.0" y="347.0" text-anchor="middle" fill="#10233f" font-size="12" font-family="DejaVu Sans Mono,monospace" font-weight="bold">Befehls-RAM</text>
+  <text x="165.0" y="364.0" text-anchor="middle" fill="#10233f" font-size="9">(im FPGA)</text>
+  <line x1="165.0" y1="78.0" x2="165.0" y2="104.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="165.0,104.0 161.2,97.0 168.8,97.0" fill="#3a5a8c"/>
+  <text x="300.0" y="95.0" text-anchor="start" fill="#3a5a8c" font-size="10" font-family="DejaVu Sans Mono,monospace">riscv-none-elf-gcc  (-march=rv32ima_zicsr -mabi=ilp32)</text>
+  <line x1="165.0" y1="152.0" x2="165.0" y2="178.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="165.0,178.0 161.2,171.0 168.8,171.0" fill="#3a5a8c"/>
+  <text x="300.0" y="169.0" text-anchor="start" fill="#3a5a8c" font-size="10" font-family="DejaVu Sans Mono,monospace">riscv-none-elf-objcopy -O binary</text>
+  <line x1="165.0" y1="226.0" x2="165.0" y2="252.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="165.0,252.0 161.2,245.0 168.8,245.0" fill="#3a5a8c"/>
+  <text x="300.0" y="243.0" text-anchor="start" fill="#3a5a8c" font-size="10" font-family="DejaVu Sans Mono,monospace">python3 bin2hex.py</text>
+  <line x1="165.0" y1="300.0" x2="165.0" y2="326.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="165.0,326.0 161.2,319.0 168.8,319.0" fill="#3a5a8c"/>
+  <text x="300.0" y="317.0" text-anchor="start" fill="#3a5a8c" font-size="10" font-family="DejaVu Sans Mono,monospace">$readmemh</text>
+</svg>
 
 Schritt für Schritt – die echten Befehle aus dem Projekt:
 

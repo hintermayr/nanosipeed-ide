@@ -30,14 +30,66 @@ Daten lassen sich grundsätzlich auf zwei Arten übertragen:
 - **Seriell:** Die Bits laufen **nacheinander** über eine einzige Leitung. Ein Byte
   dauert dann mindestens 8 Bitzeiten, kommt aber mit weit weniger Drähten aus.
 
-```
-   parallel (8 Bit auf einmal)          seriell (8 Bit nacheinander)
-   D0 ──────── 1                         D ──┐ b0 b1 b2 b3 b4 b5 b6 b7 ──►
-   D1 ──────── 0                            └─ eine Leitung, 8 Bitzeiten
-   D2 ──────── 1
-   ...         (8 Leitungen + Takt)      → wenige Pins, lange Strecken,
-   D7 ──────── 1                           kein Flattern zwischen Leitungen
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 200" font-family="DejaVu Sans, Arial" font-size="12">
+  <text x="20" y="20" fill="#10233f" font-size="13">parallel &#8211; 8 Bit gleichzeitig</text>
+  <g stroke="#3a5a8c" stroke-width="1.8">
+    <line x1="60" y1="45" x2="235" y2="45"/>
+    <line x1="60" y1="62" x2="235" y2="62"/>
+    <line x1="60" y1="79" x2="235" y2="79"/>
+    <line x1="60" y1="96" x2="235" y2="96"/>
+    <line x1="60" y1="113" x2="235" y2="113"/>
+    <line x1="60" y1="130" x2="235" y2="130"/>
+    <line x1="60" y1="147" x2="235" y2="147"/>
+    <line x1="60" y1="164" x2="235" y2="164"/>
+  </g>
+  <g fill="#3a5a8c">
+    <path d="M235,41 L246,45 L235,49 Z"/>
+    <path d="M235,58 L246,62 L235,66 Z"/>
+    <path d="M235,75 L246,79 L235,83 Z"/>
+    <path d="M235,92 L246,96 L235,100 Z"/>
+    <path d="M235,109 L246,113 L235,117 Z"/>
+    <path d="M235,126 L246,130 L235,134 Z"/>
+    <path d="M235,143 L246,147 L235,151 Z"/>
+    <path d="M235,160 L246,164 L235,168 Z"/>
+  </g>
+  <g fill="#10233f" text-anchor="end">
+    <text x="52" y="49">D0</text>
+    <text x="52" y="66">D1</text>
+    <text x="52" y="83">D2</text>
+    <text x="52" y="100">D3</text>
+    <text x="52" y="117">D4</text>
+    <text x="52" y="134">D5</text>
+    <text x="52" y="151">D6</text>
+    <text x="52" y="168">D7</text>
+  </g>
+  <text x="20" y="190" fill="#10233f">8 Leitungen + Takt &#183; kurze, gleich lange Strecke</text>
+  <text x="380" y="20" fill="#10233f" font-size="13">seriell &#8211; 8 Bit nacheinander</text>
+  <text x="380" y="82" fill="#10233f">eine Leitung:</text>
+  <rect x="380" y="92" width="240" height="26" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <g stroke="#1a3a6b" stroke-width="1">
+    <line x1="410" y1="92" x2="410" y2="118"/>
+    <line x1="440" y1="92" x2="440" y2="118"/>
+    <line x1="470" y1="92" x2="470" y2="118"/>
+    <line x1="500" y1="92" x2="500" y2="118"/>
+    <line x1="530" y1="92" x2="530" y2="118"/>
+    <line x1="560" y1="92" x2="560" y2="118"/>
+    <line x1="590" y1="92" x2="590" y2="118"/>
+  </g>
+  <g fill="#10233f" text-anchor="middle">
+    <text x="395" y="109">b0</text>
+    <text x="425" y="109">b1</text>
+    <text x="455" y="109">b2</text>
+    <text x="485" y="109">b3</text>
+    <text x="515" y="109">b4</text>
+    <text x="545" y="109">b5</text>
+    <text x="575" y="109">b6</text>
+    <text x="605" y="109">b7</text>
+  </g>
+  <line x1="620" y1="105" x2="650" y2="105" stroke="#3a5a8c" stroke-width="1.8"/>
+  <path d="M650,101 L661,105 L650,109 Z" fill="#3a5a8c"/>
+  <text x="380" y="140" fill="#10233f">8 Bitzeiten &#183; wenige Pins, lange Strecke,</text>
+  <text x="380" y="156" fill="#10233f">kein Flattern zwischen Leitungen</text>
+</svg>
 
 Für die Verbindung zwischen **Chips** oder gar **Geräten** hat sich seriell fast
 überall durchgesetzt. Die Gründe:
@@ -118,11 +170,38 @@ Beide Seiten einigen sich auf eine **Baudrate** (im Projekt 115200 Bit/s). Ein B
 wird als **8N1**-Frame übertragen: 1 Startbit, 8 Datenbits (LSB zuerst), kein
 Paritätsbit (das „N"), 1 Stoppbit.
 
-```
-Ruhe   Start   D0 D1 D2 D3 D4 D5 D6 D7   Stop   Ruhe
- 1       0     <-- 8 Datenbits, LSB zuerst -->  1    1
-        \___/ fallende Flanke = Startsignal
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 120" font-family="DejaVu Sans, Arial" font-size="12">
+  <g stroke="#dbe3f0" stroke-width="1">
+    <line x1="104" y1="28" x2="104" y2="96"/>
+    <line x1="148" y1="28" x2="148" y2="96"/>
+    <line x1="192" y1="28" x2="192" y2="96"/>
+    <line x1="236" y1="28" x2="236" y2="96"/>
+    <line x1="280" y1="28" x2="280" y2="96"/>
+    <line x1="324" y1="28" x2="324" y2="96"/>
+    <line x1="368" y1="28" x2="368" y2="96"/>
+    <line x1="412" y1="28" x2="412" y2="96"/>
+    <line x1="456" y1="28" x2="456" y2="96"/>
+    <line x1="500" y1="28" x2="500" y2="96"/>
+  </g>
+  <text x="20" y="52" fill="#10233f">TX</text>
+  <polyline points="60,35 104,35 104,70 148,70 148,35 192,35 192,70 236,70 236,35 280,35 324,35 324,70 368,70 368,35 412,35 412,70 456,70 500,70 500,35 600,35" fill="none" stroke="#3a5a8c" stroke-width="1.8"/>
+  <text x="80" y="22" text-anchor="middle" fill="#10233f">Ruhe=1</text>
+  <text x="124" y="22" text-anchor="middle" fill="#b23b3b">Start</text>
+  <text x="324" y="22" text-anchor="middle" fill="#10233f">D0 &#8230; D7 (LSB zuerst)</text>
+  <text x="522" y="22" text-anchor="middle" fill="#2e7d32">Stop</text>
+  <g fill="#10233f" text-anchor="middle" font-size="11">
+    <text x="124" y="110" fill="#b23b3b">0</text>
+    <text x="170" y="110">1</text>
+    <text x="214" y="110">0</text>
+    <text x="258" y="110">1</text>
+    <text x="302" y="110">1</text>
+    <text x="346" y="110">0</text>
+    <text x="390" y="110">1</text>
+    <text x="434" y="110">0</text>
+    <text x="478" y="110">0</text>
+    <text x="522" y="110" fill="#2e7d32">1</text>
+  </g>
+</svg>
 
 Weil kein Takt mitläuft, synchronisiert sich der Empfänger auf die **fallende
 Flanke** des Startbits und tastet jedes folgende Bit in seiner **Mitte** ab – das
@@ -170,10 +249,36 @@ mehrere Teilnehmer dieselbe Leitung teilen, ohne sich zu zerstören. Übertragen
 
 Jedes Gerät hat eine **7-Bit-Adresse**. Der Ablauf:
 
-```
-   START  Adr(7)+RW  ACK  Daten(8)  ACK  ...  STOP
-     │                └ Slave zieht SDA low = „verstanden"
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 120" font-family="DejaVu Sans, Arial" font-size="12">
+  <g fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5">
+    <rect x="20" y="30" width="60" height="34"/>
+    <rect x="86" y="30" width="110" height="34"/>
+    <rect x="202" y="30" width="52" height="34"/>
+    <rect x="260" y="30" width="96" height="34"/>
+    <rect x="362" y="30" width="52" height="34"/>
+    <rect x="420" y="30" width="60" height="34"/>
+    <rect x="486" y="30" width="60" height="34"/>
+  </g>
+  <g fill="#10233f" text-anchor="middle">
+    <text x="50" y="51">START</text>
+    <text x="141" y="51">Adr(7)+R/W</text>
+    <text x="228" y="51">ACK</text>
+    <text x="308" y="51">Daten(8)</text>
+    <text x="388" y="51">ACK</text>
+    <text x="450" y="51">&#8230;</text>
+    <text x="516" y="51">STOP</text>
+  </g>
+  <g stroke="#3a5a8c" stroke-width="1.2">
+    <line x1="228" y1="64" x2="228" y2="78"/>
+    <line x1="388" y1="64" x2="388" y2="78"/>
+  </g>
+  <g fill="#10233f" text-anchor="middle" font-size="11">
+    <text x="228" y="92">Slave zieht</text>
+    <text x="228" y="106">SDA auf 0</text>
+    <text x="388" y="92">Slave zieht</text>
+    <text x="388" y="106">SDA auf 0</text>
+  </g>
+</svg>
 
 Nach jedem Byte quittiert der Empfänger mit einem **ACK** (er zieht `SDA` auf 0).
 Bleibt das ACK aus (`NACK`), ist kein Gerät unter der Adresse da oder es will nicht
@@ -199,9 +304,35 @@ Zwei Besonderheiten:
   ID gewinnt, der andere zieht sich zurück und sendet später erneut – **ohne dass
   eine Nachricht zerstört wird**. Kleinere ID = höhere Priorität.
 
-```
-   Frame:  SOF | ID (11) | RTR | IDE | r0 | DLC (4) | Daten (0..8 B) | CRC | ACK | EOF
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 110" font-family="DejaVu Sans, Arial" font-size="11">
+  <text x="20" y="22" fill="#10233f" font-size="12">CAN-Datenrahmen (Standard-Format)</text>
+  <g fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5">
+    <rect x="20" y="36" width="40" height="34"/>
+    <rect x="60" y="36" width="70" height="34"/>
+    <rect x="130" y="36" width="36" height="34"/>
+    <rect x="166" y="36" width="36" height="34"/>
+    <rect x="202" y="36" width="30" height="34"/>
+    <rect x="232" y="36" width="56" height="34"/>
+    <rect x="288" y="36" width="92" height="34"/>
+    <rect x="380" y="36" width="52" height="34"/>
+    <rect x="432" y="36" width="44" height="34"/>
+    <rect x="476" y="36" width="44" height="34"/>
+  </g>
+  <g fill="#10233f" text-anchor="middle">
+    <text x="40" y="57">SOF</text>
+    <text x="95" y="57">ID (11)</text>
+    <text x="148" y="57">RTR</text>
+    <text x="184" y="57">IDE</text>
+    <text x="217" y="57">r0</text>
+    <text x="260" y="57">DLC (4)</text>
+    <text x="334" y="57">Daten 0..8 B</text>
+    <text x="406" y="57">CRC</text>
+    <text x="454" y="57">ACK</text>
+    <text x="498" y="57">EOF</text>
+  </g>
+  <text x="95" y="88" text-anchor="middle" fill="#b23b3b" font-size="11">kleinere ID = hoehere Prioritaet</text>
+  <text x="406" y="88" text-anchor="middle" fill="#2e7d32" font-size="11">CRC-15 sichert den Rahmen</text>
+</svg>
 
 CAN ist **nachrichtenbasiert** statt adressiert: Nicht „sende an Gerät X", sondern
 „hier ist Nachricht mit ID Y" – wer sie braucht, hört zu. Pro Frame bis zu 8
@@ -223,10 +354,20 @@ Er trägt einen stetigen Strom von Abtastwerten zu einem DAC. Drei Leitungen:
 | `LRCK` | Links/Rechts-Wahl (high = rechts, low = links) |
 | `SD`   | serielle Daten, MSB zuerst |
 
-```
-   LRCK  ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔│▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁   (high=rechts, low=links)
-   SD    ⟨L15⟩...⟨L0⟩      ⟨R15⟩...⟨R0⟩
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 150" font-family="DejaVu Sans, Arial" font-size="12">
+  <text x="20" y="40" fill="#10233f">LRCK</text>
+  <polyline points="80,30 320,30 320,70 560,70" fill="none" stroke="#3a5a8c" stroke-width="1.8"/>
+  <line x1="320" y1="24" x2="320" y2="134" stroke="#dbe3f0" stroke-width="1"/>
+  <text x="200" y="22" text-anchor="middle" fill="#10233f">high = rechts</text>
+  <text x="440" y="92" text-anchor="middle" fill="#10233f">low = links</text>
+  <text x="20" y="120" fill="#10233f">SD</text>
+  <g fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5">
+    <rect x="80" y="104" width="240" height="30"/>
+    <rect x="320" y="104" width="240" height="30"/>
+  </g>
+  <text x="200" y="123" text-anchor="middle" fill="#10233f">L15 &#8230; L0 (MSB zuerst)</text>
+  <text x="440" y="123" text-anchor="middle" fill="#10233f">R15 &#8230; R0</text>
+</svg>
 
 Das Besondere: `LRCK` wechselt im **Abtastraster** (z. B. 44,1 kHz) und markiert so,
 ob gerade der linke oder der rechte Kanal läuft. I2S ist synchron wie SPI, aber auf
@@ -322,30 +463,83 @@ Timing sichtbar.
 
 **UART – ein Byte (`0x4D` = `0100_1101`, LSB zuerst), 8N1, kein Takt:**
 
-```
-         Start  D0 D1 D2 D3 D4 D5 D6 D7  Stop
-          (0)   1  0  1  1  0  0  1  0   (1)
-TXD  ▔▔▔▔▁▁▁▁▔▔▔▔▁▁▁▁▔▔▔▔▔▔▔▔▁▁▁▁▁▁▁▁▔▔▔▔▁▁▁▁▔▔▔▔▔▔▔▔
-         └┬─┘ └┬┘
-          │    └ jedes Bit dauert genau DIVISOR Takte (= 1 Baud-Zeit)
-          └ fallende Flanke: hier synchronisiert sich der Empfaenger,
-            danach tastet er jedes Bit in der MITTE ab (kein Taktdraht!)
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 130" font-family="DejaVu Sans, Arial" font-size="11">
+  <g stroke="#dbe3f0" stroke-width="1">
+    <line x1="104" y1="28" x2="104" y2="80"/>
+    <line x1="148" y1="28" x2="148" y2="80"/>
+    <line x1="192" y1="28" x2="192" y2="80"/>
+    <line x1="236" y1="28" x2="236" y2="80"/>
+    <line x1="280" y1="28" x2="280" y2="80"/>
+    <line x1="324" y1="28" x2="324" y2="80"/>
+    <line x1="368" y1="28" x2="368" y2="80"/>
+    <line x1="412" y1="28" x2="412" y2="80"/>
+    <line x1="456" y1="28" x2="456" y2="80"/>
+    <line x1="500" y1="28" x2="500" y2="80"/>
+  </g>
+  <text x="20" y="52" fill="#10233f">TXD</text>
+  <polyline points="60,35 104,35 104,70 148,70 148,35 192,35 192,70 236,70 236,35 280,35 324,35 324,70 368,70 412,70 412,35 456,35 456,70 500,70 500,35 560,35" fill="none" stroke="#3a5a8c" stroke-width="1.8"/>
+  <g fill="#b23b3b">
+    <circle cx="170" cy="35" r="3"/>
+    <circle cx="214" cy="70" r="3"/>
+    <circle cx="258" cy="35" r="3"/>
+    <circle cx="302" cy="35" r="3"/>
+    <circle cx="346" cy="70" r="3"/>
+    <circle cx="390" cy="70" r="3"/>
+    <circle cx="434" cy="35" r="3"/>
+    <circle cx="478" cy="70" r="3"/>
+  </g>
+  <text x="124" y="22" text-anchor="middle" fill="#b23b3b">Start (0)</text>
+  <text x="522" y="22" text-anchor="middle" fill="#2e7d32">Stop (1)</text>
+  <g fill="#10233f" text-anchor="middle" font-size="11">
+    <text x="170" y="95">1</text>
+    <text x="214" y="95">0</text>
+    <text x="258" y="95">1</text>
+    <text x="302" y="95">1</text>
+    <text x="346" y="95">0</text>
+    <text x="390" y="95">0</text>
+    <text x="434" y="95">1</text>
+    <text x="478" y="95">0</text>
+  </g>
+  <text x="20" y="118" fill="#10233f">0x4D, LSB zuerst &#183; rote Punkte = Abtastung in der Bitmitte &#183; 1 Bit = DIVISOR Takte (1 Baud-Zeit)</text>
+</svg>
 
 Es gibt **keine Taktleitung** – der Empfänger misst die Zeit selbst. `0x4D` steht
 LSB zuerst auf der Leitung: `1,0,1,1,0,0,1,0`.
 
 **SPI – ein Byte (`0x4D` = `0100_1101`, MSB zuerst), mit Taktleitung:**
 
-```
-        b7 b6 b5 b4 b3 b2 b1 b0
-         0  1  0  0  1  1  0  1
-CS   ▔▔▔▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▔▔▔   (low = Transfer aktiv)
-SCK  ▁▁▁▁▔▁▔▁▔▁▔▁▔▁▔▁▔▁▔▁▔▁▔▁▔▁▁▁▁▁   (Master taktet jedes Bit)
-MOSI ▁▁▁▁▁▔▔▔▁▁▁▁▁▁▁▁▔▔▔▔▔▔▔▁▁▁▔▔▔▁▁   (Master -> Slave, MSB zuerst)
-MISO ▁▁▁▁⟨r7⟩⟨r6⟩ ... ⟨r0⟩▁▁▁▁▁▁▁▁▁▁▁   (Slave -> Master, GLEICHZEITIG)
-         └ bei jeder SCK-Flanke ein Bit uebernommen
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 580 262" font-family="DejaVu Sans, Arial" font-size="11">
+  <g stroke="#dbe3f0" stroke-width="1">
+    <line x1="90" y1="14" x2="90" y2="246"/>
+    <line x1="140" y1="14" x2="140" y2="246"/>
+    <line x1="190" y1="14" x2="190" y2="246"/>
+    <line x1="240" y1="14" x2="240" y2="246"/>
+    <line x1="290" y1="14" x2="290" y2="246"/>
+    <line x1="340" y1="14" x2="340" y2="246"/>
+    <line x1="390" y1="14" x2="390" y2="246"/>
+    <line x1="440" y1="14" x2="440" y2="246"/>
+    <line x1="490" y1="14" x2="490" y2="246"/>
+  </g>
+  <g fill="#10233f" text-anchor="middle" font-size="10">
+    <text x="115" y="12">b7</text>
+    <text x="165" y="12">b6</text>
+    <text x="215" y="12">b5</text>
+    <text x="265" y="12">b4</text>
+    <text x="315" y="12">b3</text>
+    <text x="365" y="12">b2</text>
+    <text x="415" y="12">b1</text>
+    <text x="465" y="12">b0</text>
+  </g>
+  <text x="15" y="46" fill="#10233f">CS</text>
+  <polyline points="40,30 80,30 80,52 520,52 520,30 560,30" fill="none" stroke="#3a5a8c" stroke-width="1.8"/>
+  <text x="15" y="108" fill="#10233f">SCK</text>
+  <polyline points="40,114 90,114 115,114 115,92 140,92 140,114 165,114 165,92 190,92 190,114 215,114 215,92 240,92 240,114 265,114 265,92 290,92 290,114 315,114 315,92 340,92 340,114 365,114 365,92 390,92 390,114 415,114 415,92 440,92 440,114 465,114 465,92 490,92 490,114 520,114" fill="none" stroke="#3a5a8c" stroke-width="1.8"/>
+  <text x="15" y="168" fill="#10233f">MOSI</text>
+  <polyline points="90,174 140,174 140,152 190,152 190,174 240,174 290,174 290,152 390,152 390,174 440,174 440,152 490,152" fill="none" stroke="#3a5a8c" stroke-width="1.8"/>
+  <text x="15" y="228" fill="#10233f">MISO</text>
+  <polyline points="90,212 140,212 140,234 190,234 190,212 240,212 240,234 290,234 340,234 340,212 440,212 440,234 490,234" fill="none" stroke="#3a5a8c" stroke-width="1.8"/>
+  <text x="290" y="260" text-anchor="middle" fill="#10233f">CS low = Transfer aktiv &#183; MOSI/MISO MSB zuerst, gleichzeitig (Vollduplex)</text>
+</svg>
 
 Hier gibt der Master mit `SCK` **jeden Takt selbst** vor; der Empfänger muss keine
 Zeit messen, sondern nur bei der Flanke übernehmen. Und weil `MOSI` und `MISO`

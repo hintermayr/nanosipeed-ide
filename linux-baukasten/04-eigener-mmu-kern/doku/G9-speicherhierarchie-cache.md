@@ -31,19 +31,24 @@ etwas zu tun hätte.
 
 📐 **Diagramm – die Schere (schematisch):**
 
-```
-   Leistung
-   (log)
-     │                                   CPU-Tempo ──►
-     │                              ╱
-     │                         ╱
-     │                    ╱
-     │               ╱                 ← die Lücke = "Memory Wall"
-     │          ╱
-     │     ╱          ____________________  DRAM-Latenz (fast flach)
-     │___╱_______▁▁▁▁▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
-     └──────────────────────────────────────►  Jahr
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 310" font-family="DejaVu Sans, Arial" font-size="12">
+  <line x1="70.0" y1="270.0" x2="70.0" y2="34.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="70.0,34.0 73.8,41.0 66.2,41.0" fill="#3a5a8c"/>
+  <line x1="70.0" y1="270.0" x2="624.0" y2="270.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="624.0,270.0 617.0,273.8 617.0,266.2" fill="#3a5a8c"/>
+  <text x="74.0" y="30.0" text-anchor="start" fill="#10233f" font-size="11">Leistung (log)</text>
+  <text x="618.0" y="290.0" text-anchor="end" fill="#10233f" font-size="11">Jahr &#8594;</text>
+  <polyline points="90,262 200,244 320,206 430,146 520,92 600,52" fill="none" stroke="#b23b3b" stroke-width="2.2"/>
+  <text x="596.0" y="44.0" text-anchor="end" fill="#b23b3b" font-size="11">CPU-Tempo</text>
+  <polyline points="90,252 250,242 430,230 600,220" fill="none" stroke="#3a5a8c" stroke-width="2.2"/>
+  <text x="596.0" y="236.0" text-anchor="end" fill="#3a5a8c" font-size="11">DRAM-Latenz (fast flach)</text>
+  <line x1="520.0" y1="96.0" x2="520.0" y2="214.0" stroke="#2e7d32" stroke-width="1.6" stroke-dasharray="5,4"/>
+  <line x1="520.0" y1="150.0" x2="520.0" y2="98.0" stroke="#2e7d32" stroke-width="1.6"/>
+  <polygon points="520.0,98.0 523.8,105.0 516.2,105.0" fill="#2e7d32"/>
+  <line x1="520.0" y1="160.0" x2="520.0" y2="212.0" stroke="#2e7d32" stroke-width="1.6"/>
+  <polygon points="520.0,212.0 516.2,205.0 523.8,205.0" fill="#2e7d32"/>
+  <text x="512.0" y="150.0" text-anchor="end" fill="#2e7d32" font-size="11">die Lücke = &#8222;Memory Wall&#8220;</text>
+</svg>
 
 Um die Größenordnungen zu begreifen, hilft ein Vergleich der **Zugriffszeiten**. Die
 folgende Tabelle gibt typische Werte eines Desktop-Prozessors (nicht unseres Kerns –
@@ -87,14 +92,40 @@ regelhafte Muster, zusammen **Lokalität** (locality) genannt:
 
 📐 **Diagramm – beide Lokalitäten an einer Schleife:**
 
-```
-   for (i = 0; i < N; i++)        Zugriffe auf  summe  und  a[i]:
-       summe += a[i];
-
-   summe:   ●───●───●───●───●     ← immer dieselbe Adresse  (ZEITLICH)
-   a[]:     ●─► ●─► ●─► ●─► ●     ← Nachbaradressen, der Reihe nach (RÄUMLICH)
-            a0  a1  a2  a3  a4
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 205" font-family="DejaVu Sans, Arial" font-size="12">
+  <rect x="30.0" y="26.0" width="250.0" height="56.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.2"/>
+  <text x="42.0" y="48.0" text-anchor="start" fill="#10233f" font-size="11" font-family="DejaVu Sans Mono,monospace">for (i = 0 &#8230; N-1)</text>
+  <text x="42.0" y="68.0" text-anchor="start" fill="#10233f" font-size="11" font-family="DejaVu Sans Mono,monospace">    summe += a[i];</text>
+  <text x="320.0" y="42.0" text-anchor="start" fill="#10233f" font-size="11">Zugriffe auf summe und a[i]:</text>
+  <text x="40.0" y="112.0" text-anchor="start" fill="#10233f" font-size="11" font-family="DejaVu Sans Mono,monospace">summe:</text>
+  <line x1="150.0" y1="108.0" x2="350.0" y2="108.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <circle cx="150.0" cy="108.0" r="4" fill="#3a5a8c"/>
+  <circle cx="200.0" cy="108.0" r="4" fill="#3a5a8c"/>
+  <circle cx="250.0" cy="108.0" r="4" fill="#3a5a8c"/>
+  <circle cx="300.0" cy="108.0" r="4" fill="#3a5a8c"/>
+  <circle cx="350.0" cy="108.0" r="4" fill="#3a5a8c"/>
+  <text x="366.0" y="112.0" text-anchor="start" fill="#b23b3b" font-size="10">immer dieselbe Adresse (ZEITLICH)</text>
+  <text x="40.0" y="162.0" text-anchor="start" fill="#10233f" font-size="11" font-family="DejaVu Sans Mono,monospace">a[]:</text>
+  <line x1="156.0" y1="158.0" x2="184.0" y2="158.0" stroke="#2e7d32" stroke-width="1.6"/>
+  <polygon points="184.0,158.0 177.0,161.8 177.0,154.2" fill="#2e7d32"/>
+  <circle cx="150.0" cy="158.0" r="4" fill="#2e7d32"/>
+  <line x1="206.0" y1="158.0" x2="234.0" y2="158.0" stroke="#2e7d32" stroke-width="1.6"/>
+  <polygon points="234.0,158.0 227.0,161.8 227.0,154.2" fill="#2e7d32"/>
+  <circle cx="200.0" cy="158.0" r="4" fill="#2e7d32"/>
+  <line x1="256.0" y1="158.0" x2="284.0" y2="158.0" stroke="#2e7d32" stroke-width="1.6"/>
+  <polygon points="284.0,158.0 277.0,161.8 277.0,154.2" fill="#2e7d32"/>
+  <circle cx="250.0" cy="158.0" r="4" fill="#2e7d32"/>
+  <line x1="306.0" y1="158.0" x2="334.0" y2="158.0" stroke="#2e7d32" stroke-width="1.6"/>
+  <polygon points="334.0,158.0 327.0,161.8 327.0,154.2" fill="#2e7d32"/>
+  <circle cx="300.0" cy="158.0" r="4" fill="#2e7d32"/>
+  <circle cx="350.0" cy="158.0" r="4" fill="#2e7d32"/>
+  <text x="150.0" y="180.0" text-anchor="middle" fill="#10233f" font-size="9" font-family="DejaVu Sans Mono,monospace">a0</text>
+  <text x="200.0" y="180.0" text-anchor="middle" fill="#10233f" font-size="9" font-family="DejaVu Sans Mono,monospace">a1</text>
+  <text x="250.0" y="180.0" text-anchor="middle" fill="#10233f" font-size="9" font-family="DejaVu Sans Mono,monospace">a2</text>
+  <text x="300.0" y="180.0" text-anchor="middle" fill="#10233f" font-size="9" font-family="DejaVu Sans Mono,monospace">a3</text>
+  <text x="350.0" y="180.0" text-anchor="middle" fill="#10233f" font-size="9" font-family="DejaVu Sans Mono,monospace">a4</text>
+  <text x="366.0" y="162.0" text-anchor="start" fill="#2e7d32" font-size="10">Nachbaradressen, der Reihe nach (RÄUMLICH)</text>
+</svg>
 
 Lokalität ist der ganze Grund, warum ein **kleiner, schneller** Speicher (der Cache)
 den Großteil der Zugriffe abfangen kann, obwohl er nur einen winzigen Bruchteil des
@@ -125,20 +156,29 @@ dessen Nachbarn automatisch mit – und sind beim nächsten Zugriff schon da.
 
 📐 **Diagramm – der Kerngedanke:**
 
-```
-   CPU  ──"will Adresse A"──►  ┌──────── CACHE ────────┐
-                              │  schnell, klein (SRAM) │
-                              │  hält ganze Cache-Lines│
-                              └───────────┬────────────┘
-                              Hit? ────────┤
-                           ja │            │ nein (Miss)
-                 ◄─ Daten ────┘            ▼
-                                   ┌─── HAUPTSPEICHER ───┐
-                                   │   langsam, groß     │
-                                   │   (DRAM)            │
-                                   └─────────────────────┘
-                              Line laden ◄──┘  (und im Cache ablegen)
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 320" font-family="DejaVu Sans, Arial" font-size="12">
+  <rect x="40.0" y="130.0" width="90.0" height="50.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="85.0" y="160.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">CPU</text>
+  <rect x="250.0" y="70.0" width="240.0" height="110.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="370.0" y="96.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">CACHE</text>
+  <text x="370.0" y="116.0" text-anchor="middle" fill="#10233f" font-size="10">schnell, klein (SRAM)</text>
+  <text x="370.0" y="134.0" text-anchor="middle" fill="#10233f" font-size="10">hält ganze Cache-Lines</text>
+  <line x1="130.0" y1="148.0" x2="250.0" y2="120.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="250.0,120.0 244.0,125.3 242.3,117.9" fill="#3a5a8c"/>
+  <text x="190.0" y="112.0" text-anchor="middle" fill="#10233f" font-size="9">will Adresse A</text>
+  <line x1="250.0" y1="150.0" x2="130.0" y2="166.0" stroke="#2e7d32" stroke-width="1.6"/>
+  <polygon points="130.0,166.0 136.5,161.3 137.5,168.9" fill="#2e7d32"/>
+  <text x="190.0" y="182.0" text-anchor="middle" fill="#2e7d32" font-size="9">Hit: schnell zurück</text>
+  <rect x="250.0" y="250.0" width="240.0" height="56.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="370.0" y="275.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">HAUPTSPEICHER</text>
+  <text x="370.0" y="293.0" text-anchor="middle" fill="#10233f" font-size="10">langsam, groß (DRAM)</text>
+  <line x1="340.0" y1="180.0" x2="340.0" y2="250.0" stroke="#b23b3b" stroke-width="1.6"/>
+  <polygon points="340.0,250.0 336.2,243.0 343.8,243.0" fill="#b23b3b"/>
+  <text x="348.0" y="218.0" text-anchor="start" fill="#b23b3b" font-size="9">Miss: Line holen</text>
+  <line x1="410.0" y1="250.0" x2="410.0" y2="180.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="410.0,180.0 413.8,187.0 406.2,187.0" fill="#3a5a8c"/>
+  <text x="418.0" y="218.0" text-anchor="start" fill="#10233f" font-size="9">Line ablegen</text>
+</svg>
 
 Der **Nutzen** eines Caches ist die *mittlere* Zugriffszeit. Mit Trefferquote `h`
 (Anteil Hits), Hit-Zeit `t_hit` und Miss-Strafe `t_miss` gilt grob:
@@ -181,14 +221,21 @@ Für das Nachschlagen zerlegt die Hardware die Adresse in **drei Felder**:
 
 📐 **Diagramm – Adresszerlegung (direct-mapped, Beispiel 32-Byte-Lines):**
 
-```
-        31                  10 9        5 4        0
-       ┌──────────────────────┬──────────┬──────────┐
-       │        Tag           │  Index   │  Offset  │
-       └──────────────────────┴──────────┴──────────┘
-          "welcher Block?"      "welche     "welches Byte
-                                 Line?"       in der Line?"
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 140" font-family="DejaVu Sans, Arial" font-size="12">
+  <text x="70.0" y="44.0" text-anchor="middle" fill="#3a5a8c" font-size="9">31</text>
+  <text x="406.9" y="44.0" text-anchor="middle" fill="#3a5a8c" font-size="9">10|9</text>
+  <text x="483.4" y="44.0" text-anchor="middle" fill="#3a5a8c" font-size="9">5|4</text>
+  <text x="560.0" y="44.0" text-anchor="middle" fill="#3a5a8c" font-size="9">0</text>
+  <rect x="70.0" y="50.0" width="336.9" height="40.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="238.4" y="75.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">Tag</text>
+  <text x="238.4" y="108.0" text-anchor="middle" fill="#10233f" font-size="9">obere Bits: welcher Block?</text>
+  <rect x="406.9" y="50.0" width="76.6" height="40.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="445.2" y="75.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">Index</text>
+  <text x="445.2" y="108.0" text-anchor="middle" fill="#10233f" font-size="9">mittlere: welche Line / welcher Satz?</text>
+  <rect x="483.4" y="50.0" width="76.6" height="40.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="521.7" y="75.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">Offset</text>
+  <text x="521.7" y="108.0" text-anchor="middle" fill="#10233f" font-size="9">untere: welches Byte in der Line?</text>
+</svg>
 
 ### Ein kleines Beispiel (direct-mapped)
 
@@ -215,16 +262,44 @@ So läuft ein Zugriff im direct-mapped Cache intern ab:
 
 📐 **Diagramm – Cache-Lookup (direct-mapped):**
 
-```mermaid
-graph TD
-    A["CPU-Adresse"] --> B["in Tag / Index / Offset zerlegen"]
-    B --> C["Line[Index] auslesen:<br/>Valid-Bit, gespeicherter Tag, Daten"]
-    C --> D{"Valid = 1<br/>UND<br/>Tag stimmt?"}
-    D -->|"ja = HIT"| E["Byte per Offset<br/>auswählen → an CPU"]
-    D -->|"nein = MISS"| F["ganze Line aus<br/>Hauptspeicher holen"]
-    F --> G["Line speichern:<br/>Daten, Tag, Valid=1"]
-    G --> E
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 456" font-family="DejaVu Sans, Arial" font-size="12">
+  <rect x="240.0" y="20.0" width="200.0" height="38.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="340.0" y="43.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">CPU-Adresse</text>
+  <line x1="340.0" y1="58.0" x2="340.0" y2="76.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="340.0,76.0 336.2,69.0 343.8,69.0" fill="#3a5a8c"/>
+  <rect x="220.0" y="78.0" width="240.0" height="38.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="340.0" y="101.0" text-anchor="middle" fill="#10233f" font-size="12">in Tag / Index / Offset zerlegen</text>
+  <line x1="340.0" y1="116.0" x2="340.0" y2="134.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="340.0,134.0 336.2,127.0 343.8,127.0" fill="#3a5a8c"/>
+  <rect x="200.0" y="136.0" width="280.0" height="48.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="340.0" y="158.0" text-anchor="middle" fill="#10233f" font-size="12">Line[Index] auslesen:</text>
+  <text x="340.0" y="174.0" text-anchor="middle" fill="#10233f" font-size="10">Valid-Bit, gespeicherter Tag, Daten</text>
+  <line x1="340.0" y1="184.0" x2="340.0" y2="206.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="340.0,206.0 336.2,199.0 343.8,199.0" fill="#3a5a8c"/>
+  <polygon points="340.0,206.0 470.0,252.0 340.0,298.0 210.0,252.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="340.0" y="248.0" text-anchor="middle" fill="#10233f" font-size="11">Valid = 1 UND</text>
+  <text x="340.0" y="264.0" text-anchor="middle" fill="#10233f" font-size="11">Tag stimmt?</text>
+  <line x1="210.0" y1="252.0" x2="120.0" y2="320.0" stroke="#2e7d32" stroke-width="1.6"/>
+  <polygon points="120.0,320.0 123.3,312.7 127.9,318.8" fill="#2e7d32"/>
+  <text x="150.0" y="290.0" text-anchor="middle" fill="#2e7d32" font-size="10">ja = HIT</text>
+  <line x1="470.0" y1="252.0" x2="540.0" y2="320.0" stroke="#b23b3b" stroke-width="1.6"/>
+  <polygon points="540.0,320.0 532.3,317.9 537.6,312.4" fill="#b23b3b"/>
+  <text x="520.0" y="290.0" text-anchor="middle" fill="#b23b3b" font-size="10">nein = MISS</text>
+  <rect x="30.0" y="322.0" width="200.0" height="48.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="130.0" y="344.0" text-anchor="middle" fill="#10233f" font-size="12">Byte per Offset</text>
+  <text x="130.0" y="360.0" text-anchor="middle" fill="#10233f" font-size="10">auswählen &#8594; an CPU</text>
+  <rect x="430.0" y="322.0" width="220.0" height="48.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="540.0" y="344.0" text-anchor="middle" fill="#10233f" font-size="12">ganze Line aus</text>
+  <text x="540.0" y="360.0" text-anchor="middle" fill="#10233f" font-size="10">Hauptspeicher holen</text>
+  <line x1="540.0" y1="370.0" x2="540.0" y2="392.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="540.0,392.0 536.2,385.0 543.8,385.0" fill="#3a5a8c"/>
+  <rect x="430.0" y="394.0" width="220.0" height="46.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="540.0" y="415.0" text-anchor="middle" fill="#10233f" font-size="12">Line speichern:</text>
+  <text x="540.0" y="431.0" text-anchor="middle" fill="#10233f" font-size="10">Daten, Tag, Valid=1</text>
+  <path d="M430,417 L250,417 L250,360 L230,352" fill="none" stroke="#3a5a8c" stroke-width="1.6"/>
+  <line x1="248.0" y1="356.0" x2="230.0" y2="348.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="230.0,348.0 238.0,347.3 234.9,354.4" fill="#3a5a8c"/>
+</svg>
 
 Zu jeder Line gehören also nicht nur die Daten, sondern auch **Verwaltungsbits**:
 
@@ -247,12 +322,33 @@ ein Wort im Cache – wann landet die Änderung im Hauptspeicher? Zwei Strategie
 
 📐 **Diagramm – der Unterschied:**
 
-```
-   WRITE-THROUGH:   CPU ─► [Cache] ─────► [Hauptspeicher]   (jedes Mal beides)
-
-   WRITE-BACK:      CPU ─► [Cache (dirty)]   ...   Hauptspeicher wartet
-                                   └──► [Hauptspeicher]  erst beim Verdrängen
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 240" font-family="DejaVu Sans, Arial" font-size="12">
+  <text x="40.0" y="48.0" text-anchor="start" fill="#1a3a6b" font-size="12" font-weight="bold">WRITE-THROUGH</text>
+  <rect x="40.0" y="58.0" width="70.0" height="40.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="75.0" y="83.0" text-anchor="middle" fill="#10233f" font-size="12">CPU</text>
+  <line x1="110.0" y1="78.0" x2="158.0" y2="78.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="158.0,78.0 151.0,81.8 151.0,74.2" fill="#3a5a8c"/>
+  <rect x="160.0" y="58.0" width="90.0" height="40.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="205.0" y="83.0" text-anchor="middle" fill="#10233f" font-size="12">Cache</text>
+  <line x1="250.0" y1="78.0" x2="298.0" y2="78.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="298.0,78.0 291.0,81.8 291.0,74.2" fill="#3a5a8c"/>
+  <rect x="300.0" y="58.0" width="150.0" height="40.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="375.0" y="83.0" text-anchor="middle" fill="#10233f" font-size="12">Hauptspeicher</text>
+  <text x="466.0" y="82.0" text-anchor="start" fill="#3a5a8c" font-size="10">jedes Mal beides sofort</text>
+  <text x="40.0" y="148.0" text-anchor="start" fill="#1a3a6b" font-size="12" font-weight="bold">WRITE-BACK</text>
+  <rect x="40.0" y="158.0" width="70.0" height="40.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="75.0" y="183.0" text-anchor="middle" fill="#10233f" font-size="12">CPU</text>
+  <line x1="110.0" y1="178.0" x2="158.0" y2="178.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="158.0,178.0 151.0,181.8 151.0,174.2" fill="#3a5a8c"/>
+  <rect x="160.0" y="158.0" width="120.0" height="40.0" fill="#f2f6fc" stroke="#b23b3b" stroke-width="1.8"/>
+  <text x="220.0" y="183.0" text-anchor="middle" fill="#b23b3b" font-size="12">Cache (dirty)</text>
+  <line x1="280.0" y1="178.0" x2="338.0" y2="178.0" stroke="#3a5a8c" stroke-width="1.6" stroke-dasharray="5,4"/>
+  <polygon points="338.0,178.0 331.0,181.8 331.0,174.2" fill="#3a5a8c"/>
+  <rect x="340.0" y="158.0" width="150.0" height="40.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="415.0" y="183.0" text-anchor="middle" fill="#10233f" font-size="12">Hauptspeicher</text>
+  <text x="310.0" y="215.0" text-anchor="middle" fill="#b23b3b" font-size="9">erst beim Verdrängen</text>
+  <text x="506.0" y="182.0" text-anchor="start" fill="#3a5a8c" font-size="10">wenig Bus-Verkehr</text>
+</svg>
 
 Write-Back ist in modernen CPUs der Normalfall (wegen des geringeren Verkehrs). Dazu
 gehört das **Dirty-Bit** pro Line: Es merkt sich, ob die Line *verändert* wurde. Nur
@@ -287,17 +383,33 @@ braucht man erst ab 2-fach Assoziativität, wo es mehrere Kandidaten gibt.
 
 📐 **Diagramm – LRU in einem 4-fach-Satz:**
 
-```
-   Satz (4 Lines), geordnet nach letzter Nutzung:
-
-   zuletzt benutzt  ──────────────────►  am längsten ungenutzt
-      [ C ]      [ A ]      [ D ]      [ B ]
-                                         ▲
-                                         └─ bei Bedarf: DIESE fliegt raus (LRU)
-
-   Nach Zugriff auf B rutscht B ganz nach vorn:
-      [ B ]      [ C ]      [ A ]      [ D ]
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 240" font-family="DejaVu Sans, Arial" font-size="12">
+  <text x="340.0" y="28.0" text-anchor="middle" fill="#10233f" font-size="11">Satz (4 Lines), geordnet nach letzter Nutzung</text>
+  <text x="120.0" y="52.0" text-anchor="start" fill="#3a5a8c" font-size="10">zuletzt benutzt</text>
+  <text x="620.0" y="52.0" text-anchor="end" fill="#3a5a8c" font-size="10">am längsten ungenutzt</text>
+  <line x1="90.0" y1="60.0" x2="630.0" y2="60.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="630.0,60.0 623.0,63.8 623.0,56.2" fill="#3a5a8c"/>
+  <rect x="110.0" y="74.0" width="100.0" height="44.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="160.0" y="102.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">C</text>
+  <rect x="250.0" y="74.0" width="100.0" height="44.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="300.0" y="102.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">A</text>
+  <rect x="390.0" y="74.0" width="100.0" height="44.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="440.0" y="102.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">D</text>
+  <rect x="530.0" y="74.0" width="100.0" height="44.0" fill="#f2f6fc" stroke="#b23b3b" stroke-width="1.8"/>
+  <text x="580.0" y="102.0" text-anchor="middle" fill="#b23b3b" font-size="12" font-weight="bold">B</text>
+  <text x="580.0" y="138.0" text-anchor="end" fill="#b23b3b" font-size="10">bei Bedarf: diese raus (LRU)</text>
+  <line x1="580.0" y1="134.0" x2="580.0" y2="120.0" stroke="#b23b3b" stroke-width="1.6"/>
+  <polygon points="580.0,120.0 583.8,127.0 576.2,127.0" fill="#b23b3b"/>
+  <text x="340.0" y="170.0" text-anchor="middle" fill="#10233f" font-size="11">Nach Zugriff auf B rutscht B ganz nach vorn:</text>
+  <rect x="110.0" y="182.0" width="100.0" height="44.0" fill="#eaf0fa" stroke="#2e7d32" stroke-width="1.8"/>
+  <text x="160.0" y="210.0" text-anchor="middle" fill="#2e7d32" font-size="12" font-weight="bold">B</text>
+  <rect x="250.0" y="182.0" width="100.0" height="44.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="300.0" y="210.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">C</text>
+  <rect x="390.0" y="182.0" width="100.0" height="44.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="440.0" y="210.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">A</text>
+  <rect x="530.0" y="182.0" width="100.0" height="44.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="580.0" y="210.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">D</text>
+</svg>
 
 ## G9.8 Die Speicherhierarchie als Ganzes
 
@@ -313,23 +425,42 @@ ausgelagerten Teils des Hauptspeichers.
 
 📐 **Diagramm – die Hierarchie-Pyramide (mit Größenordnungen):**
 
-```
-                     ▲ schneller, kleiner, teurer / Bit
-                    ╱ ╲
-                   ╱Reg╲        32 Register     < 1 ns      (im Rechenwerk)
-                  ╱─────╲
-                 ╱  L1   ╲      ~32–64 KB       ~1 ns       (pro Kern)
-                ╱─────────╲
-               ╱    L2     ╲    ~256 KB–1 MB    ~4 ns       (pro Kern)
-              ╱─────────────╲
-             ╱      L3       ╲  ~8–32 MB        ~15 ns      (geteilt)
-            ╱─────────────────╲
-           ╱   Hauptspeicher   ╲ ~8–64 GB       ~80 ns      (DRAM)
-          ╱─────────────────────╲
-         ╱    SSD / Festplatte    ╲ ~TB          ~50 µs–10 ms
-        ╱───────────────────────────╲
-                     ▼ langsamer, größer, billiger / Bit
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 376" font-family="DejaVu Sans, Arial" font-size="12">
+  <polygon points="250.0,30.0 242.0,46.0 258.0,46.0" fill="#b23b3b"/>
+  <text x="250.0" y="22.0" text-anchor="middle" fill="#b23b3b" font-size="12">schneller, kleiner, teurer / Bit</text>
+  <polygon points="250.0,48.0 218.0,87.0 282.0,87.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="250.0" y="72.0" text-anchor="middle" fill="#10233f" font-size="11">Register</text>
+  <line x1="270.0" y1="68.0" x2="455.0" y2="68.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <circle cx="270.0" cy="68.0" r="3" fill="#3a5a8c"/>
+  <text x="460.0" y="72.0" text-anchor="start" fill="#10233f" font-size="10">32 Register  &#183;  unter 1 ns  &#183;  (im Rechenwerk)</text>
+  <polygon points="218.0,89.0 282.0,89.0 313.0,133.0 187.0,133.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="250.0" y="114.0" text-anchor="middle" fill="#10233f" font-size="11">L1</text>
+  <line x1="298.0" y1="110.0" x2="455.0" y2="110.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <circle cx="298.0" cy="110.0" r="3" fill="#3a5a8c"/>
+  <text x="460.0" y="114.0" text-anchor="start" fill="#10233f" font-size="10">~32&#8211;64 KB  &#183;  ~1 ns  &#183;  (pro Kern)</text>
+  <polygon points="187.0,135.0 313.0,135.0 345.0,180.0 155.0,180.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="250.0" y="160.0" text-anchor="middle" fill="#10233f" font-size="11">L2</text>
+  <line x1="329.0" y1="156.0" x2="455.0" y2="156.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <circle cx="329.0" cy="156.0" r="3" fill="#3a5a8c"/>
+  <text x="460.0" y="160.0" text-anchor="start" fill="#10233f" font-size="10">~256 KB&#8211;1 MB  &#183;  ~4 ns  &#183;  (pro Kern)</text>
+  <polygon points="155.0,182.0 345.0,182.0 377.0,227.0 123.0,227.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="250.0" y="206.0" text-anchor="middle" fill="#10233f" font-size="11">L3</text>
+  <line x1="361.0" y1="202.0" x2="455.0" y2="202.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <circle cx="361.0" cy="202.0" r="3" fill="#3a5a8c"/>
+  <text x="460.0" y="206.0" text-anchor="start" fill="#10233f" font-size="10">~8&#8211;32 MB  &#183;  ~15 ns  &#183;  (geteilt)</text>
+  <polygon points="123.0,229.0 377.0,229.0 408.0,273.0 92.0,273.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="250.0" y="253.0" text-anchor="middle" fill="#10233f" font-size="11">Hauptspeicher</text>
+  <line x1="393.0" y1="249.0" x2="455.0" y2="249.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <circle cx="393.0" cy="249.0" r="3" fill="#3a5a8c"/>
+  <text x="460.0" y="253.0" text-anchor="start" fill="#10233f" font-size="10">~8&#8211;64 GB  &#183;  ~80 ns  &#183;  (DRAM)</text>
+  <polygon points="92.0,275.0 408.0,275.0 440.0,320.0 60.0,320.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="250.0" y="300.0" text-anchor="middle" fill="#10233f" font-size="11">SSD / Festplatte</text>
+  <line x1="424.0" y1="296.0" x2="455.0" y2="296.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <circle cx="424.0" cy="296.0" r="3" fill="#3a5a8c"/>
+  <text x="460.0" y="300.0" text-anchor="start" fill="#10233f" font-size="10">~TB  &#183;  ~50 µs&#8211;10 ms</text>
+  <polygon points="250.0,338.0 242.0,322.0 258.0,322.0" fill="#2e7d32"/>
+  <text x="250.0" y="356.0" text-anchor="middle" fill="#2e7d32" font-size="12">langsamer, größer, billiger / Bit</text>
+</svg>
 
 💡 **Die Hierarchie ist eine Illusionsmaschine.** Für den Programmierer *sieht* es
 aus, als gäbe es einen einzigen, riesigen Speicher, der fast so schnell ist wie der
@@ -346,14 +477,35 @@ Speicherzugriff (Load/Store) geht **direkt** an den Speicher – an das On-Chip-
 oder, für den großen Adressbereich, an das SDRAM über unseren eigenen Controller
 ([Kapitel 13](13-sdram.md)).
 
-```
-   ┌──── Echte CPU (mit Caches) ────┐      ┌──── Unser Kern ────┐
-   │                                │      │                    │
-   │  Kern ─► L1 ─► L2 ─► DRAM      │      │  Kern ──────► BRAM │
-   │          (meist Hit, schnell)  │      │          / SDRAM   │
-   │                                │      │   jeder Zugriff voll│
-   └────────────────────────────────┘      └────────────────────┘
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 240" font-family="DejaVu Sans, Arial" font-size="12">
+  <rect x="30.0" y="40.0" width="300.0" height="170.0" fill="none" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="180.0" y="62.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">Echte CPU (mit Caches)</text>
+  <rect x="45.0" y="110.0" width="60.0" height="36.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="75.0" y="133.0" text-anchor="middle" fill="#10233f" font-size="11">Kern</text>
+  <rect x="120.0" y="110.0" width="45.0" height="36.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="142.5" y="133.0" text-anchor="middle" fill="#10233f" font-size="11">L1</text>
+  <line x1="105.0" y1="128.0" x2="120.0" y2="128.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="120.0,128.0 113.0,131.8 113.0,124.2" fill="#3a5a8c"/>
+  <rect x="185.0" y="110.0" width="45.0" height="36.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="207.5" y="133.0" text-anchor="middle" fill="#10233f" font-size="11">L2</text>
+  <line x1="165.0" y1="128.0" x2="185.0" y2="128.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="185.0,128.0 178.0,131.8 178.0,124.2" fill="#3a5a8c"/>
+  <rect x="250.0" y="110.0" width="70.0" height="36.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="285.0" y="133.0" text-anchor="middle" fill="#10233f" font-size="11">DRAM</text>
+  <line x1="230.0" y1="128.0" x2="250.0" y2="128.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="250.0,128.0 243.0,131.8 243.0,124.2" fill="#3a5a8c"/>
+  <text x="180.0" y="172.0" text-anchor="middle" fill="#2e7d32" font-size="10">meist Hit, schnell</text>
+  <rect x="350.0" y="40.0" width="300.0" height="170.0" fill="none" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="500.0" y="62.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">Unser Kern</text>
+  <rect x="378.0" y="112.0" width="70.0" height="36.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="413.0" y="135.0" text-anchor="middle" fill="#10233f" font-size="11">Kern</text>
+  <line x1="448.0" y1="130.0" x2="518.0" y2="130.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="518.0,130.0 511.0,133.8 511.0,126.2" fill="#3a5a8c"/>
+  <rect x="520.0" y="106.0" width="110.0" height="48.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.3"/>
+  <text x="575.0" y="126.0" text-anchor="middle" fill="#10233f" font-size="11">BRAM / SDRAM</text>
+  <text x="575.0" y="144.0" text-anchor="middle" fill="#10233f" font-size="9">(kein Cache)</text>
+  <text x="500.0" y="180.0" text-anchor="middle" fill="#b23b3b" font-size="10">jeder Zugriff zahlt die volle Latenz</text>
+</svg>
 
 Das hat klare **Konsequenzen** – ehrlich benannt:
 
@@ -383,14 +535,29 @@ dafür, wie das Weglassen des Caches das System *vereinfacht*, nicht nur verlang
 
 📐 **Ausblick – wo ein Cache ansetzen würde:**
 
-```
-   Heute:   Fetch ──────────────────────────► SDRAM   (voll, jeder Befehl)
-
-   Mit I-Cache (mögliche Erweiterung):
-            Fetch ─► [ I-Cache ] ─(Miss)─► SDRAM
-                      meist Hit ↑
-                      (Schleifen laufen aus dem schnellen Cache)
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 210" font-family="DejaVu Sans, Arial" font-size="12">
+  <text x="40.0" y="36.0" text-anchor="start" fill="#10233f" font-size="12" font-weight="bold">Heute:</text>
+  <rect x="60.0" y="44.0" width="90.0" height="40.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="105.0" y="69.0" text-anchor="middle" fill="#10233f" font-size="12">Fetch</text>
+  <line x1="150.0" y1="64.0" x2="418.0" y2="64.0" stroke="#b23b3b" stroke-width="1.6"/>
+  <polygon points="418.0,64.0 411.0,67.8 411.0,60.2" fill="#b23b3b"/>
+  <text x="284.0" y="54.0" text-anchor="middle" fill="#b23b3b" font-size="10">voll &#8211; jeder Befehl</text>
+  <rect x="420.0" y="44.0" width="120.0" height="40.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="480.0" y="69.0" text-anchor="middle" fill="#10233f" font-size="12">SDRAM</text>
+  <text x="40.0" y="128.0" text-anchor="start" fill="#10233f" font-size="12" font-weight="bold">Mit I-Cache:</text>
+  <rect x="60.0" y="136.0" width="90.0" height="40.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="105.0" y="161.0" text-anchor="middle" fill="#10233f" font-size="12">Fetch</text>
+  <line x1="150.0" y1="156.0" x2="228.0" y2="156.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="228.0,156.0 221.0,159.8 221.0,152.2" fill="#3a5a8c"/>
+  <rect x="230.0" y="136.0" width="120.0" height="40.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="290.0" y="161.0" text-anchor="middle" fill="#10233f" font-size="12">I-Cache</text>
+  <text x="290.0" y="126.0" text-anchor="middle" fill="#2e7d32" font-size="10">meist Hit (Schleifen)</text>
+  <line x1="350.0" y1="156.0" x2="478.0" y2="156.0" stroke="#b23b3b" stroke-width="1.6"/>
+  <polygon points="478.0,156.0 471.0,159.8 471.0,152.2" fill="#b23b3b"/>
+  <text x="414.0" y="146.0" text-anchor="middle" fill="#b23b3b" font-size="10">Miss</text>
+  <rect x="480.0" y="136.0" width="120.0" height="40.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="540.0" y="161.0" text-anchor="middle" fill="#10233f" font-size="12">SDRAM</text>
+</svg>
 
 Der naheliegendste erste Schritt wäre ein kleiner **Instruction-Cache (I-Cache)**.
 Gerade Schleifen – wo dieselben wenigen Befehle tausendfach aus dem SDRAM geholt

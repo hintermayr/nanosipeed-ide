@@ -73,20 +73,30 @@ graph TB
 
 Zum Vergleich die Harvard-Variante mit zwei getrennten Pfaden:
 
-```
-   HARVARD                              VON NEUMANN
-
-   ┌─────────┐   Befehlsbus             ┌─────────┐
-   │ Befehls-│◄────────────┐            │  CPU    │
-   │ speicher│             │            └────┬────┘
-   └─────────┘          ┌──┴──┐              │  EIN Bus
-                        │ CPU │              │
-   ┌─────────┐          └──┬──┘         ┌────┴─────────┐
-   │  Daten- │◄────────────┘            │ Speicher     │
-   │ speicher│   Datenbus               │ Code + Daten │
-   └─────────┘                          └──────────────┘
-   zwei Busse → gleichzeitig            ein Bus → nacheinander
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 230" font-family="DejaVu Sans, Arial" font-size="12">
+  <text x="150" y="22" text-anchor="middle" fill="#10233f" font-size="13">Harvard</text>
+  <rect x="20" y="40" width="110" height="40" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="75" y="64" text-anchor="middle" fill="#10233f">Befehlsspeicher</text>
+  <rect x="20" y="150" width="110" height="40" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="75" y="174" text-anchor="middle" fill="#10233f">Datenspeicher</text>
+  <rect x="200" y="95" width="80" height="40" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="240" y="119" text-anchor="middle" fill="#10233f">CPU</text>
+  <line x1="130" y1="60" x2="200" y2="105" stroke="#3a5a8c" stroke-width="1.8"/>
+  <line x1="130" y1="170" x2="200" y2="125" stroke="#3a5a8c" stroke-width="1.8"/>
+  <text x="138" y="78" fill="#10233f" font-size="11">Befehlsbus</text>
+  <text x="138" y="160" fill="#10233f" font-size="11">Datenbus</text>
+  <text x="150" y="214" text-anchor="middle" fill="#2e7d32" font-size="11">zwei Busse &#8594; gleichzeitig</text>
+  <line x1="330" y1="20" x2="330" y2="210" stroke="#dbe3f0" stroke-width="1.5"/>
+  <text x="500" y="22" text-anchor="middle" fill="#10233f" font-size="13">Von Neumann</text>
+  <rect x="460" y="40" width="80" height="40" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="500" y="64" text-anchor="middle" fill="#10233f">CPU</text>
+  <rect x="420" y="150" width="160" height="40" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="500" y="167" text-anchor="middle" fill="#10233f">Speicher</text>
+  <text x="500" y="182" text-anchor="middle" fill="#10233f" font-size="11">Code + Daten</text>
+  <line x1="500" y1="80" x2="500" y2="150" stroke="#3a5a8c" stroke-width="1.8"/>
+  <text x="508" y="118" fill="#10233f" font-size="11">EIN Bus</text>
+  <text x="500" y="214" text-anchor="middle" fill="#b23b3b" font-size="11">ein Bus &#8594; nacheinander</text>
+</svg>
 
 ## G16.3 Vor- und Nachteile – und der Flaschenhals
 

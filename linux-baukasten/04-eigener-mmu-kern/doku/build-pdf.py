@@ -62,8 +62,27 @@ VOLUMES = [
 ]
 
 MERMAID_RE = re.compile(r"```mermaid\n(.*?)\n```", re.DOTALL)
+SVG_RE = re.compile(r"<svg\b.*?</svg>", re.DOTALL | re.IGNORECASE)
+VIEWBOX_RE = re.compile(r'viewBox="0 0 ([0-9.]+) ([0-9.]+)"')
+
+def fix_svg(svg):
+    # Explizite width/height aus der viewBox ergaenzen (sonst skaliert Chrome im
+    # Druck unkontrolliert) – CSS .figure svg skaliert dann responsiv herunter.
+    if re.search(r'<svg\b[^>]*\bwidth=', svg):
+        return svg
+    m = VIEWBOX_RE.search(svg)
+    if not m:
+        return svg
+    w, h = m.group(1), m.group(2)
+    return svg.replace("<svg ", f'<svg width="{w}" height="{h}" ', 1)
 
 def convert(md_text):
+    # 1) Inline-SVG herausnehmen (Markdown wuerde mehrzeiliges SVG in <p> zerreissen)
+    svgs = []
+    def stash_svg(m):
+        svgs.append(fix_svg(m.group(0))); return f"\n\n@@SVG{len(svgs)-1}@@\n\n"
+    md_text = SVG_RE.sub(stash_svg, md_text)
+    # 2) Mermaid-Bloecke herausnehmen
     blocks = []
     def stash(m):
         blocks.append(m.group(1)); return f"\n@@MERMAID{len(blocks)-1}@@\n"
@@ -72,6 +91,9 @@ def convert(md_text):
     for i, b in enumerate(blocks):
         htmlbody = htmlbody.replace(f"<p>@@MERMAID{i}@@</p>",
                                     f'<pre class="mermaid">{html.escape(b)}</pre>')
+    for i, s in enumerate(svgs):
+        fig = f'<div class="figure">{s}</div>'
+        htmlbody = htmlbody.replace(f"<p>@@SVG{i}@@</p>", fig).replace(f"@@SVG{i}@@", fig)
     return htmlbody
 
 def chapter_title(name):
@@ -128,6 +150,9 @@ blockquote { border-left:4px solid #1a3a6b; margin:0.6em 0; padding:2px 10px; ba
       color:#333; break-inside:avoid; page-break-inside:avoid; }
 a { color:#1a3a6b; text-decoration:none; }
 img,svg { max-width:100%; }
+/* Inline-SVG-Abbildungen: zentriert, nicht umbrechen, responsiv skaliert */
+.figure { text-align:center; margin:0.9em 0; break-inside:avoid; page-break-inside:avoid; }
+.figure svg { max-width:100%; height:auto; }
 p img { display:block; margin:0.6em auto; border:1px solid #ccd; border-radius:4px;
         break-inside:avoid; page-break-inside:avoid; }
 /* Titelblatt */

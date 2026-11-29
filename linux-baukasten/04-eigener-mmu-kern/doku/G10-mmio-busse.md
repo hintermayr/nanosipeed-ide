@@ -72,26 +72,56 @@ Gerät auf einen Adressbereich, und die Software greift genau dort zu.
 
 📐 **Diagramm – der 32-Bit-Adressraum unseres SoC (schematisch):**
 
-```
-   0xFFFF_FFFF ┌───────────────────────────────┐
-               │                               │
-               │   SDRAM-Hauptspeicher         │  ← hier läuft später Linux
-               │   (8 MiB, Tang Nano 20K)      │
-   0x8000_0000 ├───────────────────────────────┤  ◄── mem_addr[31] == 1
-               │   ...... Lücke ......          │
-   0x0C00_0000 ├───────────────────────────────┤
-               │   PLIC (ext. Interrupts)      │
-   0x0201_0000 ├───────────────────────────────┤
-               │   CLINT (Timer, Software-IRQ) │
-   0x0200_0014 ├─ UART RX (empfangen) ──────────┤
-   0x0200_000C ├─ UART STAT (Status) ───────────┤   Geräte-Register
-   0x0200_0008 ├─ UART TX (senden) ─────────────┤
-   0x0200_0000 ├─ GPIO / LEDs ──────────────────┤
-               │   ...... Lücke ......          │
-   0x0002_0000 ├───────────────────────────────┤  ◄── mem_addr < BRAM_WORDS*4
-               │   Boot-RAM (BRAM, 128 KiB)     │  ← Firmware startet hier
-   0x0000_0000 └───────────────────────────────┘  ← CPU beginnt nach Reset bei 0
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 375" font-family="DejaVu Sans, Arial" font-size="12">
+  <rect x="105" y="24" width="350" height="58" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="280" y="48" text-anchor="middle" fill="#10233f">SDRAM-Hauptspeicher</text>
+  <text x="280" y="66" text-anchor="middle" fill="#10233f" font-size="11">(8 MiB, Tang Nano 20K)</text>
+
+  <rect x="105" y="82" width="350" height="28" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="280" y="100" text-anchor="middle" fill="#10233f">...... Luecke ......</text>
+
+  <rect x="105" y="110" width="350" height="32" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="280" y="130" text-anchor="middle" fill="#10233f">PLIC (ext. Interrupts)</text>
+
+  <rect x="105" y="142" width="350" height="32" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="280" y="162" text-anchor="middle" fill="#10233f">CLINT (Timer, Software-IRQ)</text>
+
+  <rect x="105" y="174" width="350" height="24" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="280" y="190" text-anchor="middle" fill="#10233f">UART RX (empfangen)</text>
+
+  <rect x="105" y="198" width="350" height="24" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="280" y="214" text-anchor="middle" fill="#10233f">UART STAT (Status)</text>
+
+  <rect x="105" y="222" width="350" height="24" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="280" y="238" text-anchor="middle" fill="#10233f">UART TX (senden)</text>
+
+  <rect x="105" y="246" width="350" height="24" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="280" y="262" text-anchor="middle" fill="#10233f">GPIO / LEDs</text>
+
+  <rect x="105" y="270" width="350" height="28" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="280" y="288" text-anchor="middle" fill="#10233f">...... Luecke ......</text>
+
+  <rect x="105" y="298" width="350" height="50" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="280" y="327" text-anchor="middle" fill="#10233f">Boot-RAM (BRAM, 128 KiB)</text>
+
+  <text x="95" y="28" text-anchor="end" fill="#3a5a8c" font-size="11">0xFFFF_FFFF</text>
+  <text x="95" y="86" text-anchor="end" fill="#3a5a8c" font-size="11">0x8000_0000</text>
+  <text x="95" y="114" text-anchor="end" fill="#3a5a8c" font-size="11">0x0C00_0000</text>
+  <text x="95" y="146" text-anchor="end" fill="#3a5a8c" font-size="11">0x0201_0000</text>
+  <text x="95" y="178" text-anchor="end" fill="#3a5a8c" font-size="11">0x0200_0014</text>
+  <text x="95" y="202" text-anchor="end" fill="#3a5a8c" font-size="11">0x0200_000C</text>
+  <text x="95" y="226" text-anchor="end" fill="#3a5a8c" font-size="11">0x0200_0008</text>
+  <text x="95" y="250" text-anchor="end" fill="#3a5a8c" font-size="11">0x0200_0000</text>
+  <text x="95" y="302" text-anchor="end" fill="#3a5a8c" font-size="11">0x0002_0000</text>
+  <text x="95" y="352" text-anchor="end" fill="#3a5a8c" font-size="11">0x0000_0000</text>
+
+  <text x="465" y="50" fill="#2e7d32" font-size="11">hier laeuft spaeter Linux</text>
+  <text x="465" y="90" fill="#b23b3b" font-size="11">mem_addr[31] == 1</text>
+  <text x="465" y="214" fill="#10233f" font-size="11">Geraete-Register</text>
+  <text x="465" y="306" fill="#b23b3b" font-size="11">mem_addr &lt; BRAM_WORDS*4</text>
+  <text x="465" y="327" fill="#2e7d32" font-size="11">Firmware startet hier</text>
+  <text x="465" y="352" fill="#2e7d32" font-size="11">CPU startet bei 0</text>
+</svg>
 
 Das Besondere an einer Speicherkarte: Das meiste ist **Lücke**. Von 4 GiB
 Adressraum (32 Bit) sind nur ein paar Kilobyte RAM und eine Handvoll
@@ -218,21 +248,39 @@ Master, viele Slaves, ein Handshake pro Zugriff – mehr nicht.
 
 📐 **Diagramm – ein Master, viele Slaves, ein Dekoder:**
 
-```
-           ┌──────────┐
-           │   CPU    │  ◄── der einzige MASTER
-           │ (rv32ima)│
-           └────┬─────┘
-    Adresse ────┤ Daten (rein/raus) ──┐ Steuerung (valid/ready/wstrb)
-                ▼                      │
-        ┌───────────────┐             │
-        │  Adressdekoder │  „wer ist gemeint?"
-        └───┬───┬───┬───┬┘
-            │   │   │   │                 ◄── die SLAVES
-       ┌────▼┐ ┌▼──┐ ┌▼───┐ ┌▼────┐ ┌─────────┐
-       │BRAM │ │UART│ │CLINT│ │PLIC │ │  SDRAM  │
-       └─────┘ └───┘ └────┘ └─────┘ └─────────┘
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 250" font-family="DejaVu Sans, Arial" font-size="12">
+  <rect x="270" y="18" width="120" height="48" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="330" y="38" text-anchor="middle" fill="#10233f">CPU</text>
+  <text x="330" y="55" text-anchor="middle" fill="#10233f" font-size="11">(rv32ima)</text>
+  <text x="400" y="40" fill="#b23b3b" font-size="11">der einzige MASTER</text>
+
+  <line x1="330" y1="66" x2="330" y2="92" stroke="#3a5a8c" stroke-width="1.6"/>
+  <text x="340" y="84" fill="#3a5a8c" font-size="10">Adresse / Daten / Steuerung</text>
+
+  <rect x="240" y="92" width="180" height="40" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="330" y="117" text-anchor="middle" fill="#10233f">Adressdekoder</text>
+  <text x="430" y="117" fill="#10233f" font-size="11">wer ist gemeint?</text>
+
+  <circle cx="330" cy="132" r="3" fill="#3a5a8c"/>
+  <line x1="330" y1="132" x2="75" y2="192" stroke="#3a5a8c" stroke-width="1.6"/>
+  <line x1="330" y1="132" x2="195" y2="192" stroke="#3a5a8c" stroke-width="1.6"/>
+  <line x1="330" y1="132" x2="315" y2="192" stroke="#3a5a8c" stroke-width="1.6"/>
+  <line x1="330" y1="132" x2="435" y2="192" stroke="#3a5a8c" stroke-width="1.6"/>
+  <line x1="330" y1="132" x2="555" y2="192" stroke="#3a5a8c" stroke-width="1.6"/>
+
+  <rect x="30" y="196" width="90" height="40" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="75" y="221" text-anchor="middle" fill="#10233f">BRAM</text>
+  <rect x="150" y="196" width="90" height="40" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="195" y="221" text-anchor="middle" fill="#10233f">UART</text>
+  <rect x="270" y="196" width="90" height="40" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="315" y="221" text-anchor="middle" fill="#10233f">CLINT</text>
+  <rect x="390" y="196" width="90" height="40" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="435" y="221" text-anchor="middle" fill="#10233f">PLIC</text>
+  <rect x="510" y="196" width="90" height="40" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="555" y="221" text-anchor="middle" fill="#10233f">SDRAM</text>
+
+  <text x="650" y="186" text-anchor="end" fill="#b23b3b" font-size="11">die SLAVES</text>
+</svg>
 
 Der **Adressdekoder** ist das Herz dieses Bildes: Er schaut auf die Adressleitungen
 und schaltet den Zugriff zum passenden Slave durch. In Hardware ist das genau der

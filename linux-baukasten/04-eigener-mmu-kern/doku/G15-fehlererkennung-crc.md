@@ -290,19 +290,35 @@ flowchart LR
 
 Dasselbe als ASCII-Schaltbild (die ⊕ sitzen dort, wo das Polynom Terme hat):
 
-```
-             ┌──────────────── Rückführung (feedback) ───────────────┐
-             │                                                        │
-   Daten ──►(⊕)                                                       │
-   (MSB     │                                                         │
-    first)  ▼                                                         │
-          ┌───┐     ┌───┐     ┌───┐                                   │
-          │c0 │─►(⊕)│c1 │────►│c2 │───────────────────────────────────┘
-          └───┘  ▲  └───┘     └───┘  (oberstes Bit speist Rückführung)
-                 │
-                 └── Term x¹ aus G = x³ + x + 1
-          c0 bekommt den Term x⁰ (die Rückführung direkt)
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 470 160" font-family="DejaVu Sans, Arial" font-size="12">
+  <text x="20" y="20" fill="#10233f">CRC-LFSR fuer x&#179; + x + 1 (Galois-Form, MSB zuerst)</text>
+  <polyline points="370,95 410,95 410,45 95,45 95,83" fill="none" stroke="#3a5a8c" stroke-width="1.8"/>
+  <polyline points="192,45 192,83" fill="none" stroke="#3a5a8c" stroke-width="1.8"/>
+  <path d="M95,83 L91,74 L99,74 Z" fill="#3a5a8c"/>
+  <path d="M192,83 L188,74 L196,74 Z" fill="#3a5a8c"/>
+  <text x="252" y="40" fill="#b23b3b" font-size="11">Rueckfuehrung = Bit XOR c2 (MSB)</text>
+  <line x1="20" y1="95" x2="82" y2="95" stroke="#3a5a8c" stroke-width="1.8"/>
+  <text x="20" y="88" fill="#10233f" font-size="11">Daten (MSB)</text>
+  <circle cx="95" cy="95" r="13" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="95" y="100" text-anchor="middle" fill="#10233f">+</text>
+  <line x1="108" y1="95" x2="120" y2="95" stroke="#3a5a8c" stroke-width="1.8"/>
+  <rect x="120" y="80" width="50" height="30" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="145" y="100" text-anchor="middle" fill="#10233f">c0</text>
+  <line x1="170" y1="95" x2="179" y2="95" stroke="#3a5a8c" stroke-width="1.8"/>
+  <circle cx="192" cy="95" r="13" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="192" y="100" text-anchor="middle" fill="#10233f">+</text>
+  <line x1="205" y1="95" x2="220" y2="95" stroke="#3a5a8c" stroke-width="1.8"/>
+  <rect x="220" y="80" width="50" height="30" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="245" y="100" text-anchor="middle" fill="#10233f">c1</text>
+  <line x1="270" y1="95" x2="320" y2="95" stroke="#3a5a8c" stroke-width="1.8"/>
+  <rect x="320" y="80" width="50" height="30" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="345" y="100" text-anchor="middle" fill="#10233f">c2</text>
+  <g fill="#10233f" text-anchor="middle" font-size="11">
+    <text x="145" y="130">Term x&#8304;</text>
+    <text x="192" y="130">Term x&#185;</text>
+    <text x="345" y="130">= MSB</text>
+  </g>
+</svg>
 
 Pro Takt: `feedback = Datenbit XOR c2`; dann alle Flipflops um eins schieben und
 `feedback` an den Tap-Stellen einspeisen. Nach dem letzten Datenbit (plus der

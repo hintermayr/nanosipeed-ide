@@ -49,21 +49,34 @@ undefiniert.
 
 📐 **Diagramm – die Spannungszonen eines 3,3-V-Eingangs:**
 
-```
-   3,3 V ┤██████████████████  ← sicher HIGH (1)
-         │
-   2,4 V ┤·· VOH (Ausgang liefert mind. so viel) ··········
-         │██████████████████
-   2,0 V ┤── VIH ───────────  ← ab hier liest Eingang "1"
-         │▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒
-         │▒▒ VERBOTENE ZONE ▒  ← undefiniert: weder 0 noch 1
-         │▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒
-   0,8 V ┤── VIL ───────────  ← bis hier liest Eingang "0"
-         │██████████████████
-   0,4 V ┤·· VOL (Ausgang bleibt darunter) ················
-         │██████████████████
-   0,0 V ┤██████████████████  ← sicher LOW (0)
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 220" font-family="DejaVu Sans, Arial" font-size="12">
+  <text x="20" y="20" fill="#10233f">Spannungszonen eines 3,3-V-Eingangs (LVCMOS33)</text>
+  <line x1="120" y1="30" x2="120" y2="200" stroke="#1a3a6b" stroke-width="1.5"/>
+  <rect x="120" y="30" width="180" height="67" fill="#2e7d32" opacity="0.15"/>
+  <rect x="120" y="97" width="180" height="62" fill="#b23b3b" opacity="0.18"/>
+  <rect x="120" y="159" width="180" height="41" fill="#2e7d32" opacity="0.15"/>
+  <line x1="120" y1="76" x2="300" y2="76" stroke="#3a5a8c" stroke-width="1.2" stroke-dasharray="5 3"/>
+  <line x1="120" y1="97" x2="300" y2="97" stroke="#3a5a8c" stroke-width="1.8"/>
+  <line x1="120" y1="159" x2="300" y2="159" stroke="#3a5a8c" stroke-width="1.8"/>
+  <line x1="120" y1="179" x2="300" y2="179" stroke="#3a5a8c" stroke-width="1.2" stroke-dasharray="5 3"/>
+  <g fill="#10233f" text-anchor="end" font-size="11">
+    <text x="114" y="34">3,3 V</text>
+    <text x="114" y="80">2,4 V</text>
+    <text x="114" y="101">2,0 V</text>
+    <text x="114" y="163">0,8 V</text>
+    <text x="114" y="183">0,4 V</text>
+    <text x="114" y="203">0,0 V</text>
+  </g>
+  <text x="210" y="66" text-anchor="middle" fill="#2e7d32">sicher HIGH (1)</text>
+  <text x="210" y="132" text-anchor="middle" fill="#b23b3b">VERBOTENE ZONE</text>
+  <text x="210" y="184" text-anchor="middle" fill="#2e7d32">sicher LOW (0)</text>
+  <g fill="#10233f" font-size="11">
+    <text x="310" y="80">VOH &#8211; Ausgang liefert mind. so viel</text>
+    <text x="310" y="101">VIH &#8211; ab hier liest Eingang 1</text>
+    <text x="310" y="163">VIL &#8211; bis hier liest Eingang 0</text>
+    <text x="310" y="183">VOL &#8211; Ausgang bleibt darunter</text>
+  </g>
+</svg>
 
 ## G17.2 Rauschabstand: warum die Lücke Absicht ist
 
@@ -147,16 +160,22 @@ eine Weile in der verbotenen Zone zwischen 0 und 1 hängen, statt sich sofort zu
 entscheiden. Nach kurzer, aber **nicht vorhersagbarer** Zeit kippt er auf einen
 gültigen Wert – auf welchen, ist Zufall.
 
-```
-        Setup/Hold verletzt
-                 │
-   D   ──────────╱──────────   ← ändert sich genau an der Flanke
-                 │
-   clk  ─────────┴────────     ← steigende Flanke
-                 ┌┄┄┄┄┐
-   Q   ──────────┤????├─────   ← metastabil: schwebt, dann kippt es
-                 └┄┄┄┄┘        (0 oder 1? unbestimmt, dauert unbestimmt lang)
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 470 244" font-family="DejaVu Sans, Arial" font-size="11">
+  <line x1="250" y1="24" x2="250" y2="214" stroke="#dbe3f0" stroke-width="1"/>
+  <text x="250" y="18" text-anchor="middle" fill="#b23b3b">Setup/Hold verletzt</text>
+  <text x="20" y="54" fill="#10233f">D</text>
+  <polyline points="60,35 240,35 260,65 420,65" fill="none" stroke="#3a5a8c" stroke-width="1.8"/>
+  <text x="150" y="30" fill="#10233f" font-size="10">aendert sich an der Flanke</text>
+  <text x="20" y="124" fill="#10233f">clk</text>
+  <polyline points="60,135 250,135 250,105 420,105" fill="none" stroke="#3a5a8c" stroke-width="1.8"/>
+  <text x="256" y="100" fill="#10233f" font-size="10">steigende Flanke</text>
+  <text x="20" y="194" fill="#10233f">Q</text>
+  <polyline points="60,205 250,205" fill="none" stroke="#3a5a8c" stroke-width="1.8"/>
+  <rect x="250" y="173" width="60" height="34" fill="none" stroke="#b23b3b" stroke-width="1.5" stroke-dasharray="4 3"/>
+  <text x="280" y="195" text-anchor="middle" fill="#b23b3b">????</text>
+  <polyline points="310,175 420,175" fill="none" stroke="#3a5a8c" stroke-width="1.8"/>
+  <text x="20" y="232" fill="#10233f" font-size="10">metastabil: Q schwebt, dann kippt es (0 oder 1? Dauer unbestimmt)</text>
+</svg>
 
 ⚠️ **Warum das gefährlich ist.** Das Problem ist nicht, dass Q kurz schwebt – das
 Problem ist, dass ein metastabiler Wert an **mehrere** Folge-Flipflops gleichzeitig
@@ -251,16 +270,14 @@ sie zur Ruhe kommen. Für das Auge ist das ein einziger sauberer Druck; für ein
 mit 27 MHz laufenden Eingang sind das **Dutzende** schnell aufeinanderfolgende
 Flanken.
 
-```
-   Mensch drückt EINMAL:
-                    ┌─┐ ┌┐ ┌──────────────────
-   Taster-Pegel  ──┘ └─┘└─┘        (ab hier stabil gedrückt)
-                    └──────┘
-                     prellt ~1..10 ms
-                    │
-   Zählt man Flanken naiv, sieht die Logik: gedrückt, los, gedrückt,
-   los, gedrückt ... – ein einziger Tastendruck wird zu vielen.
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 470 130" font-family="DejaVu Sans, Arial" font-size="11">
+  <text x="20" y="22" fill="#10233f">Ein Tastendruck &#8211; mechanisches Prellen</text>
+  <text x="20" y="58" fill="#10233f">Taster</text>
+  <polyline points="60,80 180,80 180,45 210,45 210,80 235,80 235,45 255,45 255,80 280,80 280,45 420,45" fill="none" stroke="#3a5a8c" stroke-width="1.8"/>
+  <line x1="180" y1="100" x2="280" y2="100" stroke="#b23b3b" stroke-width="1.2"/>
+  <text x="230" y="118" text-anchor="middle" fill="#b23b3b">prellt ~1..10 ms</text>
+  <text x="350" y="38" text-anchor="middle" fill="#2e7d32">ab hier stabil gedrueckt</text>
+</svg>
 
 Der Tang Nano hat **zwei Tasten** (Reset und User-Button, siehe
 [Kapitel 1b](01b-board-detail.md)). In diesem Projekt setzen wir für den Reset
@@ -281,19 +298,22 @@ Signal **lange genug stabil** war. Die typische Zählerlösung:
 
 📐 **Diagramm – Timing eines entprellten Tastereingangs:**
 
-```
-   roh (sync)   ──┐ ┌┐ ┌─┐ ┌───────────────────┐ ┌─┐ ┌──
-                  └─┘└─┘ └─┘                     └─┘ └─┘
-                  │ prellt │  stabil gedrückt    │ prellt │
-
-   Zähler        reset bei jeder Flanke → ...läuft voll... → reset...
-                  ·X·X·X·X·········[voll!]·········X·X·X··
-
-   entprellt    ────────────────────┐              ┌───────
-   (Ausgang)                        └──────────────┘
-                  erst wenn der Zähler das Zeitfenster
-                  ohne neue Flanke durchläuft, schaltet der Ausgang
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 470 190" font-family="DejaVu Sans, Arial" font-size="11">
+  <text x="20" y="20" fill="#10233f">Entprellen: Ausgang schaltet erst nach stabilem Zeitfenster</text>
+  <text x="20" y="54" fill="#10233f">roh</text>
+  <text x="20" y="67" fill="#10233f" font-size="10">(sync)</text>
+  <polyline points="60,65 140,65 140,35 158,35 158,65 176,65 176,35 320,35 320,65 338,65 338,35 356,35 356,65 420,65" fill="none" stroke="#3a5a8c" stroke-width="1.8"/>
+  <text x="150" y="96" text-anchor="middle" fill="#b23b3b" font-size="10">prellt</text>
+  <text x="248" y="30" text-anchor="middle" fill="#2e7d32" font-size="10">stabil gedrueckt</text>
+  <text x="347" y="96" text-anchor="middle" fill="#b23b3b" font-size="10">prellt</text>
+  <text x="20" y="139" fill="#10233f">entprellt</text>
+  <g stroke="#dbe3f0" stroke-width="1">
+    <line x1="210" y1="110" x2="210" y2="162"/>
+    <line x1="390" y1="110" x2="390" y2="162"/>
+  </g>
+  <polyline points="60,150 210,150 210,120 390,120 390,150 420,150" fill="none" stroke="#3a5a8c" stroke-width="1.8"/>
+  <text x="235" y="182" text-anchor="middle" fill="#10233f" font-size="10">Zaehler reset bei jeder Flanke &#183; laeuft er voll, schaltet der Ausgang</text>
+</svg>
 
 Der entprellte Ausgang macht pro echtem Tastendruck **genau eine** saubere Flanke
 – egal wie wild die Kontakte geprellt haben. Erst dieses Signal ist würdig, eine
@@ -319,11 +339,21 @@ Leitungspfade laufen. Ändern sich zwei Eingänge „gleichzeitig", kommt die Ä
 Zeitspanne berechnet die Logik einen **falschen Zwischenwert**, bevor sie sich auf
 das richtige Ergebnis beruhigt.
 
-```
-   A ──┐                         erwarteter Ausgang: konstant 1
-       ├─ Logik ─▶ Y    aber:  Y  ▔▔▔▔▁▁▔▔▔▔   ◄─ kurzer Einbruch = GLITCH
-   B ──┘                                └┘ Pfade verschieden lang
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 470 140" font-family="DejaVu Sans, Arial" font-size="11">
+  <line x1="40" y1="45" x2="90" y2="45" stroke="#3a5a8c" stroke-width="1.8"/>
+  <line x1="40" y1="85" x2="90" y2="85" stroke="#3a5a8c" stroke-width="1.8"/>
+  <text x="34" y="49" text-anchor="end" fill="#10233f">A</text>
+  <text x="34" y="89" text-anchor="end" fill="#10233f">B</text>
+  <rect x="90" y="35" width="90" height="60" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="135" y="69" text-anchor="middle" fill="#10233f">Logik</text>
+  <line x1="180" y1="65" x2="230" y2="65" stroke="#3a5a8c" stroke-width="1.8"/>
+  <path d="M230,61 L241,65 L230,69 Z" fill="#3a5a8c"/>
+  <text x="250" y="69" fill="#10233f">Y</text>
+  <text x="355" y="42" text-anchor="middle" fill="#10233f" font-size="10">erwartet: konstant 1</text>
+  <polyline points="270,55 330,55 330,85 350,85 350,55 440,55" fill="none" stroke="#3a5a8c" stroke-width="1.8"/>
+  <text x="340" y="108" text-anchor="middle" fill="#b23b3b" font-size="10">kurzer Einbruch = GLITCH</text>
+  <text x="340" y="122" text-anchor="middle" fill="#10233f" font-size="10">Pfade verschieden lang</text>
+</svg>
 
 Die gute Nachricht steht schon in G3.9: Im **synchronen Design sind Glitches
 meist harmlos**. Der Ausgang der kombinatorischen Logik wird erst an der nächsten
@@ -365,18 +395,28 @@ UART (Ruhe = 1) und PS/2 erwarten.
 
 📐 **Diagramm – Pull-up gegen schwebenden Eingang:**
 
-```
-      3,3 V
-        │
-       ┌┴┐
-       │ │ Pull-up (hochohmig)
-       └┬┘
-        ├────────────▶ zum Eingang   (Ruhe: wird auf 1 gehalten)
-        │
-       ─┴─  Taster / Open-Drain-Ausgang
-        │   (zieht bei Betätigung auf 0)
-       ─┴─  Masse
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 240" font-family="DejaVu Sans, Arial" font-size="11">
+  <line x1="120" y1="20" x2="220" y2="20" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="170" y="15" text-anchor="middle" fill="#10233f">3,3 V</text>
+  <line x1="170" y1="20" x2="170" y2="45" stroke="#3a5a8c" stroke-width="1.8"/>
+  <polyline points="170,45 160,52 180,59 160,66 180,73 160,80 170,87" fill="none" stroke="#3a5a8c" stroke-width="1.8"/>
+  <text x="195" y="70" fill="#10233f">Pull-up (hochohmig)</text>
+  <line x1="170" y1="87" x2="170" y2="130" stroke="#3a5a8c" stroke-width="1.8"/>
+  <circle cx="170" cy="110" r="3" fill="#1a3a6b"/>
+  <line x1="170" y1="110" x2="300" y2="110" stroke="#3a5a8c" stroke-width="1.8"/>
+  <path d="M300,106 L311,110 L300,114 Z" fill="#3a5a8c"/>
+  <text x="315" y="114" fill="#10233f">zum Eingang</text>
+  <text x="315" y="128" fill="#2e7d32" font-size="10">Ruhe: wird auf 1 gehalten</text>
+  <text x="178" y="148" fill="#10233f" font-size="10">Taster / Open-Drain</text>
+  <line x1="170" y1="130" x2="170" y2="160" stroke="#3a5a8c" stroke-width="1.8"/>
+  <line x1="170" y1="160" x2="192" y2="147" stroke="#3a5a8c" stroke-width="1.8"/>
+  <line x1="170" y1="175" x2="170" y2="195" stroke="#3a5a8c" stroke-width="1.8"/>
+  <text x="200" y="179" fill="#b23b3b" font-size="10">zieht bei Betaetigung auf 0</text>
+  <line x1="150" y1="195" x2="190" y2="195" stroke="#1a3a6b" stroke-width="1.5"/>
+  <line x1="157" y1="201" x2="183" y2="201" stroke="#1a3a6b" stroke-width="1.5"/>
+  <line x1="164" y1="207" x2="176" y2="207" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="170" y="225" text-anchor="middle" fill="#10233f">Masse</text>
+</svg>
 
 ### Open-Drain: viele dürfen auf eine Leitung
 

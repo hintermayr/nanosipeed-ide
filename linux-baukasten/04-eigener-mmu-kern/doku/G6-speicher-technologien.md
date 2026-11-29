@@ -34,25 +34,36 @@ langsam. Jede Schicht puffert die darunterliegende.
 
 📐 **Diagramm – die Speicherpyramide:**
 
-```
-                        ▲ schneller, teurer, kleiner
-                        │
-              ┌─────────────────────┐
-             /   Register (DFFs)     \      ~32 Wörter, 1 Takt,  flüchtig
-            /    im Prozessor selbst  \     → unsere x0..x31 (G4)
-           ├───────────────────────────┤
-          /   SRAM / Block-RAM (BSRAM)  \   KB-Bereich, 1 Takt,  flüchtig
-         /    on-chip im FPGA            \  → unser Boot-RAM (Kap. 14)
-        ├─────────────────────────────────┤
-       /    DRAM / SDRAM                   \ MB..GB, viele Takte, flüchtig
-      /     Hauptspeicher                   \→ unser 8-MB-SDRAM (Kap. 13)
-     ├───────────────────────────────────────┤
-    /    Flash / SSD / SD-Karte               \ GB..TB, langsam, NICHTflüchtig
-   /     Massenspeicher                        \→ Bitstream & Firmware im
-  └─────────────────────────────────────────────┘  SPI-Flash des Boards
-                        │
-                        ▼ größer, billiger, langsamer (und unten: bleibt erhalten)
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 360" font-family="DejaVu Sans, Arial" font-size="12">
+  <polygon points="230.0,30.0 222.0,46.0 238.0,46.0" fill="#b23b3b"/>
+  <text x="230.0" y="22.0" text-anchor="middle" fill="#b23b3b" font-size="12">schneller &#183; teurer &#183; kleiner</text>
+  <polygon points="230.0,48.0 190.0,104.0 270.0,104.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <polygon points="190.0,106.0 270.0,106.0 312.0,162.0 148.0,162.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <polygon points="148.0,164.0 312.0,164.0 354.0,220.0 106.0,220.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <polygon points="106.0,222.0 354.0,222.0 398.0,282.0 62.0,282.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="230.0" y="92.0" text-anchor="middle" fill="#10233f" font-size="12">Register (DFFs)</text>
+  <text x="230.0" y="140.0" text-anchor="middle" fill="#10233f" font-size="12">SRAM / Block-RAM</text>
+  <text x="230.0" y="196.0" text-anchor="middle" fill="#10233f" font-size="12">DRAM / SDRAM</text>
+  <text x="230.0" y="256.0" text-anchor="middle" fill="#10233f" font-size="12">Flash / SSD / SD-Karte</text>
+  <polygon points="230.0,300.0 222.0,284.0 238.0,284.0" fill="#2e7d32"/>
+  <text x="230.0" y="320.0" text-anchor="middle" fill="#2e7d32" font-size="12">größer &#183; billiger &#183; langsamer &#183; bleibt erhalten</text>
+  <line x1="252.0" y1="76.0" x2="430.0" y2="76.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <circle cx="252.0" cy="76.0" r="3" fill="#3a5a8c"/>
+  <text x="436.0" y="72.0" text-anchor="start" fill="#10233f" font-size="12">~32 Wörter, 1 Takt, flüchtig</text>
+  <text x="436.0" y="88.0" text-anchor="start" fill="#10233f" font-size="11">x0..x31 (G4), im Prozessor</text>
+  <line x1="293.0" y1="134.0" x2="430.0" y2="134.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <circle cx="293.0" cy="134.0" r="3" fill="#3a5a8c"/>
+  <text x="436.0" y="130.0" text-anchor="start" fill="#10233f" font-size="12">KB-Bereich, 1 Takt, flüchtig</text>
+  <text x="436.0" y="146.0" text-anchor="start" fill="#10233f" font-size="11">Boot-RAM im FPGA (Kap. 14)</text>
+  <line x1="335.0" y1="192.0" x2="430.0" y2="192.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <circle cx="335.0" cy="192.0" r="3" fill="#3a5a8c"/>
+  <text x="436.0" y="188.0" text-anchor="start" fill="#10233f" font-size="12">MB..GB, viele Takte, flüchtig</text>
+  <text x="436.0" y="204.0" text-anchor="start" fill="#10233f" font-size="11">8-MB-SDRAM (Kap. 13)</text>
+  <line x1="378.0" y1="252.0" x2="430.0" y2="252.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <circle cx="378.0" cy="252.0" r="3" fill="#3a5a8c"/>
+  <text x="436.0" y="248.0" text-anchor="start" fill="#10233f" font-size="12">GB..TB, langsam, NICHTflüchtig</text>
+  <text x="436.0" y="264.0" text-anchor="start" fill="#2e7d32" font-size="11">Bitstream &amp; Firmware, SPI-Flash</text>
+</svg>
 
 Das entscheidende Muster: **Je weiter oben, desto schneller und teurer pro Bit;
 je weiter unten, desto größer und billiger.** Die obersten drei Schichten sind
@@ -108,27 +119,43 @@ verbinden. Macht in Summe **sechs Transistoren** pro Bit (6T-Zelle).
 
 📐 **Diagramm – die 6T-SRAM-Zelle:**
 
-```
-            Wortleitung (WL) ───────┬──────────────┬───────
-                                    │ (Zugriff)    │ (Zugriff)
-                                 ┌──┴──┐         ┌──┴──┐
-                                 │ M5  │         │ M6  │
-                                 └──┬──┘         └──┬──┘
-                                    │               │
-          ┌─────────────────────────┼───────────────┼───────┐
-          │                         │               │       │
-          │    ┌───────┐          ╔═╧═╗           ╔═╧═╗      │
-          │    │Inv. A │─────────▶║ Q ║           ║ Q̄ ║◀──── │
-          │    │(2 Trans)         ╚═╤═╝           ╚═╤═╝      │
-          │    └───▲───┘            │               │        │
-          │        │   ┌───────┐    │               │        │
-          │        └───┤Inv. B │◀───┘               │        │
-          │            │(2 Trans)◀───────────────────┘        │
-          │            └───────┘   zwei Inverter stützen      │
-          └────────────────────────── einander: Q und Q̄ ─────┘
-                                       bleiben stabil
-        Bitleitung BL ─────────────────┘      └───── Bitleitung BL̄
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 330" font-family="DejaVu Sans, Arial" font-size="12">
+  <line x1="90.0" y1="40.0" x2="560.0" y2="40.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <text x="320.0" y="28.0" text-anchor="middle" fill="#10233f" font-size="12">Wortleitung (WL) &#8211; aktiviert den Zugriff</text>
+  <line x1="200.0" y1="58.0" x2="200.0" y2="40.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <circle cx="200.0" cy="40.0" r="3" fill="#3a5a8c"/>
+  <line x1="440.0" y1="58.0" x2="440.0" y2="40.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <circle cx="440.0" cy="40.0" r="3" fill="#3a5a8c"/>
+  <rect x="172.0" y="58.0" width="56.0" height="34.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="200.0" y="80.0" text-anchor="middle" fill="#10233f" font-size="12">M5</text>
+  <rect x="412.0" y="58.0" width="56.0" height="34.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="440.0" y="80.0" text-anchor="middle" fill="#10233f" font-size="12">M6</text>
+  <line x1="200.0" y1="92.0" x2="200.0" y2="150.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <line x1="440.0" y1="92.0" x2="440.0" y2="150.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <text x="214.0" y="110.0" text-anchor="start" fill="#b23b3b" font-size="12" font-family="DejaVu Sans Mono,monospace">Q</text>
+  <text x="454.0" y="110.0" text-anchor="start" fill="#b23b3b" font-size="12" font-family="DejaVu Sans Mono,monospace">Q&#772;</text>
+  <rect x="150.0" y="150.0" width="120.0" height="56.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="210.0" y="174.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">Inverter A</text>
+  <text x="210.0" y="191.0" text-anchor="middle" fill="#10233f" font-size="10">(2 Transistoren)</text>
+  <rect x="370.0" y="150.0" width="120.0" height="56.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="430.0" y="174.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">Inverter B</text>
+  <text x="430.0" y="191.0" text-anchor="middle" fill="#10233f" font-size="10">(2 Transistoren)</text>
+  <path d="M210,206 L210,248 L440,248 L440,206" fill="none" stroke="#3a5a8c" stroke-width="1.6"/>
+  <line x1="210.0" y1="230.0" x2="210.0" y2="207.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="210.0,207.0 213.8,214.0 206.2,214.0" fill="#3a5a8c"/>
+  <line x1="440.0" y1="230.0" x2="440.0" y2="207.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="440.0,207.0 443.8,214.0 436.2,214.0" fill="#3a5a8c"/>
+  <text x="325.0" y="243.0" text-anchor="middle" fill="#3a5a8c" font-size="10">Rückkopplung</text>
+  <text x="320.0" y="272.0" text-anchor="middle" fill="#10233f" font-size="11">Die Inverter stützen einander: Q und Q&#772; bleiben stabil (kein Refresh)</text>
+  <line x1="90.0" y1="58.0" x2="90.0" y2="300.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <line x1="172.0" y1="75.0" x2="90.0" y2="75.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <circle cx="90.0" cy="75.0" r="3" fill="#3a5a8c"/>
+  <text x="90.0" y="316.0" text-anchor="middle" fill="#10233f" font-size="10">Bitleitung BL</text>
+  <line x1="560.0" y1="58.0" x2="560.0" y2="300.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <line x1="468.0" y1="75.0" x2="560.0" y2="75.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <circle cx="560.0" cy="75.0" r="3" fill="#3a5a8c"/>
+  <text x="560.0" y="316.0" text-anchor="middle" fill="#10233f" font-size="10">Bitleitung Q&#772;L (/BL)</text>
+</svg>
 
 Solange Strom anliegt, halten sich die beiden Inverter gegenseitig: Ist `Q`=1,
 treibt Inverter A `Q̄`=0, und Inverter B treibt `Q`=1 zurück. Das Bit steht „von
@@ -184,25 +211,30 @@ dichteste Hauptspeicher, den die Technik kennt.
 
 📐 **Diagramm – die 1T1C-DRAM-Zelle:**
 
-```
-        Wortleitung (WL) ────────────┐
-                                      │
-                                   ┌──┴──┐
-                                   │  T  │   ein einziger
-                                   │     │   Zugriffs-Transistor
-                                   └──┬──┘
-                                      │
-        Bitleitung (BL) ──────────────┤
-                                      │
-                                    ──┴──
-                                    ─────   Kondensator C
-                                    ──┬──   (speichert die Ladung
-                                      │      = das Bit)
-                                     ─┴─ Masse
-
-        geladen  = logisch 1          leer = logisch 0
-        (nur: die Ladung verrinnt langsam → Refresh nötig!)
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 300" font-family="DejaVu Sans, Arial" font-size="12">
+  <line x1="70.0" y1="45.0" x2="380.0" y2="45.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <text x="225.0" y="33.0" text-anchor="middle" fill="#10233f" font-size="12">Wortleitung (WL)</text>
+  <rect x="200.0" y="65.0" width="70.0" height="46.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="235.0" y="86.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">T</text>
+  <text x="235.0" y="101.0" text-anchor="middle" fill="#10233f" font-size="10">(Zugriff)</text>
+  <line x1="235.0" y1="65.0" x2="235.0" y2="45.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <circle cx="235.0" cy="45.0" r="3" fill="#3a5a8c"/>
+  <line x1="90.0" y1="65.0" x2="90.0" y2="230.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <line x1="200.0" y1="88.0" x2="90.0" y2="88.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <circle cx="90.0" cy="88.0" r="3" fill="#3a5a8c"/>
+  <text x="90.0" y="246.0" text-anchor="middle" fill="#10233f" font-size="10">Bitleitung BL</text>
+  <line x1="235.0" y1="111.0" x2="235.0" y2="140.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <line x1="210.0" y1="140.0" x2="260.0" y2="140.0" stroke="#1a3a6b" stroke-width="2"/>
+  <line x1="210.0" y1="152.0" x2="260.0" y2="152.0" stroke="#1a3a6b" stroke-width="2"/>
+  <line x1="235.0" y1="152.0" x2="235.0" y2="186.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <line x1="221.0" y1="186.0" x2="249.0" y2="186.0" stroke="#1a3a6b" stroke-width="2"/>
+  <line x1="226.0" y1="192.0" x2="244.0" y2="192.0" stroke="#1a3a6b" stroke-width="2"/>
+  <line x1="230.0" y1="198.0" x2="240.0" y2="198.0" stroke="#1a3a6b" stroke-width="2"/>
+  <text x="290.0" y="142.0" text-anchor="start" fill="#10233f" font-size="12">Kondensator C</text>
+  <text x="290.0" y="158.0" text-anchor="start" fill="#10233f" font-size="10">speichert die Ladung = das Bit</text>
+  <text x="235.0" y="262.0" text-anchor="middle" fill="#10233f" font-size="12">geladen = 1 &#183; leer = 0</text>
+  <text x="235.0" y="282.0" text-anchor="middle" fill="#b23b3b" font-size="12">Ladung verrinnt langsam &#8594; Refresh nötig!</text>
+</svg>
 
 Zum **Lesen** aktiviert man die Wortleitung, der Transistor öffnet, und die winzige
 Ladung des Kondensators verschiebt leicht das Potenzial der Bitleitung; ein
@@ -236,20 +268,54 @@ daher kommen die klassischen Signalnamen:
 
 📐 **Diagramm – Zeilen/Spalten-Organisation:**
 
-```
-                 Spaltenadresse (CAS) ──┐
-                           0  1  2  3 ...│
-                        ┌──────────────────┐
-     Zeilen-   Zeile 0 →│ ·  ·  ·  ·  ·  · │
-     adresse   Zeile 1 →│ ·  ·  ·  ·  ·  · │   jede · = eine 1T1C-Zelle
-     (RAS)     Zeile 2 →│ ·  · [▓] ·  ·  · │   (▓ = adressiertes Bit)
-               Zeile 3 →│ ·  ·  ·  ·  ·  · │
-                 ...    │  ...             │
-                        └──────────────────┘
-          Ablauf: 1. Zeile öffnen (RAS)  →  2. Spalte lesen/schreiben (CAS)
-                  3. Zeile wieder schließen (Precharge)
-          Mehrere solcher Gitter nebeneinander = Bänke (Bank 0..3)
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 260" font-family="DejaVu Sans, Arial" font-size="12">
+  <text x="290.0" y="22.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">Spaltenadresse (CAS) &#8594;</text>
+  <text x="175.0" y="54.0" text-anchor="middle" fill="#3a5a8c" font-size="10">0</text>
+  <text x="215.0" y="54.0" text-anchor="middle" fill="#3a5a8c" font-size="10">1</text>
+  <text x="255.0" y="54.0" text-anchor="middle" fill="#3a5a8c" font-size="10">2</text>
+  <text x="295.0" y="54.0" text-anchor="middle" fill="#3a5a8c" font-size="10">3</text>
+  <text x="335.0" y="54.0" text-anchor="middle" fill="#3a5a8c" font-size="10">4</text>
+  <text x="375.0" y="54.0" text-anchor="middle" fill="#3a5a8c" font-size="10">5</text>
+  <rect x="150.0" y="60.0" width="260.0" height="128.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="146.0" y="82.0" text-anchor="end" fill="#10233f" font-size="10">Zeile 0</text>
+  <circle cx="175.0" cy="78.0" r="3" fill="#3a5a8c"/>
+  <circle cx="215.0" cy="78.0" r="3" fill="#3a5a8c"/>
+  <circle cx="255.0" cy="78.0" r="3" fill="#3a5a8c"/>
+  <circle cx="295.0" cy="78.0" r="3" fill="#3a5a8c"/>
+  <circle cx="335.0" cy="78.0" r="3" fill="#3a5a8c"/>
+  <circle cx="375.0" cy="78.0" r="3" fill="#3a5a8c"/>
+  <text x="146.0" y="112.0" text-anchor="end" fill="#10233f" font-size="10">Zeile 1</text>
+  <circle cx="175.0" cy="108.0" r="3" fill="#3a5a8c"/>
+  <circle cx="215.0" cy="108.0" r="3" fill="#3a5a8c"/>
+  <circle cx="255.0" cy="108.0" r="3" fill="#3a5a8c"/>
+  <circle cx="295.0" cy="108.0" r="3" fill="#3a5a8c"/>
+  <circle cx="335.0" cy="108.0" r="3" fill="#3a5a8c"/>
+  <circle cx="375.0" cy="108.0" r="3" fill="#3a5a8c"/>
+  <text x="146.0" y="142.0" text-anchor="end" fill="#10233f" font-size="10">Zeile 2</text>
+  <circle cx="175.0" cy="138.0" r="3" fill="#3a5a8c"/>
+  <circle cx="215.0" cy="138.0" r="3" fill="#3a5a8c"/>
+  <rect x="242.0" y="127.0" width="26.0" height="22.0" fill="#b23b3b" stroke="#7a1f1f" stroke-width="1"/>
+  <circle cx="255.0" cy="138.0" r="3.5" fill="#ffffff"/>
+  <circle cx="295.0" cy="138.0" r="3" fill="#3a5a8c"/>
+  <circle cx="335.0" cy="138.0" r="3" fill="#3a5a8c"/>
+  <circle cx="375.0" cy="138.0" r="3" fill="#3a5a8c"/>
+  <text x="146.0" y="172.0" text-anchor="end" fill="#10233f" font-size="10">Zeile 3</text>
+  <circle cx="175.0" cy="168.0" r="3" fill="#3a5a8c"/>
+  <circle cx="215.0" cy="168.0" r="3" fill="#3a5a8c"/>
+  <circle cx="255.0" cy="168.0" r="3" fill="#3a5a8c"/>
+  <circle cx="295.0" cy="168.0" r="3" fill="#3a5a8c"/>
+  <circle cx="335.0" cy="168.0" r="3" fill="#3a5a8c"/>
+  <circle cx="375.0" cy="168.0" r="3" fill="#3a5a8c"/>
+  <text x="70.0" y="84.0" text-anchor="start" fill="#3a5a8c" font-size="10">RAS</text>
+  <line x1="92.0" y1="96.0" x2="140.0" y2="138.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="140.0,138.0 132.2,136.3 137.2,130.5" fill="#3a5a8c"/>
+  <text x="470.0" y="78.0" text-anchor="start" fill="#10233f" font-size="10">= 1T1C-Zelle</text>
+  <circle cx="455.0" cy="74.0" r="3" fill="#3a5a8c"/>
+  <rect x="442.0" y="130.0" width="26.0" height="16.0" fill="#b23b3b" stroke="#7a1f1f" stroke-width="1"/>
+  <text x="474.0" y="142.0" text-anchor="start" fill="#10233f" font-size="10">= adressiertes Bit</text>
+  <text x="280.0" y="214.0" text-anchor="middle" fill="#10233f" font-size="11">Ablauf: 1. Zeile öffnen (RAS) &#8594; 2. Spalte lesen/schreiben (CAS) &#8594; 3. Precharge</text>
+  <text x="280.0" y="236.0" text-anchor="middle" fill="#10233f" font-size="11">Mehrere solcher Gitter nebeneinander = Bänke (Bank 0..3)</text>
+</svg>
 
 Dieses zweistufige Schema ist der Grund, warum DRAM-Zugriffe **mehrere Takte**
 brauchen und warum der Controller so viel Choreografie treiben muss. Es ist der
@@ -302,21 +368,31 @@ Schaltschwelle des Transistors messbar, und *das* ist das gespeicherte Bit.
 
 📐 **Diagramm – die Floating-Gate-Zelle:**
 
-```
-            Steuertor (Control Gate) ──────────┐
-                     ═══════════════════════════╪═══   ← Steuerspannung
-                     ░░░░░░░░ Isolator ░░░░░░░░░│
-                     ┌───────────────────────┐  │
-                     │  FLOATING GATE  ● ● ●  │  │  ← eingesperrte Elektronen
-                     │  (rundum isoliert)     │  │     = gespeichertes Bit,
-                     └───────────────────────┘  │       bleibt OHNE Strom!
-                     ░░░░░░░░ Isolator ░░░░░░░░░│
-            ═════════╗                 ╔════════╪═══
-             Source  ║   Kanal         ║  Drain
-            ─────────╨─────────────────╨────────────
-                 ● = Ladung drin  → Bit „programmiert" (z. B. 0)
-                 (leer)           → Bit „gelöscht"     (z. B. 1)
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 260" font-family="DejaVu Sans, Arial" font-size="12">
+  <line x1="280.0" y1="32.0" x2="280.0" y2="50.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <text x="290.0" y="42.0" text-anchor="start" fill="#b23b3b" font-size="10">Steuerspannung</text>
+  <rect x="160.0" y="50.0" width="240.0" height="26.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="280.0" y="67.0" text-anchor="middle" fill="#10233f" font-size="12">Steuertor (Control Gate)</text>
+  <rect x="160.0" y="80.0" width="240.0" height="16.0" fill="#e6e6ee" stroke="#9aa3b5" stroke-width="1"/>
+  <text x="280.0" y="92.0" text-anchor="middle" fill="#555" font-size="10">Isolator</text>
+  <rect x="180.0" y="100.0" width="200.0" height="36.0" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="280.0" y="114.0" text-anchor="middle" fill="#10233f" font-size="12" font-weight="bold">FLOATING GATE</text>
+  <circle cx="250.0" cy="126.0" r="4" fill="#2e7d32"/>
+  <circle cx="280.0" cy="126.0" r="4" fill="#2e7d32"/>
+  <circle cx="310.0" cy="126.0" r="4" fill="#2e7d32"/>
+  <rect x="160.0" y="140.0" width="240.0" height="16.0" fill="#e6e6ee" stroke="#9aa3b5" stroke-width="1"/>
+  <text x="280.0" y="152.0" text-anchor="middle" fill="#555" font-size="10">Isolator</text>
+  <rect x="160.0" y="160.0" width="240.0" height="40.0" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="200.0" y="184.0" text-anchor="middle" fill="#10233f" font-size="11">Source</text>
+  <text x="280.0" y="184.0" text-anchor="middle" fill="#10233f" font-size="11">Kanal</text>
+  <text x="360.0" y="184.0" text-anchor="middle" fill="#10233f" font-size="11">Drain</text>
+  <line x1="380.0" y1="118.0" x2="432.0" y2="118.0" stroke="#3a5a8c" stroke-width="1.6"/>
+  <circle cx="432.0" cy="118.0" r="3" fill="#3a5a8c"/>
+  <text x="438.0" y="114.0" text-anchor="start" fill="#2e7d32" font-size="12">eingesperrte Elektronen</text>
+  <text x="438.0" y="130.0" text-anchor="start" fill="#10233f" font-size="10">= gespeichertes Bit,</text>
+  <text x="438.0" y="144.0" text-anchor="start" fill="#2e7d32" font-size="10">bleibt OHNE Strom!</text>
+  <text x="280.0" y="225.0" text-anchor="middle" fill="#10233f" font-size="11">Ladung drin &#8594; programmiert (0) &#183; leer &#8594; gelöscht (1)</text>
+</svg>
 
 - **Schreiben (Programmieren):** Mit erhöhter Spannung „schießt" man Elektronen
   durch den Isolator aufs Floating Gate (Tunneleffekt / Hot-Electron-Injection).

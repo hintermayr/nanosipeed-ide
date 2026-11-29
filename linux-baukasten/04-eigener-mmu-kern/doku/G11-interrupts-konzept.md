@@ -133,17 +133,45 @@ ausgelöst.
 
 📐 **Beispiele, nebeneinandergelegt:**
 
-```
-  SYNCHRON (Ausnahme)                 ASYNCHRON (Interrupt)
-  ----------------------------        ----------------------------
-  div  t0, t1, zero   <- jetzt!       ... addi t0, t0, 1
-    Division durch 0                      ...  (laeuft gerade)
-    -> Trap genau hier                 [Timer feuert] -> Trap
-                                           dazwischen, egal wo
-  .word 0xFFFFFFFF    <- jetzt!       [UART: Byte da] -> Trap
-    illegaler Befehl                      an der naechsten
-    -> Trap genau hier                    Befehlsgrenze
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 240" font-family="DejaVu Sans, Arial" font-size="12">
+  <rect x="20" y="16" width="300" height="26" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="170" y="34" text-anchor="middle" fill="#10233f">SYNCHRON &#183; Ausnahme</text>
+
+  <rect x="40" y="62" width="200" height="26" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="50" y="80" fill="#10233f" font-family="DejaVu Sans Mono, monospace">div t0, t1, zero</text>
+  <line x1="240" y1="75" x2="250" y2="75" stroke="#b23b3b" stroke-width="1.6"/>
+  <polygon points="248,69 262,75 248,81" fill="#b23b3b"/>
+  <text x="266" y="79" fill="#b23b3b" font-size="11">Trap genau hier</text>
+  <text x="50" y="106" fill="#3a5a8c" font-size="11">Division durch 0</text>
+
+  <rect x="40" y="124" width="200" height="26" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="50" y="142" fill="#10233f" font-family="DejaVu Sans Mono, monospace">.word 0xFFFFFFFF</text>
+  <line x1="240" y1="137" x2="250" y2="137" stroke="#b23b3b" stroke-width="1.6"/>
+  <polygon points="248,131 262,137 248,143" fill="#b23b3b"/>
+  <text x="266" y="141" fill="#b23b3b" font-size="11">Trap genau hier</text>
+  <text x="50" y="168" fill="#3a5a8c" font-size="11">illegaler Befehl</text>
+
+  <text x="40" y="202" fill="#10233f" font-size="11">Derselbe Befehl loest den Trap reproduzierbar aus.</text>
+
+  <line x1="335" y1="16" x2="335" y2="214" stroke="#3a5a8c" stroke-width="1.2" stroke-dasharray="4 3"/>
+
+  <rect x="350" y="16" width="300" height="26" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="500" y="34" text-anchor="middle" fill="#10233f">ASYNCHRON &#183; Interrupt</text>
+
+  <rect x="370" y="62" width="150" height="26" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="380" y="80" fill="#10233f" font-family="DejaVu Sans Mono, monospace">addi t0, t0, 1</text>
+  <rect x="370" y="98" width="150" height="26" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="380" y="116" fill="#10233f" font-family="DejaVu Sans Mono, monospace">lw t1, (a0)</text>
+
+  <polygon points="520,93 534,88 534,98" fill="#b23b3b"/>
+  <line x1="534" y1="93" x2="630" y2="93" stroke="#b23b3b" stroke-width="1.6"/>
+  <text x="536" y="82" fill="#b23b3b" font-size="11">Timer feuert &#8594; Trap</text>
+  <text x="536" y="112" fill="#3a5a8c" font-size="11">dazwischen, egal wo</text>
+
+  <text x="370" y="156" fill="#3a5a8c" font-size="11">[UART: Byte da] &#8594; Trap an der</text>
+  <text x="370" y="172" fill="#3a5a8c" font-size="11">naechsten Befehlsgrenze</text>
+  <text x="370" y="202" fill="#10233f" font-size="11">Kein Befehl ist schuld; kommt von aussen.</text>
+</svg>
 
 💡 **Ein Sonderfall: der absichtliche Trap.** Nicht jede Ausnahme ist ein Fehler.
 Der Befehl `ecall` *will* einen Trap auslösen – er ist die kontrollierte Tür vom
@@ -237,17 +265,42 @@ Freigabe filtert und der CPU am Ende *einen* aufbereiteten Interrupt präsentier
 
 📐 **Diagramm – der Controller als Trichter:**
 
-```
-   Quellen            Interrupt-Controller          CPU
-   -------            --------------------          ---
-   Timer    ──┐
-   UART-RX  ──┤      ┌───────────────────┐
-   Netzwerk ──┼────► │ Freigabe (enable) │
-   SPI      ──┤      │ Priorität         │ ──► eine ──► Trap
-   Taste    ──┘      │ Schwelle/Maske    │     Leitung
-                     └───────────────────┘
-                     sammeln · filtern · ordnen
-```
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 200" font-family="DejaVu Sans, Arial" font-size="12">
+  <text x="65" y="14" text-anchor="middle" fill="#10233f" font-size="11">Quellen</text>
+  <text x="325" y="14" text-anchor="middle" fill="#10233f" font-size="11">Interrupt-Controller</text>
+  <text x="580" y="14" text-anchor="middle" fill="#10233f" font-size="11">CPU</text>
+
+  <rect x="20" y="24" width="90" height="24" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="65" y="40" text-anchor="middle" fill="#10233f" font-size="11">Timer</text>
+  <rect x="20" y="54" width="90" height="24" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="65" y="70" text-anchor="middle" fill="#10233f" font-size="11">UART-RX</text>
+  <rect x="20" y="84" width="90" height="24" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="65" y="100" text-anchor="middle" fill="#10233f" font-size="11">Netzwerk</text>
+  <rect x="20" y="114" width="90" height="24" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="65" y="130" text-anchor="middle" fill="#10233f" font-size="11">SPI</text>
+  <rect x="20" y="144" width="90" height="24" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="65" y="160" text-anchor="middle" fill="#10233f" font-size="11">Taste</text>
+
+  <line x1="110" y1="36" x2="225" y2="96" stroke="#3a5a8c" stroke-width="1.6"/>
+  <line x1="110" y1="66" x2="225" y2="100" stroke="#3a5a8c" stroke-width="1.6"/>
+  <line x1="110" y1="96" x2="225" y2="104" stroke="#3a5a8c" stroke-width="1.6"/>
+  <line x1="110" y1="126" x2="225" y2="108" stroke="#3a5a8c" stroke-width="1.6"/>
+  <line x1="110" y1="156" x2="225" y2="112" stroke="#3a5a8c" stroke-width="1.6"/>
+  <circle cx="225" cy="104" r="3" fill="#3a5a8c"/>
+
+  <rect x="230" y="56" width="190" height="96" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="325" y="80" text-anchor="middle" fill="#10233f">Freigabe (enable)</text>
+  <text x="325" y="100" text-anchor="middle" fill="#10233f">Prioritaet</text>
+  <text x="325" y="120" text-anchor="middle" fill="#10233f">Schwelle / Maske</text>
+  <text x="325" y="142" text-anchor="middle" fill="#3a5a8c" font-size="10">sammeln &#183; filtern &#183; ordnen</text>
+
+  <line x1="420" y1="104" x2="516" y2="104" stroke="#3a5a8c" stroke-width="1.6"/>
+  <polygon points="516,99 528,104 516,109" fill="#3a5a8c"/>
+  <text x="470" y="96" text-anchor="middle" fill="#3a5a8c" font-size="10">eine Leitung</text>
+
+  <rect x="530" y="82" width="100" height="44" fill="#f2f6fc" stroke="#1a3a6b" stroke-width="1.5"/>
+  <text x="580" y="108" text-anchor="middle" fill="#10233f">Trap</text>
+</svg>
 
 In der RISC-V-Welt – und damit in unserem Projekt – ist diese Aufgabe auf **zwei**
 Bausteine verteilt:
