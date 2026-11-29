@@ -3,7 +3,7 @@
 # MD -> HTML (python-markdown) mit Mermaid-Diagrammen (mermaid.js) -> PDF (headless Chrome).
 # Band 1: Vom Transistor zur CPU   | Band 2: Linux fuer den FPGA-Prozessor
 # Band 3: Die Schnittstellen        | Autor: Mammut
-import os, re, sys, html, subprocess
+import os, re, sys, html, subprocess, math
 import markdown
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -28,6 +28,7 @@ BAND1 = [
     "S9-simulation-debugging","S11-flash-brennen",
     "A-befehlsreferenz","BR-befehlsliste-vollstaendig","B-speicherkarte",
     "K1-code-rv32i","K4-code-mmu","K5-code-clint-plic","K6-code-sdram32","K11-code-uart",
+    "UE1-uebungen-band1",
 ]
 BAND2 = [
     "15-bare-metal","16-sbi","17-boot-chain","V4-sbi-aufruf-detail","V8-boot-vorgang-detail",
@@ -38,6 +39,7 @@ BAND2 = [
     "KP3-kernel-zeichengeraete","KP4-kernel-treiber-hardware",
     "CP1-c-hardwarenah-grundlagen","CP2-c-compilieren-toolchain","CP3-c-debuggen","CP4-c-uebertragung-zielsystem",
     "K2-code-sbi","K12-code-minikernel",
+    "UE2-uebungen-band2",
 ]
 BAND3 = [
     "E1-can-canopen","CANH-can-hardware-canopen","V12-canopen-fluss-detail",
@@ -49,15 +51,15 @@ BAND3 = [
     "K3-code-canopen","K7-code-periph","K8-code-sd-fat","K9-code-ethernet","K10-code-micropython",
     "K13-code-bitcoin-miner",
     "C-fehlerkatalog","C2-fehlerkatalog-erweitert","D-glossar","D2-glossar-erweitert",
-    "U1-aufgaben-loesungen","INDEX-stichwortverzeichnis",
+    "UE3-uebungen-band3","INDEX-stichwortverzeichnis",
 ]
 
 VOLUMES = [
     (1, "Vom Transistor zur CPU", "Ich baue meinen Prozessor selbst",
      "Band1-Vom-Transistor-zur-CPU.pdf", BAND1),
-    (2, "Ich baue ein Betriebssystem Linux fuer meinen FPGA-Prozessor",
+    (2, "Ich baue ein Betriebssystem Linux für meinen FPGA-Prozessor",
      "Von der Simulation bis zum Kernel", "Band2-Linux-fuer-den-FPGA-Prozessor.pdf", BAND2),
-    (3, "Ich baue die Schnittstellen fuer meinen Prozessor und Linux",
+    (3, "Ich baue die Schnittstellen für meinen Prozessor und Linux",
      "Peripherie, Krypto, Netzwerk und Feldbus", "Band3-Die-Schnittstellen.pdf", BAND3),
 ]
 
@@ -105,15 +107,95 @@ def chapter_title(name):
         if s.startswith("# "): return s[2:].strip()
     return name
 
+AUTHOR_NAME = "Martin Hintermayr"
+AUTHOR_ALIAS = "Mammut"
+AUTHOR_MAIL = "mammut@mnet-online.de"
+ACCENT = {1: "#1a3a6b", 2: "#0f6b4f", 3: "#6b2d6b"}
+
+def cover_motif(num):
+    a = ACCENT[num]
+    if num == 1:
+        p = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 280">']
+        for i in range(8):
+            x = 110 + i*25
+            p.append(f'<rect x="{x}" y="48" width="12" height="16" rx="2" fill="#9db6d9"/>')
+            p.append(f'<rect x="{x}" y="216" width="12" height="16" rx="2" fill="#9db6d9"/>')
+        for i in range(6):
+            y = 80 + i*22
+            p.append(f'<rect x="78" y="{y}" width="16" height="12" rx="2" fill="#9db6d9"/>')
+            p.append(f'<rect x="326" y="{y}" width="16" height="12" rx="2" fill="#9db6d9"/>')
+        p.append('<rect x="94" y="64" width="232" height="152" rx="10" fill="#eaf0fa" stroke="#1a3a6b" stroke-width="3"/>')
+        p.append('<rect x="150" y="104" width="120" height="72" rx="6" fill="#1a3a6b"/>')
+        p.append('<text x="210" y="138" text-anchor="middle" fill="#ffffff" font-size="26" font-weight="bold">RV32</text>')
+        p.append('<text x="210" y="163" text-anchor="middle" fill="#cfe0f7" font-size="13">I &#183; M &#183; A</text>')
+        for yy in (90, 120, 150, 180):
+            p.append(f'<line x1="118" y1="{yy}" x2="150" y2="{yy}" stroke="#3a5a8c" stroke-width="2"/>')
+            p.append(f'<line x1="270" y1="{yy}" x2="302" y2="{yy}" stroke="#3a5a8c" stroke-width="2"/>')
+        p.append('</svg>')
+        return "".join(p)
+    if num == 2:
+        layers = [("Anwendungen &#183; /init &#183; Shell", "#cfe0e0", "#10233f"),
+                  ("Linux-Kernel &#183; Sv32-MMU", "#8fc4b2", "#10233f"),
+                  ("SBI-Runtime (M-Mode)", "#3f9b7f", "#ffffff"),
+                  ("Eigener RISC-V + SDRAM (FPGA)", "#0f6b4f", "#ffffff")]
+        p = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 280">']
+        p.append('<text x="210" y="22" text-anchor="middle" fill="#0f6b4f" font-size="12">Boot: von unten nach oben</text>')
+        for i, (t, c, tc) in enumerate(layers):
+            y = 36 + i*56
+            p.append(f'<rect x="46" y="{y}" width="328" height="46" rx="7" fill="{c}" stroke="#0f3d2e" stroke-width="2"/>')
+            p.append(f'<text x="210" y="{y+29}" text-anchor="middle" fill="{tc}" font-size="14" font-weight="bold">{t}</text>')
+        p.append('</svg>')
+        return "".join(p)
+    nodes = ["CAN", "SPI", "I2C", "Ethernet", "SHA-256", "AES-128"]
+    cx, cy, R = 210, 150, 105
+    p = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 300">']
+    for i in range(len(nodes)):
+        th = math.radians(i*60 - 90)
+        x = cx + R*math.cos(th); y = cy + R*math.sin(th)
+        p.append(f'<line x1="{cx}" y1="{cy}" x2="{x:.0f}" y2="{y:.0f}" stroke="#b48bb4" stroke-width="2"/>')
+    for i, n in enumerate(nodes):
+        th = math.radians(i*60 - 90)
+        x = cx + R*math.cos(th); y = cy + R*math.sin(th)
+        p.append(f'<rect x="{x-38:.0f}" y="{y-16:.0f}" width="76" height="32" rx="7" fill="#eee6f2" stroke="#6b2d6b" stroke-width="2"/>')
+        p.append(f'<text x="{x:.0f}" y="{y+5:.0f}" text-anchor="middle" fill="#3a173a" font-size="13" font-weight="bold">{n}</text>')
+    p.append(f'<circle cx="{cx}" cy="{cy}" r="40" fill="#6b2d6b"/>')
+    p.append(f'<text x="{cx}" y="{cy-2}" text-anchor="middle" fill="#ffffff" font-size="14" font-weight="bold">RV32</text>')
+    p.append(f'<text x="{cx}" y="{cy+15}" text-anchor="middle" fill="#e5d3e5" font-size="11">SoC</text>')
+    p.append('</svg>')
+    return "".join(p)
+
 def cover_html(num, title, subtitle):
-    return (f'<section class="chapter cover">'
+    a = ACCENT[num]
+    return (f'<section class="chapter cover" style="--accent:{a}">'
+            f'<div class="cover-top"></div>'
             f'<div class="cover-wrap">'
-            f'<div class="cover-band">BAND {num}</div>'
+            f'<div class="cover-band">BAND&nbsp;{num}</div>'
             f'<h1 class="cover-title">{html.escape(title)}</h1>'
             f'<div class="cover-sub">{html.escape(subtitle)}</div>'
-            f'<div class="cover-series">Vom Transistor zum Linux &middot; ein FPGA-Selbstbau</div>'
-            f'<div class="cover-author">von Mammut</div>'
-            f'</div></section>')
+            f'<div class="cover-motif figure">{cover_motif(num)}</div>'
+            f'<div class="cover-series">Vom Transistor zum Linux &middot; ein FPGA-Selbstbau in drei Bänden</div>'
+            f'<div class="cover-author">von {html.escape(AUTHOR_NAME)} &bdquo;{html.escape(AUTHOR_ALIAS)}&ldquo;</div>'
+            f'</div>'
+            f'<div class="cover-bottom"></div>'
+            f'</section>')
+
+def impressum_html(num):
+    a = ACCENT[num]
+    return (f'<section class="chapter impressum">'
+            f'<h1>Impressum</h1>'
+            f'<p><strong>{html.escape(AUTHOR_NAME)}</strong> &bdquo;{html.escape(AUTHOR_ALIAS)}&ldquo;<br>'
+            f'E-Mail: {html.escape(AUTHOR_MAIL)}</p>'
+            f'<p>Band {num} der Reihe <em>&bdquo;Vom Transistor zum Linux &ndash; ein FPGA-Selbstbau&ldquo;</em>.</p>'
+            f'<p>Dieses Buch dokumentiert einen vollständig selbst gebauten RISC-V-Prozessor '
+            f'(RV32IMA + Zicsr + Priv + Sv32) auf dem Sipeed Tang Nano 20K (FPGA Gowin GW2AR-18) '
+            f'&ndash; von der Simulation über das eigene SoC bis Richtung Linux, inklusive eigener '
+            f'Peripherie- und Krypto-Einheiten. Aller Hardware- und Firmware-Code ist eigenständig '
+            f'entwickelt.</p>'
+            f'<p>Erstellt mit einer eigenen Markdown&rarr;HTML&rarr;PDF-Werkzeugkette '
+            f'(python-markdown, Mermaid, headless Chrome). Diagramme als Mermaid und inline-SVG.</p>'
+            f'<p class="imp-note">Alle Angaben ohne Gewähr. Marken- und Produktnamen (RISC-V, '
+            f'Sipeed, Gowin, Linux u.&nbsp;a.) gehören ihren jeweiligen Inhabern.</p>'
+            f'</section>')
 
 def toc_html(chapters):
     items = []
@@ -156,13 +238,20 @@ img,svg { max-width:100%; }
 p img { display:block; margin:0.6em auto; border:1px solid #ccd; border-radius:4px;
         break-inside:avoid; page-break-inside:avoid; }
 /* Titelblatt */
-section.cover { page-break-before: avoid; }
-.cover-wrap { text-align:center; padding-top:70mm; }
-.cover-band { font-size:16pt; letter-spacing:6px; color:#3a5a8c; font-weight:bold; }
-.cover-title { font-size:30pt; color:#1a3a6b; border:none; margin:14px 10mm 0; line-height:1.2; }
-.cover-sub { font-size:15pt; color:#294e82; margin-top:14px; }
-.cover-series { font-size:11pt; color:#6a7a93; margin-top:36px; }
-.cover-author { font-size:18pt; color:#111; margin-top:10px; font-style:italic; }
+section.cover { page-break-before: avoid; text-align:center; }
+.cover-top { height:12mm; background:var(--accent,#1a3a6b); margin:-18mm -15mm 16mm; }
+.cover-bottom { height:5px; width:58%; background:var(--accent,#1a3a6b); margin:26px auto 0; border-radius:3px; }
+.cover-wrap { padding-top:10mm; }
+.cover-band { font-size:15pt; letter-spacing:8px; color:var(--accent,#3a5a8c); font-weight:bold; }
+.cover-title { font-size:27pt; color:var(--accent,#1a3a6b); border:none; margin:12px 6mm 0; line-height:1.18; }
+.cover-sub { font-size:14pt; color:#444; margin-top:10px; font-style:italic; }
+.cover-motif { margin:18px auto 8px; }
+.cover-motif svg { max-width:74%; height:auto; }
+.cover-series { font-size:11pt; color:#6a7a93; margin-top:14px; }
+.cover-author { font-size:16pt; color:#111; margin-top:6px; }
+/* Impressum */
+section.impressum p { font-size:10.5pt; margin:0.6em 0; }
+section.impressum .imp-note { font-size:9pt; color:#666; margin-top:1.4em; border-top:1px solid #ddd; padding-top:0.6em; }
 /* Inhaltsverzeichnis */
 ol.toc-list { font-size:11pt; line-height:1.7; }
 ol.toc-list li { margin:1px 0; }
@@ -219,7 +308,7 @@ def render_pdf(chrome, out_html, out_pdf):
     return r
 
 def build_volume(num, title, subtitle, out_pdf_name, chapters, chrome):
-    parts = [cover_html(num, title, subtitle), toc_html(chapters)]
+    parts = [cover_html(num, title, subtitle), impressum_html(num), toc_html(chapters)]
     for name in chapters:
         path = os.path.join(HERE, name + ".md")
         if not os.path.exists(path):
