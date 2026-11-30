@@ -3,7 +3,7 @@
 # MD -> HTML (python-markdown) mit Mermaid-Diagrammen (mermaid.js) -> PDF (headless Chrome).
 # Band 1: Vom Transistor zur CPU   | Band 2: Linux fuer den FPGA-Prozessor
 # Band 3: Die Schnittstellen        | Autor: Mammut
-import os, re, sys, html, subprocess, math
+import os, re, sys, html, subprocess, math, base64
 import markdown
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -183,15 +183,30 @@ def cover_motif(num):
     p.append('</svg>')
     return "".join(p)
 
+# Titelfoto (echtes Wollhaarmammut, vom Autor geliefert). Einmal als base64-Data-URI
+# einbetten, damit das PDF eigenstaendig ist (kein externer Dateizugriff beim Druck).
+_MAMMUT_PHOTO_URI = None
+def mammut_photo_uri():
+    global _MAMMUT_PHOTO_URI
+    if _MAMMUT_PHOTO_URI is None:
+        p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mammut-titel.png")
+        with open(p, "rb") as f:
+            _MAMMUT_PHOTO_URI = "data:image/png;base64," + base64.b64encode(f.read()).decode("ascii")
+    return _MAMMUT_PHOTO_URI
+
 def cover_html(num, title, subtitle):
     a = ACCENT[num]
+    # Titelseite mit dem Mammut-Foto hinterlegt; auf dem Bild steht nur "Mammut".
     return (f'<section class="chapter cover" style="--accent:{a}">'
             f'<div class="cover-top"></div>'
             f'<div class="cover-wrap">'
             f'<div class="cover-band">BAND&nbsp;{num}</div>'
             f'<h1 class="cover-title">{html.escape(title)}</h1>'
             f'<div class="cover-sub">{html.escape(subtitle)}</div>'
-            f'<div class="cover-motif figure">{MAMMOTH_SVG}</div>'
+            f'<figure class="cover-photo">'
+            f'<img src="{mammut_photo_uri()}" alt="Mammut">'
+            f'<figcaption class="cover-wordmark">Mammut</figcaption>'
+            f'</figure>'
             f'<div class="cover-series">Vom Transistor zum Linux &middot; ein FPGA-Selbstbau in drei Bänden</div>'
             f'</div>'
             f'<div class="cover-bottom"></div>'
@@ -263,8 +278,16 @@ section.cover { page-break-before: avoid; text-align:center; }
 .cover-band { font-size:15pt; letter-spacing:8px; color:var(--accent,#3a5a8c); font-weight:bold; }
 .cover-title { font-size:27pt; color:var(--accent,#1a3a6b); border:none; margin:12px 6mm 0; line-height:1.18; }
 .cover-sub { font-size:14pt; color:#444; margin-top:10px; font-style:italic; }
-.cover-motif { margin:14px auto 6px; }
-.cover-motif svg { max-width:58%; height:auto; }
+/* Titelfoto: Mammut gross, mit Wortmarke "Mammut" darueber */
+.cover-photo { position:relative; width:86%; margin:20px auto 6px; padding:0; }
+.cover-photo img { display:block; width:100%; height:auto;
+      filter: drop-shadow(0 6px 10px rgba(0,0,0,0.18)); }
+.cover-photo .cover-wordmark {
+      position:absolute; left:2%; top:30%;
+      font-size:40pt; font-weight:bold; letter-spacing:4px;
+      color:var(--accent,#1a3a6b);
+      text-shadow: 0 1px 0 #fff, 0 0 10px rgba(255,255,255,0.9);
+      margin:0; }
 .cover-series { font-size:11pt; color:#6a7a93; margin-top:14px; }
 .cover-author { font-size:16pt; color:#111; margin-top:6px; }
 /* Impressum */
@@ -349,9 +372,10 @@ def build_volume(num, title, subtitle, out_pdf_name, chapters, chrome):
         else:
             print(f"Band {num}: PDF FEHLGESCHLAGEN", file=sys.stderr)
 
-chrome = find_chrome()
-if not chrome:
-    print("Kein Chrome gefunden - nur HTML gebaut.", file=sys.stderr)
-for (num, title, subtitle, out_pdf_name, chapters) in VOLUMES:
-    build_volume(num, title, subtitle, out_pdf_name, chapters, chrome)
-print("Fertig: 3 Baende gebaut.")
+if __name__ == "__main__":
+    chrome = find_chrome()
+    if not chrome:
+        print("Kein Chrome gefunden - nur HTML gebaut.", file=sys.stderr)
+    for (num, title, subtitle, out_pdf_name, chapters) in VOLUMES:
+        build_volume(num, title, subtitle, out_pdf_name, chapters, chrome)
+    print("Fertig: 3 Baende gebaut.")

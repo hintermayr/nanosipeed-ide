@@ -16,7 +16,13 @@ module soc_linux_top32 #(
     parameter T_RCD = 2, parameter T_RP = 2, parameter CL = 2,
     parameter T_RFC = 4, parameter T_MRD = 2, parameter INIT_WAIT = 8,
     parameter REF_INTERVAL = 128,
-    parameter BRAM_INIT = "firmware.hex"
+    parameter BRAM_INIT = "firmware.hex",
+    // Hardware-Timeout fuer SDRAM-Zugriffe (Takte). 0 = aus. Bricht einen festhaengenden
+    // Zugriff auf (Silizium-Wedge-Schutz): kommt sd_ready nicht in SD_TIMEOUT Takten,
+    // wird der Zugriff zwangsweise abgeschlossen (Lese-/Fetch-Wert = ebreak-Marker) und
+    // ein Diagnosezaehler + die Adresse gelatcht (lesbar ueber 0x0200_0018/001C). In der
+    // Sim (fixed-latency-Modell) feuert er NIE -> Regression bleibt unveraendert.
+    parameter SD_TIMEOUT = 0
 ) (
     input  wire        clk,
     input  wire        resetn,
@@ -53,6 +59,8 @@ module soc_linux_top32 #(
     wire is_utx   = (mem_addr == 32'h0200_0008);
     wire is_ustat = (mem_addr == 32'h0200_000C);
     wire is_urx   = (mem_addr == 32'h0200_0014);
+    wire is_sddbg = (mem_addr == 32'h0200_0018);   // SDRAM-Timeout-Diagnose: {fetch,7'b0,count[23:0]}
+    wire is_sdto  = (mem_addr == 32'h0200_001C);    // SDRAM-Timeout: letzte Zieladresse (voll, 0x8..)
     wire is_write = (mem_wstrb != 4'b0);
     wire sc_access = mem_valid && !mem_ready && !is_sdram;
 
@@ -96,6 +104,11 @@ module soc_linux_top32 #(
         bram_do <= bram[bram_widx];
     end
 
+    // SDRAM-Timeout-/Diagnose-Register (vorzeitig deklariert, da im Lese-Mux genutzt)
+    reg [23:0]   dbg_to_count = 24'd0;   // Anzahl erzwungener Abschluesse (saturierend)
+    reg [AW-1:0] dbg_to_addr  = {AW{1'b0}};
+    reg          dbg_to_fetch = 1'b0;
+
     // Einzeltakt-Antworten (Nicht-BRAM-Slaves)
     reg        sc_ready, sel_ram; reg [31:0] sc_rdata;
     wire do_pop = sc_access && !is_write && is_urx && rx_has;   // CPU liest UART_RX
@@ -116,6 +129,8 @@ module soc_linux_top32 #(
                     else if (is_plic)  sc_rdata <= plic_rdata;
                     else if (is_ustat) sc_rdata <= {30'b0, rx_has, utx_busy};
                     else if (is_urx)   sc_rdata <= {24'b0, rxfifo[rxr]};   // Kopf des FIFO
+                    else if (is_sddbg) sc_rdata <= {dbg_to_fetch, 7'b0, dbg_to_count};
+                    else if (is_sdto)  sc_rdata <= 32'h8000_0000 | ({ {(32-AW){1'b0}}, dbg_to_addr } << 2);
                     else               sc_rdata <= 32'd0;
                 end
             end
@@ -143,6 +158,10 @@ module soc_linux_top32 #(
     reg        sdram_ready; reg [31:0] sdram_rdata;
     wire [AW-1:0] word_addr = mem_addr[AW+1:2];   // 32-Bit-Wortadresse im SDRAM
 
+    // Timeout-Zaehler (Silizium-Wedge-Schutz; in Sim nie aktiv). dbg_* oben deklariert.
+    reg [15:0]   to_cnt;          // Takte im A_REQ ohne sd_ready
+    reg          req_is_fetch;    // Typ des laufenden SDRAM-Zugriffs
+
     always @(posedge clk) begin
         if (!resetn) begin astate<=A_IDLE; sd_req<=1'b0; sdram_ready<=1'b0; end
         else begin
@@ -154,12 +173,25 @@ module soc_linux_top32 #(
                         sd_req   <= 1'b1; sd_we <= is_write;
                         sd_wmask <= is_write ? mem_wstrb : 4'hF;
                         sd_waddr <= word_addr; sd_wdata32 <= mem_wdata;
+                        to_cnt   <= 16'd0; req_is_fetch <= mem_instr;
                         astate   <= A_REQ;
                     end
                 end
-                A_REQ: if (sd_ready) begin
-                           sdram_rdata <= sd_rdata; sd_req <= 1'b0; astate <= A_RESP;
-                       end
+                A_REQ: begin
+                    to_cnt <= to_cnt + 16'd1;
+                    if (sd_ready) begin
+                        sdram_rdata <= sd_rdata; sd_req <= 1'b0; astate <= A_RESP;
+                    end else if (SD_TIMEOUT != 0 && to_cnt >= SD_TIMEOUT[15:0]) begin
+                        // Zwangsabschluss: Wedge aufbrechen. Rueckgabe = ebreak-Marker
+                        // (bei einem Fetch -> sauberer Breakpoint-Trap, mdiag zeigt den PC;
+                        //  bei Load -> Kernel laeuft mit Marker weiter, PC-Sampler sieht Fortschritt).
+                        sdram_rdata  <= 32'h0010_0073;   // ebreak
+                        sd_req <= 1'b0; astate <= A_RESP;
+                        dbg_to_addr  <= sd_waddr;
+                        dbg_to_fetch <= req_is_fetch;
+                        if (dbg_to_count != 24'hFFFFFF) dbg_to_count <= dbg_to_count + 24'd1;
+                    end
+                end
                 A_RESP: begin sdram_ready <= 1'b1; astate <= A_LOW; end
                 A_LOW:  if (!mem_valid) astate <= A_IDLE;
             endcase

@@ -83,7 +83,10 @@ module soc_sdram_board #(
         .ROWBITS(11), .COLBITS(8), .BABITS(2),   // 512K×32×4 Bänke = 64 Mbit
         .T_RCD(2), .T_RP(2), .CL(2), .T_RFC(4), .T_MRD(2),
         .INIT_WAIT(2800),                        // ~100 µs Power-up bei 27 MHz
-        .REF_INTERVAL(200)                       // ~7,4 µs Auto-Refresh-Abstand
+        .REF_INTERVAL(200),                      // ~7,4 µs Auto-Refresh-Abstand
+        .SD_TIMEOUT(1023)                        // ~38 µs: bricht einen festhaengenden
+                                                 // SDRAM-Zugriff auf (Wedge-Schutz; ein
+                                                 // normaler Zugriff dauert <50 Takte)
     ) soc (
         .clk(sysclk), .resetn(resetn),
         .uart_txd(uart_tx_pin), .uart_rxd(uart_rx_pin),

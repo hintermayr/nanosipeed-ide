@@ -108,9 +108,24 @@ void sbi_c(void){
    Adresse(n) -> die Schleife ist im vmlinux sofort auffindbar. mepc wird NICHT
    veraendert -> der Kernel laeuft nach dem mret genau weiter. */
 #define MTIME_ADDR 0x0201BFF8u
+#define SD_DBG_ADDR 0x02000018u   /* {fetch, 7'b0, timeout_count[23:0]} */
+#define SD_TOA_ADDR 0x0200001Cu   /* letzte Timeout-Zieladresse (voll, 0x8..) */
 void msample(void){
+    static unsigned last_to = 0u;     /* .bss (von start_main genullt) */
     unsigned pc; __asm__ volatile("csrr %0,mepc":"=r"(pc));
     muart_puthex(pc); muart_putc(' ');
+    /* SDRAM-Timeout-Diagnose: nur bei AENDERUNG drucken (kein Flood) -> zeigt, DASS
+       und WO ein Zugriff festhing und per Zwangsabschluss aufgebrochen wurde. */
+    { unsigned d = *(volatile unsigned*)SD_DBG_ADDR;
+      unsigned cnt = d & 0x00FFFFFFu;
+      if (cnt != last_to){
+          last_to = cnt;
+          muart_puts("[TO n="); muart_puthex(cnt);
+          muart_puts((d & 0x80000000u) ? " F@" : " D@");   /* Fetch oder Daten */
+          muart_puthex(*(volatile unsigned*)SD_TOA_ADDR);
+          muart_puts("]\r\n");
+      }
+    }
     { volatile unsigned* mt=(volatile unsigned*)MTIME_ADDR; mset_timer(mt[0]+50000u, 0u); }
 }
 
@@ -163,13 +178,26 @@ static unsigned read_u32(void){
    byte '.'. Der Host wartet darauf, bevor er den naechsten Block schickt -> es ist
    nie RX in Flug, waehrend wir das '.' senden (der 16-tiefe RX-FIFO reicht locker).
    So kann kein Byte ueberlaufen, und ein Desync faellt sofort als fehlende Quittung
-   auf (statt in stummem Haenger zu enden). */
+   auf (statt in stummem Haenger zu enden).
+
+   WICHTIG (Bugfix Kernel-Boot): Es werden AUSSCHLIESSLICH 32-Bit-WORTSCHREIBZUGRIFFE
+   ins SDRAM gemacht. Byteweises Schreiben (dst[i]=byte) erzeugt DQM-maskierte
+   Teilwort-Writes; auf dem eingebetteten Die landen dabei die oberen Byte-Lanes
+   NICHT (Timing der DQM-Maske) -> das Image wird korrupt (z.B. Kernel-Erstbefehl
+   0x0d40006f -> 0x0000006f = "j ." -> CPU klebt bei 0x80000000). Loesung: 4 Bytes
+   little-endian in ein Wort puffern und als volles Wort (DQM=0000) schreiben.
+   Voraussetzung: dst ist wort-ausgerichtet (KERNEL_LOAD, DTB_LOAD sind es). */
 static void recv(unsigned char *dst, unsigned n){
-    unsigned i;
+    volatile unsigned *w = (volatile unsigned*)dst;  /* wort-ausgerichtetes Ziel */
+    unsigned i, acc=0u, shift=0u, widx=0u;
     for(i=0;i<n;i++){
-        dst[i]=(unsigned char)muart_getc();
-        if(((i+1)&0xFFFu)==0u) muart_putc('.');     /* ACK je 4096 Byte */
+        unsigned byte = muart_getc() & 0xFFu;
+        acc |= byte << shift;                         /* little-endian einsammeln */
+        shift += 8u;
+        if(shift==32u){ w[widx++]=acc; acc=0u; shift=0u; }  /* volles Wort schreiben */
+        if(((i+1)&0xFFFu)==0u) muart_putc('.');       /* ACK je 4096 Byte */
     }
+    if(shift) w[widx]=acc;                            /* letztes Teilwort, 0-gepadded */
     if(n & 0xFFFu) muart_putc('.');                  /* ACK fuer den letzten Teilblock */
 }
 
@@ -215,12 +243,12 @@ void main(void){
        Kernels funktioniert (bewusster Page Fault -> stvec -> virtueller Raum).
        Plus U-ecall(8)/misaligned(0,4,6). mdiag faengt nur NICHT-delegierte
        Exceptions (illegal 2, access 1/5/7) = echte Crashes. */
-    /* NORMAL: CSRW(medeleg,(1u<<12)|(1u<<13)|(1u<<15)|(1u<<8)|(1u<<0)|(1u<<4)|(1u<<6)); */
-    /* DIAGNOSE: medeleg=0 -> ALLE Exceptions landen in M-Mode -> mdiag druckt die
-       ERSTE Fehlerursache (mcause/mepc/mtval). Zeigt, wo/warum der Kernel frueh
-       stirbt. (Bricht den relocate_enable_mmu-Page-Fault-Trick -> Kernel haelt dann,
-       aber mcause=0x0c sagt uns, dass er bis zur MMU-Aktivierung lief.) */
-    CSRW(medeleg, 0u);
+    /* NORMAL (echter Boot): Page-Faults (12/13/15) an S delegieren -> relocate_enable_mmu
+       laeuft; Misaligned (0/4/6) + U-ecall (8) ebenfalls an S. NICHT delegiert (bleiben in
+       M -> mdiag/[M-TRAP]): Breakpoint (3, = SDRAM-Timeout-ebreak zeigt Haenge-PC), Illegal (2),
+       Access-Faults (1/5/7), S-ecall (9 = unsere SBI). Fuer Einmal-Diagnose "wo faultet der
+       Kernel zuerst" stattdessen CSRW(medeleg,0u) (mdiag druckt 1. Exception + haelt). */
+    CSRW(medeleg,(1u<<12)|(1u<<13)|(1u<<15)|(1u<<8)|(1u<<0)|(1u<<4)|(1u<<6));
     load_and_boot();
     for(;;){}
 }
