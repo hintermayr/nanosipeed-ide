@@ -168,6 +168,9 @@ void mdiag(void){
 volatile int sbi_seen = 0;   /* vom Watchdog gelesen: hat der Kernel je SBI gerufen? */
 volatile unsigned sample_n = 0;   /* Zaehler der PC-Samples */
 volatile unsigned last_toc = 0;   /* zuletzt gesehener SDRAM-Timeout-Zaehler */
+volatile unsigned last_pc = 0xFFFFFFFFu;  /* zuletzt gedruckter PC (Dedup) */
+volatile unsigned quiet_n = 0;    /* Zaehler ungeaenderter Samples (fuer Heartbeat) */
+volatile unsigned last_wedge = 0; /* zuletzt gesehener Wedge-Max (Dedup) */
 /* M-Timer-Behandlung: Watchdog, solange der Kernel noch nichts ueber SBI gesagt hat.
    M-Interrupts greifen in S-Mode immer -> faengt einen stummen Hang und zeigt, WO. */
 /* PC-Sampler: bei jedem M-Timer-Tick den unterbrochenen S-Mode-mepc drucken + neu
@@ -178,24 +181,35 @@ void m_timer(void){
     unsigned e,s; __asm__ volatile("csrr %0,mepc":"=r"(e));
     __asm__ volatile("csrr %0,satp":"=r"(s));
     sample_n++;
-    /* MINIMAL-UART-Heartbeat: nur '.' pro Sample (keine UART-Saettigung) -> der Kern
-       wird nicht ~12ms/Sample blockiert. Alle 1024 Samples PC+Zaehler+satp. Laeuft der
-       Heartbeat ueber die ganze Aufnahme weiter -> M-Timer feuert, Kern laeuft (frueherer
-       "Stopp" war UART-Saettigung). Stoppt er -> echter Wedge/M-Timer-Stopp. */
-    if((sample_n & 0x3FFu)==0u){
-        ps("\r\n["); ph(sample_n); muart_putc(':'); ph(e); muart_putc(s?'p':'b');
-        unsigned toc=*(volatile unsigned*)0x02006000u;
-        if(toc){ ps(" SDTO#"); ph(toc); }
-        ps("]");
-    } else muart_putc('.');
-    /* neu armen: bare (BSS-Clear) grob 3ms; sobald Paging an (satp!=0) dicht 200us,
-       um das kurze Fenster zwischen Relocation und Wedge feiner abzutasten. */
+    /* DEDUP-SAMPLER (kein '.'-Flood -> FT2232 bleibt wach): PC nur drucken, wenn er sich
+       gegenueber dem zuletzt gedruckten AENDERT (+satp-Flag b/p). Bleibt der PC stehen
+       (Hang), wird nur selten ein Heartbeat '.' gedruckt -> zeigt, dass der M-Timer noch
+       feuert (Kern fetcht noch) vs. echte Stille (Kern kommt nicht mehr in S_FETCH).
+       SDRAM-Timeout-Zaehler/Adresse nur bei AENDERUNG -> "T#<n>@<addr>". So ist die
+       zuletzt gedruckte PC-Zeile die Hang-Stelle, und T# zeigt, ob/wo der Wedge-Breaker griff. */
+    if(e != last_pc){
+        last_pc = e; quiet_n = 0;
+        ps("\r\n"); ph(e); muart_putc(s?'p':'b');
+    } else {
+        if(((++quiet_n) & 0xFFu) == 0u) muart_putc('.');   /* ~alle 256 ungeaenderten: 1 Heartbeat */
+    }
+    { unsigned toc=*(volatile unsigned*)0x02006000u;
+      if(toc != last_toc){ last_toc=toc; ps(" T#"); ph(toc);
+                           ps("@"); ph(*(volatile unsigned*)0x02006004u); } }
+    /* Wedge-Detektor: laengstes "kein-Fetch"-Intervall + FSM-Zustand + PC. Nur bei neuem
+       Maximum drucken. State 0..11 = S_FETCH/FWAIT/EXEC/LWAIT/SWAIT/DIV/AMO_LD/AMO_ST/
+       SC_ST/TR_L1W/TR_L2W/TR_AD. Zeigt, WO der Kern am laengsten festhing (= warum der
+       Adapter-Timeout evtl. nicht griff). */
+    { unsigned w=*(volatile unsigned*)0x02007000u;   /* {state[31:28], max[27:0]} */
+      if(w != last_wedge){ last_wedge=w;
+          ps(" W st="); ph(w>>28); ps(" max="); ph(w & 0x0FFFFFFFu);
+          ps("@"); ph(*(volatile unsigned*)0x02007004u); } }
+    /* neu armen: ~1,85 ms (50000 Takte @27MHz) -> kein Flood, feine genug fuer die
+       Boot-Phasen (clear_bss ~90ms, Relocation, Hang). */
     { volatile unsigned *mt=(volatile unsigned*)0x0201BFF8u;
       volatile unsigned *mc=(volatile unsigned*)MTIMECMP;
       unsigned lo,hi,hi2; do{hi=mt[1];lo=mt[0];hi2=mt[1];}while(hi!=hi2);
-      /* DURCHGEHEND dicht (100us): garantiert Samples im kurzen relocate->Wedge-
-         Fenster. BSS-Clear-Samples sind Rauschen (0x104/108/10C), werden gefiltert. */
-      unsigned nlo=lo+2700u, nhi=hi+(nlo<lo?1u:0u);
+      unsigned nlo=lo+8100000u, nhi=hi+(nlo<lo?1u:0u);   /* ~300ms: stoert clear_bss nicht */
       mc[1]=0xFFFFFFFFu; mc[0]=nlo; mc[1]=nhi; }
 }
 void sbi_c(void){
@@ -290,19 +304,11 @@ void main(void){
     ps(" DTB0="); ph(((volatile unsigned*)DTB_LOAD)[0]);
     ps("\r\nStarte Linux (S-Mode)...\r\n");
 
-    /* Watchdog: M-Timer ~2,2s nach dem Sprung scharf. Haengt der Kernel vorher
-       (vor dem ersten SBI-Aufruf), feuert der M-Timer in S-Mode und m_timer zeigt
-       mepc/scause/sepc/stvec -> wo und warum der stumme Hang. */
-    { volatile unsigned *mt=(volatile unsigned*)0x0201BFF8u;
-      volatile unsigned *mc=(volatile unsigned*)MTIMECMP;
-      unsigned lo,hi,hi2;
-      do { hi=mt[1]; lo=mt[0]; hi2=mt[1]; } while(hi!=hi2);   /* konsistentes 64-Bit-mtime */
-      unsigned nlo=lo+81000u;                                  /* ~0,003s: dichtes Sampling */
-      unsigned nhi=hi + (nlo<lo ? 1u : 0u);
-      mc[1]=0xFFFFFFFFu; mc[0]=nlo; mc[1]=nhi;
-      __asm__ volatile("csrs mie,%0"::"r"(0x80u));
-      ps(" [ARMED mtime="); ph(hi); muart_putc(':'); ph(lo);
-      ps(" cmp="); ph(nhi); muart_putc(':'); ph(nlo); ps("]\r\n"); }
+    /* PC-Sampler AUS (MTIE bleibt 0). Der A_LOW-Deadlock ist gefixt -> der Kernel
+       bootet durch MMU+Relocation+SBI-Init bis in printk/number(). Ohne Sampler-IRQs
+       (die Store-Schleifen stoeren koennen) soll der Kernel die erste Meldung ueber die
+       SBI-Konsole ausgeben -> echte Linux-Boot-Ausgabe. */
+    ps(" [Sampler AUS - echte Linux-Konsole erwartet]\r\n");
 
     { unsigned ms=CSRR(mstatus); ms=(ms&~0x1800u)|0x0800u; CSRW(mstatus,ms); }
     CSRW(mepc, KERNEL_LOAD);

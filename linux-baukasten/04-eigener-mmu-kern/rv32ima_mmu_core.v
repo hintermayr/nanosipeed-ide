@@ -22,7 +22,9 @@ module rv32ima_mmu_core #(
     input  wire        irq_timer,
     input  wire        irq_soft,
     input  wire        irq_ext,
-    output wire        amo_hold   // 1 = mitten in einem AMO (Load+Store unteilbar) -> Bus-Arbiter haelt den Grant
+    output wire        amo_hold,  // 1 = mitten in einem AMO (Load+Store unteilbar) -> Bus-Arbiter haelt den Grant
+    output wire [3:0]  dbg_state, // DIAGNOSE: aktueller FSM-Zustand (S_FETCH=0..S_TR_AD=11)
+    output wire [31:0] dbg_pc     // DIAGNOSE: aktueller Programmzaehler
 );
     reg [31:0] regs [0:31];
     integer i;
@@ -32,6 +34,9 @@ module rv32ima_mmu_core #(
     localparam S_FETCH=0, S_FWAIT=1, S_EXEC=2, S_LWAIT=3, S_SWAIT=4, S_DIV=5,
                S_AMO_LD=6, S_AMO_ST=7, S_SC_ST=8, S_TR_L1W=9, S_TR_L2W=10, S_TR_AD=11;
     reg [3:0] state;
+    // Debug-Ausgaenge (optional; unverbundene Instanzen ignorieren sie)
+    assign dbg_state = state;
+    assign dbg_pc    = pc;
     // Unteilbarkeits-Signal: waehrend eines AMO liest der Kern erst (S_AMO_LD) und
     // schreibt dann (S_AMO_ST) zurueck. Zwischen beiden darf im Multicore KEIN anderer
     // Hart denselben Speicher anfassen -> der Arbiter haelt den Grant, solange amo_hold=1.

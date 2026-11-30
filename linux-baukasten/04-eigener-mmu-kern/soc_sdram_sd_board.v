@@ -71,7 +71,15 @@ module soc_sdram_sd_board #(
         .sd_cke(O_sdram_cke), .sd_cs_n(O_sdram_cs_n), .sd_ras_n(O_sdram_ras_n),
         .sd_cas_n(O_sdram_cas_n), .sd_we_n(O_sdram_wen_n),
         .sd_ba(O_sdram_ba), .sd_a(sd_a_full), .sd_dqm(O_sdram_dqm), .sd_dq(IO_sdram_dq),
-        .sdc_sck(sdc_sck), .sdc_mosi(sdc_mosi), .sdc_cs(sdc_cs), .sdc_miso(sdc_miso));
+        .sdc_sck(sdc_sck), .sdc_mosi(sdc_mosi), .sdc_cs(sdc_cs), .sdc_miso(sdc_miso),
+        .dbg_wedge_state(dbg_wedge_state), .dbg_fetch_stb(dbg_fetch_stb));
 
-    assign led = ~{5'b0, pll_lock};
+    // ---- Diagnose-LEDs: zeigen den HART-WEDGE-Zustand, wenn die CPU keine Instruktion
+    // mehr retiriert (keine UART/Firmware mehr moeglich). LED3..0 = FSM-Zustand beim
+    // laengsten Stall (S_FETCH=0..S_TR_AD=11). LED4 = Fetch-Heartbeat (blinkt solange die
+    // CPU Befehle holt; bleibt stehen = wedged). LED5 = PLL-Lock.
+    wire [3:0] dbg_wedge_state; wire dbg_fetch_stb;
+    reg [22:0] hb_ft = 23'd0;
+    always @(posedge sysclk) if (dbg_fetch_stb) hb_ft <= hb_ft + 23'd1;
+    assign led = ~{ pll_lock, hb_ft[22], dbg_wedge_state };   // aktiv-low: {LED5,LED4,LED3..0}
 endmodule

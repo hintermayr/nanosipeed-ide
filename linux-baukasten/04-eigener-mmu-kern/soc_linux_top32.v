@@ -193,7 +193,11 @@ module soc_linux_top32 #(
                     end
                 end
                 A_RESP: begin sdram_ready <= 1'b1; astate <= A_LOW; end
-                A_LOW:  if (!mem_valid) astate <= A_IDLE;
+                // BUGFIX Linux-Boot-Deadlock (siehe soc_sdlinux_top): genau EIN Gap-Takt,
+                // dann A_IDLE. Beim Page-Walk bleibt mem_valid ueber den Zugriffswechsel high
+                // (do_dispatch ueberschreibt mem_valid<=0 im selben Takt) -> `if(!mem_valid)`
+                // haengt ewig. Der eine A_LOW-Takt genuegt als Doppelstart-Schutz.
+                A_LOW:  astate <= A_IDLE;
             endcase
         end
     end

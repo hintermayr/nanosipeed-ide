@@ -28,8 +28,12 @@ module soc_sdlinux_top #(
     output wire        sdc_sck,
     output wire        sdc_mosi,
     output wire        sdc_cs,
-    input  wire        sdc_miso
+    input  wire        sdc_miso,
+    output wire [3:0]  dbg_wedge_state, // DIAGNOSE: FSM-Zustand beim laengsten Stall (fuer LEDs)
+    output wire        dbg_fetch_stb    // DIAGNOSE: pulst je Befehls-Fetch (Heartbeat)
 );
+    assign dbg_wedge_state = wedge_state;
+    assign dbg_fetch_stb   = fetch_stb;
     localparam AW = BABITS + ROWBITS + COLBITS;
 
     wire        mem_valid, mem_instr;
@@ -38,13 +42,19 @@ module soc_sdlinux_top #(
     wire        mem_ready;
     wire [31:0] mem_rdata;
     wire        irq_timer, irq_soft, irq_ext;
+    wire [3:0]  cpu_dbg_state; wire [31:0] cpu_dbg_pc;
+    // Wedge-Detektor-Register (vorzeitig deklariert, da im Lese-Mux genutzt)
+    reg [27:0]  stall_cnt = 28'd0, wedge_max = 28'd0;
+    reg [3:0]   wedge_state = 4'd0;
+    reg [31:0]  wedge_pc = 32'd0;
 
     rv32ima_mmu_core cpu (
         .clk(clk), .resetn(resetn),
         .mem_valid(mem_valid), .mem_instr(mem_instr), .mem_addr(mem_addr),
         .mem_wdata(mem_wdata), .mem_wstrb(mem_wstrb),
         .mem_ready(mem_ready), .mem_rdata(mem_rdata),
-        .irq_timer(irq_timer), .irq_soft(irq_soft), .irq_ext(irq_ext));
+        .irq_timer(irq_timer), .irq_soft(irq_soft), .irq_ext(irq_ext),
+        .dbg_state(cpu_dbg_state), .dbg_pc(cpu_dbg_pc));
 
     wire is_ram   = (mem_addr < (BRAM_WORDS*4));
     wire is_sdram = (mem_addr[31] == 1'b1);
@@ -52,6 +62,7 @@ module soc_sdlinux_top #(
     wire is_plic  = (mem_addr[31:24] == 8'h0C);
     wire is_sdcard= (mem_addr[31:12] == 20'h02004);
     wire is_sdto  = (mem_addr[31:12] == 20'h02006);   // SDRAM-Timeout-Statusregister
+    wire is_wedge = (mem_addr[31:12] == 20'h02007);   // Wedge-Detektor: 0x..00 {state,max}, 0x..04 pc
     wire is_utx   = (mem_addr == 32'h0200_0008);
     wire is_ustat = (mem_addr == 32'h0200_000C);
     wire is_urx   = (mem_addr == 32'h0200_0014);
@@ -124,6 +135,8 @@ module soc_sdlinux_top #(
                     else if (is_sdcard)sc_rdata <= sdcard_rdata;
                     else if (is_sdto)  sc_rdata <= mem_addr[2] ? {sdto_we, 10'b0, sdto_addr}
                                                                : {16'b0, sdto_count};
+                    else if (is_wedge) sc_rdata <= mem_addr[2] ? wedge_pc
+                                                               : {wedge_state, wedge_max};
                     else if (is_ustat) sc_rdata <= {30'b0, rx_has, utx_busy};
                     else if (is_urx)   sc_rdata <= {24'b0, rxfifo[rxr]};
                     else               sc_rdata <= 32'd0;
@@ -186,11 +199,37 @@ module soc_sdlinux_top #(
                     end
                 end
                 A_RESP: begin sdram_ready <= 1'b1; astate <= A_LOW; end
-                A_LOW:  if (!mem_valid) astate <= A_IDLE;
+                // BUGFIX Linux-Boot-Deadlock: genau EIN Gap-Takt, dann A_IDLE.
+                // Frueher `if(!mem_valid)`: beim Page-Walk setzt der Kern mem_valid<=0 und
+                // sofort wieder <=1 (do_dispatch) im selben Takt -> mem_valid bleibt high ->
+                // A_LOW sah die Deassertion NIE -> Deadlock (Kern S_FWAIT <-> Adapter A_LOW).
+                // Der eine A_LOW-Takt (mem_ready=1) genuegt als Doppelstart-Schutz: der Kern
+                // quittiert in diesem Takt, im folgenden A_IDLE-Takt ist mem_valid aktuell.
+                A_LOW:  astate <= A_IDLE;
             endcase
         end
     end
 
     assign mem_ready = sc_ready | sdram_ready;
     assign mem_rdata = sdram_ready ? sdram_rdata : sc_rdata_mux;
+
+    // ===== Wedge-Detektor =====
+    // fetch_stb pulst je abgeschlossenem Befehls-Fetch. stall_cnt = Takte seit dem letzten
+    // Fetch. Bei jedem NEUEN Maximum werden FSM-Zustand + PC gelatcht -> zeigt, in welchem
+    // CPU-Zustand (S_FETCH=0..S_TR_AD=11) und bei welchem PC der Kern am LAENGSTEN festhing.
+    // Das liest die Firmware ueber 0x02007000 ({wedge_state,wedge_max}) / 0x02007004 (wedge_pc)
+    // -> echter Stall-Zustand statt des Handler-Zustands beim Lesen.
+    wire fetch_stb = mem_valid && mem_instr && mem_ready;
+    always @(posedge clk) begin
+        if (!resetn) begin stall_cnt<=28'd0; wedge_max<=28'd0; wedge_state<=4'd0; wedge_pc<=32'd0; end
+        else begin
+            if (fetch_stb) stall_cnt <= 28'd0;
+            else           stall_cnt <= stall_cnt + 28'd1;
+            if (stall_cnt > wedge_max) begin
+                wedge_max   <= stall_cnt;
+                wedge_state <= cpu_dbg_state;
+                wedge_pc    <= cpu_dbg_pc;
+            end
+        end
+    end
 endmodule
