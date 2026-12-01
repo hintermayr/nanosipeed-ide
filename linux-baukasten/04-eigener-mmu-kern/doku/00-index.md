@@ -91,6 +91,8 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 19. [Den Linux-Kernel bauen](19-kernel-bauen.md)
 20. [Der Linux-Boot-Vorgang von innen](20-linux-boot-intern.md)
 21. [Debugging, Grenzen und Ausblick](21-debugging-ausblick.md)
+22. [Die letzte Meile: Linux bootet durch bis /init](22-linux-boot-geschafft.md)
+23. [Eine eigene Shell: mit dem selbst gebauten Kern reden](23-interaktive-shell.md)
 
 ### Teil V – Vertiefungen (superdetailliert)
 - [V1. Der Datenpfad Takt für Takt](V1-datenpfad-detail.md)
