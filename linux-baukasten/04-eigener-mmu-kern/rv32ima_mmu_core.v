@@ -48,7 +48,7 @@ module rv32ima_mmu_core #(
     reg [31:0] csr_mstatus, csr_mtvec, csr_mepc, csr_mcause, csr_mtval,
                csr_mscratch, csr_mie, csr_mip, csr_medeleg, csr_mideleg;
     reg [31:0] csr_stvec, csr_sepc, csr_scause, csr_stval, csr_sscratch, csr_satp;
-    reg [31:0] cyclecnt;
+    reg [63:0] cyclecnt;   // 64-bit: Low = cycle/time/instret (0xC00-C02), High = *h (0xC80-C82)
     localparam [31:0] MISA_RV32IMA = 32'h40141101;
 
     initial begin
@@ -58,7 +58,7 @@ module rv32ima_mmu_core #(
         csr_stvec=0; csr_sepc=0; csr_scause=0; csr_stval=0; csr_sscratch=0; csr_satp=0;
         cyclecnt=0;
     end
-    always @(posedge clk) cyclecnt <= cyclecnt + 32'd1;
+    always @(posedge clk) cyclecnt <= cyclecnt + 64'd1;
 
     wire [31:0] mip_live = (csr_mip & ~32'h00000888)
                          | (irq_soft?32'h8:0) | (irq_timer?32'h80:0) | (irq_ext?32'h800:0);
@@ -98,7 +98,13 @@ module rv32ima_mmu_core #(
         3'b010: alu = ($signed(x_rs1)<$signed(opnd_b))?32'd1:32'd0;
         3'b011: alu = (x_rs1<opnd_b)?32'd1:32'd0;
         3'b100: alu = x_rs1 ^ opnd_b;
-        3'b101: alu = f7[5] ? ($signed(x_rs1)>>>shamt) : (x_rs1>>shamt);
+        // SRA/SRL. SRA synthese-sicher: 64-Bit vorzeichenerweitern, logisch schieben, [31:0].
+        // ($signed(x)>>>shamt) ist in Sim korrekt, aber synth_gowin erzeugt daraus einen
+        // LOGISCHEN Shifter (Vorzeichen geht bei Zuweisung an unsigned reg verloren)
+        // -> auf Silizium kam 0x00FFFFFF statt 0xFFFFFFFF bei SRA negativer Werte,
+        //    was Linux' vsnprintf (24-bit-signed-Bitfeld field_width=-1) haengen liess.
+        3'b101: alu = f7[5] ? (({{32{x_rs1[31]}}, x_rs1} >> shamt) & 32'hFFFFFFFF)
+                            : (x_rs1>>shamt);
         3'b110: alu = x_rs1 | opnd_b;
         3'b111: alu = x_rs1 & opnd_b;
         default: alu = 32'd0;
@@ -172,7 +178,8 @@ module rv32ima_mmu_core #(
         12'h141: csr_rdata=csr_sepc;    12'h142: csr_rdata=csr_scause;
         12'h143: csr_rdata=csr_stval;   12'h144: csr_rdata=mip_live&SI_MASK;
         12'h180: csr_rdata=csr_satp;
-        12'hC00,12'hC01,12'hC02: csr_rdata=cyclecnt;
+        12'hC00,12'hC01,12'hC02: csr_rdata=cyclecnt[31:0];    // cycle/time/instret (Low)
+        12'hC80,12'hC81,12'hC82: csr_rdata=cyclecnt[63:32];   // cycleh/timeh/instreth (High, RV32)
         default: csr_rdata=32'd0;
     endcase
     wire [4:0]  zimm=rs1;
