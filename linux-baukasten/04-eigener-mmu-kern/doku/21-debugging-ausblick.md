@@ -17,7 +17,7 @@ Fassen wir zusammen, was **funktioniert und bewiesen** ist:
 | Linux-Kernel (5,1 MB, rv32ima, ohne C) | ✅ gebaut |
 | Boot-Chain (Kernel über UART ins SDRAM) | ✅ am Board, vollständiger Transfer |
 | Kernel-Übergabe (mret nach S-Mode) | ✅ „Starte Linux …" |
-| Kernel läuft bis zum Prompt | 🔧 **die letzte Meile** (siehe unten) |
+| Kernel läuft bis zum Prompt | ✅ **geschafft** – Boot bis `/init` im User-Mode (siehe Kapitel 22) |
 
 Der **gesamte selbst gebaute Stack** – jede Logikzelle, jede Zeile Verilog und
 Firmware – trägt **bis zur Übergabe an den Linux-Kernel**. Für ein Einzelprojekt
