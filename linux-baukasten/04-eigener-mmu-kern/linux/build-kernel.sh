@@ -18,9 +18,9 @@ export PATH="$TC:$PATH"
 JOBS="$(nproc)"
 
 # /init bauen (statisch, ohne libc)
-echo "== /init bauen =="
+echo "== /init bauen (NanoSipeed-Shell nsh.c) =="
 "${ICROSS}gcc" -march=rv32ima -mabi=ilp32 -Os -ffreestanding -nostdlib -static -fno-pic \
-    -o init init.c
+    -o init nsh.c
 "${ICROSS}strip" init
 echo "   /init: $(wc -c < init) Bytes"
 
