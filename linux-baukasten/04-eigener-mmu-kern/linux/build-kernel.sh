@@ -32,6 +32,21 @@ if [ ! -d "$KDIR" ]; then
     rm -f "${KDIR}.tar.xz"
 fi
 
+# Eigene Kernel-Patches anwenden (idempotent: schon angewendete werden uebersprungen).
+# Wichtigster Patch: Jitterentropy-Selbsttest ueberspringen - sonst Dauer-Hang beim
+# Boot auf dem langsamen, TLB-losen Core (siehe patches/*.patch).
+if [ -d patches ]; then
+    for p in patches/*.patch; do
+        [ -e "$p" ] || continue
+        if patch -p1 -d "$KDIR" --dry-run --silent < "$p" >/dev/null 2>&1; then
+            echo "== Patch anwenden: $(basename "$p") =="
+            patch -p1 -d "$KDIR" < "$p"
+        else
+            echo "== Patch schon angewendet (uebersprungen): $(basename "$p") =="
+        fi
+    done
+fi
+
 # Config vorbereiten: initramfs-Liste + init-Pfad absolut einsetzen
 sed "s#REPLACE_INIT_PATH#${HERE}/init#" initramfs.list > "${KDIR}/.initramfs.list"
 sed "s#REPLACE_INITRAMFS_LIST#${HERE}/${KDIR}/.initramfs.list#" kernel-fragment.config \

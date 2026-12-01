@@ -108,10 +108,31 @@ unsigned m_stack[512];
 #define EXT_RFNC 0x52464E43u
 #define EXT_HSM  0x48534Du
 #define EXT_SRST 0x53525354u
+#define EXT_DBCN 0x4442434Eu   /* "DBCN" Debug Console (moderne Kernel-Konsole) */
 #define MTIMECMP 0x02014000u
+#define MTIME    0x0201BFF8u
+/* Mindestabstand zwischen zwei Timer-IRQs. Unser Core hat KEINEN TLB (jeder Zugriff
+   laeuft den vollen Sv32-Walk) und ist Multi-Cycle -> das Abarbeiten eines Timer-Ticks
+   dauert laenger als eine HZ=250-Tickperiode (4 ms). Fordert der Kernel (z.B. beim
+   clocksource-Wechsel, wenn der hrtimer verpasste Ticks aufholen will) Deadlines in der
+   Vergangenheit/sofort an, entsteht sonst ein Catch-up-Interrupt-Sturm (Hang bei
+   timekeeping_notify+0xc8). Wir kappen daher die IRQ-Rate auf <= ~1/50ms. Die Uhr selbst
+   (rdtime) bleibt exakt - nur die Tick-Granularitaet wird grob. */
+#define MIN_DELTA 2700000ull   /* ~100 ms @ 27 MHz (grosszuegig: sicher ueber der
+                                  Handler-Laufzeit des langsamen Cores, ~10 IRQ/s) */
+static unsigned long long rd_mtime(void){
+    volatile unsigned *t=(volatile unsigned*)MTIME; unsigned hi,lo,hi2;
+    do{ hi=t[1]; lo=t[0]; hi2=t[1]; }while(hi!=hi2);
+    return ((unsigned long long)hi<<32)|lo;
+}
+static int clamp_shown=0;
 static void mset_timer(unsigned lo, unsigned hi){
     volatile unsigned *cmp=(volatile unsigned*)MTIMECMP;
-    cmp[1]=0xFFFFFFFFu; cmp[0]=lo; cmp[1]=hi;
+    unsigned long long req=((unsigned long long)hi<<32)|lo;
+    unsigned long long floor=rd_mtime()+MIN_DELTA;
+    if(req<floor){ req=floor;
+        if(!clamp_shown){ clamp_shown=1; ps("\r\n[Timer-Clamp aktiv: Deadline war Vergangenheit -> +100ms (langsamer Core ohne TLB)]\r\n"); } }
+    cmp[1]=0xFFFFFFFFu; cmp[0]=(unsigned)req; cmp[1]=(unsigned)(req>>32);
     __asm__ volatile("csrs mie,%0"::"r"(0x80u));
     __asm__ volatile("csrc mip,%0"::"r"(0x20u));
 }
@@ -178,39 +199,11 @@ volatile unsigned last_wedge = 0; /* zuletzt gesehener Wedge-Max (Dedup) */
    immer dieselben = Schleife (dann ist das die Hang-Stelle); KEINE Samples = Kern
    kommt nicht in S_FETCH (echter Wedge). Erste paar Samples zeigen satp mit. */
 void m_timer(void){
-    unsigned e,s; __asm__ volatile("csrr %0,mepc":"=r"(e));
-    __asm__ volatile("csrr %0,satp":"=r"(s));
-    sample_n++;
-    /* DEDUP-SAMPLER (kein '.'-Flood -> FT2232 bleibt wach): PC nur drucken, wenn er sich
-       gegenueber dem zuletzt gedruckten AENDERT (+satp-Flag b/p). Bleibt der PC stehen
-       (Hang), wird nur selten ein Heartbeat '.' gedruckt -> zeigt, dass der M-Timer noch
-       feuert (Kern fetcht noch) vs. echte Stille (Kern kommt nicht mehr in S_FETCH).
-       SDRAM-Timeout-Zaehler/Adresse nur bei AENDERUNG -> "T#<n>@<addr>". So ist die
-       zuletzt gedruckte PC-Zeile die Hang-Stelle, und T# zeigt, ob/wo der Wedge-Breaker griff. */
-    if(e != last_pc){
-        last_pc = e; quiet_n = 0;
-        ps("\r\n"); ph(e); muart_putc(s?'p':'b');
-    } else {
-        if(((++quiet_n) & 0xFFu) == 0u) muart_putc('.');   /* ~alle 256 ungeaenderten: 1 Heartbeat */
-    }
-    { unsigned toc=*(volatile unsigned*)0x02006000u;
-      if(toc != last_toc){ last_toc=toc; ps(" T#"); ph(toc);
-                           ps("@"); ph(*(volatile unsigned*)0x02006004u); } }
-    /* Wedge-Detektor: laengstes "kein-Fetch"-Intervall + FSM-Zustand + PC. Nur bei neuem
-       Maximum drucken. State 0..11 = S_FETCH/FWAIT/EXEC/LWAIT/SWAIT/DIV/AMO_LD/AMO_ST/
-       SC_ST/TR_L1W/TR_L2W/TR_AD. Zeigt, WO der Kern am laengsten festhing (= warum der
-       Adapter-Timeout evtl. nicht griff). */
-    { unsigned w=*(volatile unsigned*)0x02007000u;   /* {state[31:28], max[27:0]} */
-      if(w != last_wedge){ last_wedge=w;
-          ps(" W st="); ph(w>>28); ps(" max="); ph(w & 0x0FFFFFFFu);
-          ps("@"); ph(*(volatile unsigned*)0x02007004u); } }
-    /* neu armen: ~1,85 ms (50000 Takte @27MHz) -> kein Flood, feine genug fuer die
-       Boot-Phasen (clear_bss ~90ms, Relocation, Hang). */
-    { volatile unsigned *mt=(volatile unsigned*)0x0201BFF8u;
-      volatile unsigned *mc=(volatile unsigned*)MTIMECMP;
-      unsigned lo,hi,hi2; do{hi=mt[1];lo=mt[0];hi2=mt[1];}while(hi!=hi2);
-      unsigned nlo=lo+8100000u, nhi=hi+(nlo<lo?1u:0u);   /* ~300ms: stoert clear_bss nicht */
-      mc[1]=0xFFFFFFFFu; mc[0]=nlo; mc[1]=nhi; }
+    /* ECHTER BOOT: M-Timer-IRQ als Supervisor-Timer-IRQ an S weiterreichen (SBI-Timer):
+       MTIE aus, mip.STIP an (mideleg delegiert STIP an S). Kein Sampling. */
+    sbi_seen = 1;
+    __asm__ volatile("csrc mie,%0"::"r"(0x80u));
+    __asm__ volatile("csrs mip,%0"::"r"(0x20u));
 }
 void sbi_c(void){
     unsigned eid=mctx[R_A7], fid=mctx[R_A6];
@@ -227,8 +220,17 @@ void sbi_c(void){
     case 8: muart_putc('$'); for(;;) __asm__ volatile("wfi");
     case EXT_BASE:
         switch(fid){ case 0: val=0x2; break; case 1: val=0x4E53; break; case 2: val=1; break;
-            case 3: val=(a0==EXT_TIME||a0==EXT_RFNC||a0==EXT_HSM||a0==EXT_SRST||a0==EXT_BASE||a0==0||a0==1||a0==2||a0==8)?1:0; break;
+            case 3: val=(a0==EXT_TIME||a0==EXT_RFNC||a0==EXT_HSM||a0==EXT_SRST||a0==EXT_DBCN||a0==EXT_BASE||a0==0||a0==1||a0==2||a0==8)?1:0; break;
             default: val=0; } break;
+    case EXT_DBCN: {   /* Debug Console: fid0=write(len=a0,addr_lo=a1,addr_hi=a2), fid2=write_byte(a0) */
+        unsigned a2=mctx[R_A2];
+        if(fid==0){ unsigned addr=a1; if(addr>=0xC0000000u) addr-=0x40000000u; (void)a2;
+            volatile unsigned char* p=(volatile unsigned char*)addr;
+            for(unsigned i=0;i<a0;i++) muart_putc(p[i]); val=a0; }
+        else if(fid==2){ muart_putc(a0); }
+        else if(fid==1){ val=0; }        /* console_read: nichts verfuegbar */
+        else err=-2;
+        break; }
     case EXT_TIME: if(fid==0) mset_timer(a0,a1); else err=-2; break;
     case EXT_RFNC: __asm__ volatile("sfence.vma"); break;
     case EXT_HSM: if(fid==2) val=0; else err=-2; break;
@@ -304,11 +306,9 @@ void main(void){
     ps(" DTB0="); ph(((volatile unsigned*)DTB_LOAD)[0]);
     ps("\r\nStarte Linux (S-Mode)...\r\n");
 
-    /* PC-Sampler AUS (MTIE bleibt 0). Der A_LOW-Deadlock ist gefixt -> der Kernel
-       bootet durch MMU+Relocation+SBI-Init bis in printk/number(). Ohne Sampler-IRQs
-       (die Store-Schleifen stoeren koennen) soll der Kernel die erste Meldung ueber die
-       SBI-Konsole ausgeben -> echte Linux-Boot-Ausgabe. */
-    ps(" [Sampler AUS - echte Linux-Konsole erwartet]\r\n");
+    /* Boot: Kernel armt Timer selbst per SBI; m_timer reicht ihn an S weiter.
+       DBCN-Konsole gibt die Boot-Meldungen aus. */
+    ps(" [Boot: DBCN + Timer-Forwarding]\r\n");
 
     { unsigned ms=CSRR(mstatus); ms=(ms&~0x1800u)|0x0800u; CSRW(mstatus,ms); }
     CSRW(mepc, KERNEL_LOAD);

@@ -58,7 +58,11 @@ module rv32ima_mmu_core #(
         csr_stvec=0; csr_sepc=0; csr_scause=0; csr_stval=0; csr_sscratch=0; csr_satp=0;
         cyclecnt=0;
     end
-    always @(posedge clk) cyclecnt <= cyclecnt + 64'd1;
+    // WICHTIG: mit demselben resetn gaten wie die CLINT-mtime (clint.v: if(!resetn) mtime<=0).
+    // Sonst laeuft rdtime (time-CSR) um die Reset-Dauer VOR der CLINT-mtime -> Clocksource
+    // (rdtime) und Timer-Deadlines (CLINT-mtime/mtimecmp) driften -> Linux haengt beim
+    // Clocksource-Umschalten (timekeeping_notify). So sind beide Zaehler bit-identisch.
+    always @(posedge clk) if (!resetn) cyclecnt <= 64'd0; else cyclecnt <= cyclecnt + 64'd1;
 
     wire [31:0] mip_live = (csr_mip & ~32'h00000888)
                          | (irq_soft?32'h8:0) | (irq_timer?32'h80:0) | (irq_ext?32'h800:0);
