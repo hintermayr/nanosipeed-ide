@@ -74,10 +74,13 @@ module soc_sdlinux_top #(
     uart_tx #(.DIVISOR(UART_DIV)) u_tx (.clk(clk), .start(utx_start), .data(utx_byte), .tx(uart_txd), .busy(utx_busy));
     wire [7:0] urx_byte; wire urx_ready;
     uart_rx #(.DIVISOR(UART_DIV)) u_rx (.clk(clk), .rx(uart_rxd), .data(urx_byte), .ready(urx_ready));
-    reg [7:0] rxfifo[0:15];
-    reg [3:0] rxw=0, rxr=0; reg [4:0] rxcount=0;
-    wire rx_has  = (rxcount != 5'd0);
-    wire rx_full = (rxcount == 5'd16);
+    // RX-FIFO 256 Byte tief: haelt einen kompletten eingefuegten Kommando-Burst
+    // (115200 Baud -> ganze Zeile in ~ms), den der langsame, TLB-lose Core per
+    // SBI-getchar nur byteweise abholt. 16 Byte liefen bei langen Zeilen ueber.
+    reg [7:0] rxfifo[0:255];
+    reg [7:0] rxw=0, rxr=0; reg [8:0] rxcount=0;
+    wire rx_has  = (rxcount != 9'd0);
+    wire rx_full = (rxcount == 9'd256);
 
     // CLINT / PLIC
     wire        clint_wen = is_clint && sc_access && is_write;
@@ -122,9 +125,9 @@ module soc_sdlinux_top #(
         sc_ready <= 1'b0; utx_start <= 1'b0;
         if (!resetn) begin rxw<=0; rxr<=0; rxcount<=0; end
         else begin
-            if (urx_ready && !rx_full) begin rxfifo[rxw] <= urx_byte; rxw <= rxw + 4'd1; end
-            if (do_pop) rxr <= rxr + 4'd1;
-            rxcount <= rxcount + ((urx_ready && !rx_full) ? 5'd1 : 5'd0) - (do_pop ? 5'd1 : 5'd0);
+            if (urx_ready && !rx_full) begin rxfifo[rxw] <= urx_byte; rxw <= rxw + 8'd1; end
+            if (do_pop) rxr <= rxr + 8'd1;
+            rxcount <= rxcount + ((urx_ready && !rx_full) ? 9'd1 : 9'd0) - (do_pop ? 9'd1 : 9'd0);
             if (sc_access) begin
                 sc_ready <= 1'b1; sel_ram <= is_ram;
                 if (is_write) begin
