@@ -29,6 +29,7 @@ BAND1 = [
     "A-befehlsreferenz","BR-befehlsliste-vollstaendig","B-speicherkarte",
     "K1-code-rv32i","K4-code-mmu","K5-code-clint-plic","K6-code-sdram32","K11-code-uart",
     "UE1-uebungen-band1",
+    "GL1-begriffe-band1","IX1-stichwortverzeichnis-band1",
 ]
 BAND2 = [
     "15-bare-metal","16-sbi","17-boot-chain","V4-sbi-aufruf-detail","V8-boot-vorgang-detail",
@@ -41,6 +42,7 @@ BAND2 = [
     "CP1-c-hardwarenah-grundlagen","CP2-c-compilieren-toolchain","CP3-c-debuggen","CP4-c-uebertragung-zielsystem",
     "K2-code-sbi","K12-code-minikernel",
     "UE2-uebungen-band2",
+    "GL2-begriffe-band2","IX2-stichwortverzeichnis-band2",
 ]
 BAND3 = [
     "E1-can-canopen","CANH-can-hardware-canopen","V12-canopen-fluss-detail",

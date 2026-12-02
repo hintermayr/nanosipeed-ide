@@ -171,11 +171,18 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 - [D. Glossar](D-glossar.md)
 - [D2. Glossar, erweitert](D2-glossar-erweitert.md)
 
+#### Begriffe pro Band (am Bandende)
+- [GL1. Begriffe in Band 1](GL1-begriffe-band1.md)
+- [GL2. Begriffe in Band 2](GL2-begriffe-band2.md)
+- (Band 3: siehe Glossar D / D2 oben)
+
 ### Teil IX – Aufgaben
 - [U1. Aufgaben mit Lösungsbeispielen](U1-aufgaben-loesungen.md)
 
 ### Stichwortverzeichnis
-- [Stichwortverzeichnis (Begriffe → Kapitel)](INDEX-stichwortverzeichnis.md)
+- [Stichwortverzeichnis gesamt (Begriffe → Kapitel)](INDEX-stichwortverzeichnis.md)
+- [IX1. Stichwortverzeichnis Band 1](IX1-stichwortverzeichnis-band1.md)
+- [IX2. Stichwortverzeichnis Band 2](IX2-stichwortverzeichnis-band2.md)
 
 ---
 
