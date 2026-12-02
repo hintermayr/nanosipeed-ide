@@ -6,6 +6,10 @@
    UART-RX). Die Konsole steht im kanonischen Modus (ICANON+ECHO), d.h. der Kernel
    zeilen-puffert und echo't selbst - read(0,..) liefert eine ganze Zeile.
 
+   Vor der Shell steht ein Login (Benutzer "root", Passwort gegen djb2-Hash
+   geprueft; Passwort ohne Echo per termios-ioctl). 'exit' meldet ab -> zurueck
+   zum Login. PID 1 endet nie.
+
    Builtins: help, echo, ls, cat, uname, free, uptime, ps, pwd, peek, poke,
    sleep, clear, reboot, poweroff, exit. Beim Start wird /proc gemountet ->
    `cat /proc/cpuinfo` zeigt den eigenen Kern. peek/poke greifen ueber /dev/mem
@@ -25,6 +29,11 @@
 #define SYS_reboot    142
 #define SYS_sysinfo   179
 #define SYS_exit_group 94
+#define SYS_ioctl      29
+
+#define TCGETS   0x5401
+#define TCSETS   0x5402
+#define ECHO_BIT 0x00000008u      /* termios c_lflag: ECHO */
 
 #define AT_FDCWD      (-100)
 #define O_RDONLY      0
@@ -191,12 +200,14 @@ static const char* HELP =
 "  uptime          Laufzeit seit Boot\n"
 "  ps              laufende Prozesse (aus /proc)\n"
 "  pwd             aktuelles Verzeichnis\n"
+"  whoami          angemeldeter Benutzer\n"
+"  history         bisher getippte Befehle (Pfeil hoch/runter blaettert)\n"
 "  peek ADR [N]    N 32-bit-Woerter ab ADR lesen (/dev/mem)\n"
 "  poke ADR WERT   32-bit-Wert nach ADR schreiben (/dev/mem)\n"
 "  sleep N         N Sekunden warten\n"
 "  clear           Bildschirm loeschen\n"
 "  reboot|poweroff System herunterfahren (SBI)\n"
-"  exit            Shell neu starten\n";
+"  exit            abmelden (zurueck zum Login)\n";
 
 /* Zeile in Tokens zerlegen (in-place), gibt Anzahl zurueck. */
 static int split(char*line,char**argv,int max){
@@ -210,29 +221,115 @@ static int split(char*line,char**argv,int max){
     return n;
 }
 
-void _start(void){
-    /* /proc mounten, damit cat /proc/cpuinfo etc. funktioniert (Fehler ignoriert). */
-    SC5(SYS_mount,"proc","/proc","proc",0,0);
+/* ---- Login ---- */
+static long readline(char*buf,int max){        /* liest eine Zeile (ICANON), trimmt \n/\r */
+    long r=SC3(SYS_read,0,buf,max-1);
+    if(r<=0) return r;
+    while(r>0&&(buf[r-1]=='\n'||buf[r-1]=='\r')) r--;
+    buf[r]=0; return r;
+}
+static unsigned djb2(const char*s){            /* simpler Passwort-Hash (kein Klartext im Binary) */
+    unsigned h=5381; while(*s){ h=h*33u+(unsigned char)*s; s++; } return h;
+}
+#define LOGIN_USER "root"
+#define PW_HASH 0x0d3a3eb6u                     /* djb2("mammut") */
 
-    put("\n");
-    put("========================================\n");
+/* Fragt Benutzer + Passwort ab, kehrt erst bei korrekter Anmeldung zurueck.
+   Passwort wird nicht geecht (ECHO per termios aus; faellt die Konsole kein
+   termios, bleibt Echo an - Login funktioniert trotzdem). */
+static void login_gate(void){
+    char user[64], pass[128];
+    unsigned char t[64]; unsigned *tf=(unsigned*)t;
+    for(;;){
+        put("\nNanoSipeed Linux (eigener RV32IMA-Kern)\n");
+        put("nanosipeed login: ");
+        if(readline(user,sizeof user)<=0){ sleep_s(1); continue; }
+        put("Password: ");
+        int have_t=(SC3(SYS_ioctl,0,TCGETS,(long)t)==0);
+        unsigned saved=0;
+        if(have_t){ saved=tf[3]; tf[3]&=~ECHO_BIT; SC3(SYS_ioctl,0,TCSETS,(long)t); }
+        long pr=readline(pass,sizeof pass);
+        if(have_t){ tf[3]=saved; SC3(SYS_ioctl,0,TCSETS,(long)t); }
+        put("\n");
+        if(pr<0) pass[0]=0;
+        int ok = streq(user,LOGIN_USER) && (djb2(pass)==PW_HASH);
+        for(int i=0;i<(int)sizeof pass;i++) pass[i]=0;   /* Passwort aus RAM wischen */
+        if(ok){ put("Willkommen. 'help' fuer Befehle, 'exit' zum Abmelden.\n"); return; }
+        put("Login incorrect\n");
+        sleep_s(1);
+    }
+}
+
+/* ---- Zeilen-Editor mit History (Rohmodus) ---- */
+#define ICANON_BIT 0x00000002u
+#define HISTN 16
+static char g_hist[HISTN][256];
+static int  g_hn=0;                        /* Anzahl gespeicherter Zeilen (<=HISTN) */
+static void scopy(char*d,const char*s,int max){ int i=0; while(s[i]&&i<max-1){d[i]=s[i];i++;} d[i]=0; }
+static void hist_add(const char*s){
+    if(!*s) return;
+    if(g_hn>0 && streq(g_hist[g_hn-1],s)) return;           /* kein direktes Duplikat */
+    if(g_hn<HISTN) scopy(g_hist[g_hn++],s,256);
+    else { for(int k=1;k<HISTN;k++) scopy(g_hist[k-1],g_hist[k],256); scopy(g_hist[HISTN-1],s,256); }
+}
+static void redraw(const char*prompt,const char*buf,int len,int cur){
+    put("\r"); put(prompt); w(1,buf,(unsigned)len); put("\033[K");   /* Zeile neu + bis Ende loeschen */
+    for(int i=len;i>cur;i--) put("\033[D");                          /* Cursor auf Position */
+}
+/* Liest eine Zeile mit Editing+History. Rohmodus (ICANON/ECHO aus, VMIN=1);
+   faellt die Konsole kein termios, -> einfache Kernel-Zeile ohne History. */
+static long read_line_edit(char*buf,int max,const char*prompt){
+    unsigned char t[64]; unsigned *tf=(unsigned*)t;
+    if(SC3(SYS_ioctl,0,TCGETS,(long)t)!=0){ put(prompt); return readline(buf,max); }
+    unsigned saved_l=tf[3]; unsigned char saved_vmin=t[23],saved_vtime=t[22];
+    tf[3]&=~(ICANON_BIT|ECHO_BIT); t[23]=1; t[22]=0;                 /* VMIN=1,VTIME=0 */
+    SC3(SYS_ioctl,0,TCSETS,(long)t);
+    put(prompt);
+    int len=0,cur=0,hb=g_hn; char saved_line[256]; saved_line[0]=0; buf[0]=0;
+    for(;;){
+        char c; if(SC3(SYS_read,0,&c,1)<=0) continue;
+        if(c=='\r'||c=='\n'){ putc1('\n'); break; }
+        else if(c==0x7f||c==0x08){ if(cur>0){ for(int i=cur-1;i<len-1;i++) buf[i]=buf[i+1]; len--; cur--; buf[len]=0; redraw(prompt,buf,len,cur); } }
+        else if(c==0x03){ putc1('\n'); len=0; cur=0; buf[0]=0; break; }   /* Ctrl-C: leere Zeile */
+        else if(c==0x0c){ put("\033[2J\033[H"); redraw(prompt,buf,len,cur); }  /* Ctrl-L */
+        else if(c==0x1b){                                                /* ESC-Sequenz */
+            char s1,s2; if(SC3(SYS_read,0,&s1,1)<=0||s1!='[') continue;
+            if(SC3(SYS_read,0,&s2,1)<=0) continue;
+            if(s2=='A'){ if(hb>0){ if(hb==g_hn) scopy(saved_line,buf,256); hb--; scopy(buf,g_hist[hb],max); len=(int)slen(buf); cur=len; redraw(prompt,buf,len,cur); } }
+            else if(s2=='B'){ if(hb<g_hn){ hb++; scopy(buf,(hb==g_hn)?saved_line:g_hist[hb],max); len=(int)slen(buf); cur=len; redraw(prompt,buf,len,cur); } }
+            else if(s2=='C'){ if(cur<len){ cur++; put("\033[C"); } }
+            else if(s2=='D'){ if(cur>0){ cur--; put("\033[D"); } }
+            else if(s2=='H'){ cur=0; redraw(prompt,buf,len,cur); }
+            else if(s2=='F'){ cur=len; redraw(prompt,buf,len,cur); }
+            else if(s2>='1'&&s2<='9'){ char tmp; SC3(SYS_read,0,&tmp,1); }  /* z.B. '3~' schlucken */
+        }
+        else if((unsigned char)c>=0x20 && (unsigned char)c<0x7f){
+            if(len<max-1){ for(int i=len;i>cur;i--) buf[i]=buf[i-1]; buf[cur]=c; len++; cur++; buf[len]=0; redraw(prompt,buf,len,cur); }
+        }
+    }
+    tf[3]=saved_l; t[23]=saved_vmin; t[22]=saved_vtime; SC3(SYS_ioctl,0,TCSETS,(long)t);
+    buf[len]=0; return len;
+}
+
+/* Eine Shell-Sitzung: laeuft bis 'exit' (= Abmelden) getippt wird. */
+static void shell_session(void){
+    put("\n========================================\n");
     put("  NanoSipeed-Shell  (eigener RV32IMA-Kern)\n");
     put("  Linux laeuft im User-Mode. 'help' fuer Befehle.\n");
     put("========================================\n");
 
     char line[256]; char*argv[16];
     for(;;){
-        put("nanosipeed:/# ");
-        long r=SC3(SYS_read,0,line,sizeof(line)-1);
-        if(r<=0){ sleep_s(1); continue; }   /* EOF/Fehler: warten, nicht enden (PID 1!) */
-        line[r]=0;
-        /* abschliessendes \n / \r entfernen */
-        while(r>0&&(line[r-1]=='\n'||line[r-1]=='\r')) line[--r]=0;
+        long r=read_line_edit(line,sizeof line,"nanosipeed:/# ");
+        if(r<0){ sleep_s(1); continue; }    /* EOF/Fehler: warten, nicht enden (PID 1!) */
+        hist_add(line);                     /* vor split (split zerlegt in-place) */
         int ac=split(line,argv,16);
         if(ac==0) continue;
         char*c=argv[0];
 
         if(streq(c,"help"))                     put(HELP);
+        else if(streq(c,"history")){ for(int i=0;i<g_hn;i++){ put("  "); putu((unsigned)(i+1)); put("  "); put(g_hist[i]); putc1('\n'); } }
+        else if(streq(c,"whoami"))              put(LOGIN_USER"\n");
         else if(streq(c,"echo")){ for(int i=1;i<ac;i++){ put(argv[i]); if(i+1<ac) putc1(' '); } putc1('\n'); }
         else if(streq(c,"ls"))                  cmd_ls(ac>1?argv[1]:0);
         else if(streq(c,"cat")){ if(ac>1) for(int i=1;i<ac;i++) cmd_cat(argv[i]); else put("cat: DATEI fehlt\n"); }
@@ -251,7 +348,17 @@ void _start(void){
             SC4(SYS_reboot,(long)0xfee1deadUL,(long)672274793UL,(long)0x4321fedcUL,0);
             SC4(SYS_reboot,(long)0xfee1deadUL,(long)672274793UL,(long)0x01234567UL,0); /* sonst Restart */
         }
-        else if(streq(c,"exit"))                put("(init kann nicht enden - Shell laeuft weiter)\n");
+        else if(streq(c,"exit")){ put("abgemeldet.\n"); return; }   /* -> zurueck zum Login */
         else { put("nsh: "); put(c); put(": nicht gefunden (try 'help')\n"); }
+    }
+}
+
+void _start(void){
+    /* /proc mounten, damit cat /proc/cpuinfo etc. funktioniert (Fehler ignoriert). */
+    SC5(SYS_mount,"proc","/proc","proc",0,0);
+
+    for(;;){               /* PID 1: Login -> Shell -> (exit) -> Login ... endlos */
+        login_gate();
+        shell_session();
     }
 }
