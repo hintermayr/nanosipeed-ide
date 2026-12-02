@@ -116,8 +116,8 @@ unsigned m_stack[512];
    Vergangenheit/sofort an, entsteht sonst ein Catch-up-Interrupt-Sturm (Hang bei
    timekeeping_notify+0xc8). Wir kappen daher die IRQ-Rate auf <= ~1/100ms. Die Uhr selbst
    (rdtime) bleibt exakt - nur die Tick-Granularitaet wird grob. Als Sicherheitsnetz auch
-   mit TLB + 36 MHz beibehalten (triggert jetzt aber praktisch nie). */
-#define MIN_DELTA 3600000ull   /* ~100 ms @ 36 MHz (sysclk-skaliert; ~10 IRQ/s) */
+   mit TLB + 40,5 MHz beibehalten (triggert jetzt aber praktisch nie). */
+#define MIN_DELTA 4050000ull   /* ~100 ms @ 40.5 MHz (sysclk-skaliert; ~10 IRQ/s) */
 static unsigned long long rd_mtime(void){
     volatile unsigned *t=(volatile unsigned*)MTIME; unsigned hi,lo,hi2;
     do{ hi=t[1]; lo=t[0]; hi2=t[1]; }while(hi!=hi2);

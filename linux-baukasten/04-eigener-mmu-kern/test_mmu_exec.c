@@ -65,6 +65,11 @@ void s_entry(void){
     /* (C) Fetch: target ueber High-VA aufrufen (4-KB-Walk + A-Rueckschreiben) */
     savearea[20]=0;
     { void (*f)(void) = (void(*)(void))exec_va; f(); }
+    /* (D) Punkt 4: Load fuellt TLB mit A (ohne D); Store ist TLB-Treffer ohne D
+       -> direktes D-Rueckschreiben aus dem gecachten Eintrag (kein erneuter Walk). */
+    savearea[23] = *(volatile unsigned*)0x00901000u;    /* Load -> Walk setzt A, TLB-Eintrag ohne D */
+    *(volatile unsigned*)0x00901000u = 0x5A5AA5A5u;     /* Store -> Treffer ohne D -> D-Writeback */
+    savearea[24] = *(volatile unsigned*)0x00021000u;    /* Ruecklesen ueber Identity-PA */
     __asm__ volatile("ecall");                          /* -> M -> cont */
 }
 
@@ -75,6 +80,11 @@ void cont(void){
     CHK((l2data[0x100]&A)!=0u);       /* A im Daten-PTE von HW gesetzt */
     CHK((l2data[0x100]&D)!=0u);       /* D im Daten-PTE von HW gesetzt (Store) */
     CHK((l2exec[0]&A)!=0u || (l2exec[(exec_va>>12)&0x3FFu]&A)!=0u); /* A im Exec-PTE gesetzt */
+    /* (D) Punkt 4: Store landete + D wurde aus dem TLB-Treffer zurueckgeschrieben */
+    CHK(savearea[23]==0x11112222u);   /* Load las Startwert (fuellte TLB mit A) */
+    CHK(savearea[24]==0x5A5AA5A5u);   /* Store landete (Treffer-Dispatch korrekt) */
+    CHK((l2data[0x101]&A)!=0u);       /* A vom Load-Walk */
+    CHK((l2data[0x101]&D)!=0u);       /* D aus dem TLB-Treffer-Rueckschreiben (Punkt 4) */
     ps("PASS "); ph(pass); pc('/'); ph(total); pc('\n');
     ps("fetch="); ph(savearea[20]); ps(" dataPTE="); ph(l2data[0x100]);
     ps(" execPTE0="); ph(l2exec[0]); pc('\n');
@@ -91,6 +101,9 @@ void main(void){
     /* Daten-4-KB-Seite OHNE A/D: VA 0x900000 -> PA 0x20000, RW */
     root[2]       = PTR((unsigned)l2data);      /* VA 0x800000..0xBFFFFF -> l2data */
     l2data[0x100] = LEAF(0x00020000u, V|R|W);   /* VA 0x900000 -> 0x20000, RW, kein A/D */
+    /* (D) Load-dann-Store-Seite OHNE A/D: VA 0x901000 -> PA 0x21000, RW (Punkt-4-Pfad) */
+    l2data[0x101] = LEAF(0x00021000u, V|R|W);   /* kein A/D */
+    *(volatile unsigned*)0x00021000u = 0x11112222u;  /* Startwert (identisch gemappt) */
 
     /* Exec-4-KB-Seiten OHNE A/D an High-VA 0xC0000000 (VPN1=0x300) -> target-Seite(n) */
     tpa = ((unsigned)&target) & ~0xFFFu;

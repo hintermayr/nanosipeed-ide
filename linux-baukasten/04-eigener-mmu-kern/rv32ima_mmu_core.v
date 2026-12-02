@@ -241,14 +241,18 @@ module rv32ima_mmu_core #(
 
     // ---- kleine TLB (32 Eintraege, direkt-abgebildet, Index = va[16:12]) ----
     // Ein Treffer liefert das Leaf-PTE sofort -> der 2-stufige Sv32-Walk (zwei
-    // SDRAM-Lesezugriffe) entfaellt. Eingetragen werden nur PTEs mit gesetztem
-    // A-Bit (und D-Bit bei einem Store), damit kein A/D-Rueckschreiben noetig ist.
+    // SDRAM-Lesezugriffe) entfaellt. Eintraege tragen die A/D-Bits, die der
+    // erzeugende Zugriff gesetzt hat. Reicht ein Treffer nicht aus (z.B. Store auf
+    // eine zuvor nur gelesene Seite -> D fehlt), wird das PTE direkt aus dem
+    // gecachten Eintrag A/D-aktualisiert und zurueckgeschrieben (Walk gespart);
+    // dafuer merkt sich die TLB die PTE-Adresse (tlb_pteaddr).
     localparam TLBN=32;
     reg        tlb_val[0:TLBN-1];
     reg [19:0] tlb_tag[0:TLBN-1];     // VPN = va[31:12]
-    reg [31:0] tlb_pte[0:TLBN-1];     // Leaf-PTE (A/D bereits gesetzt)
+    reg [31:0] tlb_pte[0:TLBN-1];     // Leaf-PTE
+    reg [31:0] tlb_pteaddr[0:TLBN-1]; // phys. Adresse des Leaf-PTE (fuer A/D-Rueckschreiben)
     reg        tlb_sup[0:TLBN-1];     // Superpage (4 MB)?
-    initial for (i=0;i<TLBN;i=i+1) begin tlb_val[i]=1'b0; tlb_tag[i]=20'd0; tlb_pte[i]=32'd0; tlb_sup[i]=1'b0; end
+    initial for (i=0;i<TLBN;i=i+1) begin tlb_val[i]=1'b0; tlb_tag[i]=20'd0; tlb_pte[i]=32'd0; tlb_pteaddr[i]=32'd0; tlb_sup[i]=1'b0; end
     wire [4:0]  tlb_idx  = tr_va[16:12];
     wire        tlb_hit  = tlb_val[tlb_idx] && (tlb_tag[tlb_idx]==tr_va[31:12]);
     wire [31:0] tlb_hpte = tlb_pte[tlb_idx];
@@ -256,6 +260,8 @@ module rv32ima_mmu_core #(
     wire        tlb_adok = tlb_hpte[6] && ((tr_acc!=2'd2) || tlb_hpte[7]); // A da, bei Store auch D
     wire [31:0] tlb_hpa  = tlb_hsup ? {tlb_hpte[29:20], tr_va[21:0]}
                                     : {tlb_hpte[29:10], tr_va[11:0]};
+    wire [31:0] tlb_hpteaddr = tlb_pteaddr[tlb_idx];
+    wire [31:0] tlb_adpte = tlb_hpte | 32'h40 | ((tr_acc==2'd2)?32'h80:32'h0); // Treffer-PTE mit A/D
     reg tlb_flush;                     // in S_EXEC gesetzt (SFENCE.VMA / satp-Write)
 
     reg trap_req; reg [3:0] trap_cause; reg [31:0] trap_tval,trap_epc; reg trap_is_int;
@@ -301,6 +307,7 @@ module rv32ima_mmu_core #(
             tlb_val[tr_va[16:12]] <= 1'b1;
             tlb_tag[tr_va[16:12]] <= tr_va[31:12];
             tlb_pte[tr_va[16:12]] <= pte | 32'h40 | ((tr_acc==2'd2)?32'h80:32'h0);
+            tlb_pteaddr[tr_va[16:12]] <= pteaddr;
             tlb_sup[tr_va[16:12]] <= is_sup;
             if (!pte[6] || (tr_acc==2'd2 && !pte[7])) begin   // A/D setzen -> rückschreiben
                 mem_valid<=1; mem_instr<=0; mem_addr<=pteaddr; mem_wstrb<=4'hF;
@@ -465,9 +472,17 @@ module rv32ima_mmu_core #(
             // Treffer mit ausreichenden A/D-Bits -> Rechte pruefen und sofort
             // dispatchen (Walk gespart). Sonst den 2-stufigen Walk starten.
             S_TR_LOOK: begin
-                if (tlb_hit && tlb_adok) begin
+                if (tlb_hit) begin
                     if (!perm_ok(tlb_hpte, tr_acc, tr_eff)) page_fault(tr_acc, tr_va);
-                    else do_dispatch(tlb_hpa);
+                    else if (tlb_adok) do_dispatch(tlb_hpa);     // A/D ausreichend -> sofort
+                    else begin
+                        // Treffer, aber A/D fehlt (z.B. Store auf nur-gelesene Seite):
+                        // PTE direkt A/D-aktualisieren + zurueckschreiben, kein Walk.
+                        tlb_pte[tlb_idx] <= tlb_adpte;
+                        mem_valid<=1; mem_instr<=0; mem_wstrb<=4'hF;
+                        mem_addr<=tlb_hpteaddr; mem_wdata<=tlb_adpte;
+                        tr_pa_reg<=tlb_hpa; state<=S_TR_AD;
+                    end
                 end else begin
                     tr_leafaddr<=pte1_addr(tr_va);
                     mem_valid<=1; mem_instr<=0; mem_wstrb<=0; mem_addr<=pte1_addr(tr_va);
