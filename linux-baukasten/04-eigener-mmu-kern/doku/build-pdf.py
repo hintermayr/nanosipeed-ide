@@ -33,7 +33,7 @@ BAND1 = [
 BAND2 = [
     "15-bare-metal","16-sbi","17-boot-chain","V4-sbi-aufruf-detail","V8-boot-vorgang-detail",
     "18-linux-anforderungen","19-kernel-bauen","20-linux-boot-intern","21-debugging-ausblick",
-    "22-linux-boot-geschafft","23-interaktive-shell",
+    "22-linux-boot-geschafft","22b-kernel-blocker-katalog","23-interaktive-shell","24-tempo-tlb-takt",
     "S5-linux-selbst-bauen","S8-linux-build-make-detail","L1-kernel-schritt-fuer-schritt",
     "S12-bare-metal-workflow","S7-kernel-modul",
     "KP1-kernel-programmierung-grundlagen","KP2-kernel-module-programmieren",

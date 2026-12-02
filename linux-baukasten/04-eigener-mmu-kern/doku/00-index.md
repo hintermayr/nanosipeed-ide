@@ -92,7 +92,9 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 20. [Der Linux-Boot-Vorgang von innen](20-linux-boot-intern.md)
 21. [Debugging, Grenzen und Ausblick](21-debugging-ausblick.md)
 22. [Die letzte Meile: Linux bootet durch bis /init](22-linux-boot-geschafft.md)
+22b. [Der vollständige Blocker-Katalog: acht Bugs zwischen Kernel und Konsole](22b-kernel-blocker-katalog.md)
 23. [Eine eigene Shell: mit dem selbst gebauten Kern reden](23-interaktive-shell.md)
+24. [Schneller und schärfer: TLB, Werkzeug-Shell und 36 MHz](24-tempo-tlb-takt.md)
 
 ### Teil V – Vertiefungen (superdetailliert)
 - [V1. Der Datenpfad Takt für Takt](V1-datenpfad-detail.md)
