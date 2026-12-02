@@ -111,15 +111,13 @@ unsigned m_stack[512];
 #define EXT_DBCN 0x4442434Eu   /* "DBCN" Debug Console (moderne Kernel-Konsole) */
 #define MTIMECMP 0x02014000u
 #define MTIME    0x0201BFF8u
-/* Mindestabstand zwischen zwei Timer-IRQs. Unser Core hat KEINEN TLB (jeder Zugriff
-   laeuft den vollen Sv32-Walk) und ist Multi-Cycle -> das Abarbeiten eines Timer-Ticks
-   dauert laenger als eine HZ=250-Tickperiode (4 ms). Fordert der Kernel (z.B. beim
+/* Mindestabstand zwischen zwei Timer-IRQs. Fordert der Kernel (z.B. beim
    clocksource-Wechsel, wenn der hrtimer verpasste Ticks aufholen will) Deadlines in der
    Vergangenheit/sofort an, entsteht sonst ein Catch-up-Interrupt-Sturm (Hang bei
-   timekeeping_notify+0xc8). Wir kappen daher die IRQ-Rate auf <= ~1/50ms. Die Uhr selbst
-   (rdtime) bleibt exakt - nur die Tick-Granularitaet wird grob. */
-#define MIN_DELTA 2700000ull   /* ~100 ms @ 27 MHz (grosszuegig: sicher ueber der
-                                  Handler-Laufzeit des langsamen Cores, ~10 IRQ/s) */
+   timekeeping_notify+0xc8). Wir kappen daher die IRQ-Rate auf <= ~1/100ms. Die Uhr selbst
+   (rdtime) bleibt exakt - nur die Tick-Granularitaet wird grob. Als Sicherheitsnetz auch
+   mit TLB + 36 MHz beibehalten (triggert jetzt aber praktisch nie). */
+#define MIN_DELTA 3600000ull   /* ~100 ms @ 36 MHz (sysclk-skaliert; ~10 IRQ/s) */
 static unsigned long long rd_mtime(void){
     volatile unsigned *t=(volatile unsigned*)MTIME; unsigned hi,lo,hi2;
     do{ hi=t[1]; lo=t[0]; hi2=t[1]; }while(hi!=hi2);
@@ -131,7 +129,7 @@ static void mset_timer(unsigned lo, unsigned hi){
     unsigned long long req=((unsigned long long)hi<<32)|lo;
     unsigned long long floor=rd_mtime()+MIN_DELTA;
     if(req<floor){ req=floor;
-        if(!clamp_shown){ clamp_shown=1; ps("\r\n[Timer-Clamp aktiv: Deadline war Vergangenheit -> +100ms (langsamer Core ohne TLB)]\r\n"); } }
+        if(!clamp_shown){ clamp_shown=1; ps("\r\n[Timer-Clamp aktiv: Deadline war Vergangenheit -> +100ms]\r\n"); } }
     cmp[1]=0xFFFFFFFFu; cmp[0]=(unsigned)req; cmp[1]=(unsigned)(req>>32);
     __asm__ volatile("csrs mie,%0"::"r"(0x80u));
     __asm__ volatile("csrc mip,%0"::"r"(0x20u));

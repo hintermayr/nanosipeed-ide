@@ -24,9 +24,9 @@ SRC="soc_sdram_sd_board.v soc_sdlinux_top.v sd_mac.v rv32ima_mmu_core.v clint.v 
 
 echo "== 1/3  Synthese =="
 "$TC/yosys" -q -p "read_verilog -sv $SRC; synth_gowin -top soc_sdram_sd_board -json sd_linux.json"
-echo "== 2/3  Place & Route (OHNE ioreg_in_iob) =="
+echo "== 2/3  Place & Route (OHNE ioreg_in_iob, Timing-Ziel 40 MHz fuer 36-MHz-Takt) =="
 "$TC/nextpnr-himbaechel" --json sd_linux.json --write sd_linux_pnr.json \
-    --device "$DEVICE" --vopt family="$FAMILY" --vopt cst=soc_sdram_sd_board.cst 2>&1 \
+    --device "$DEVICE" --vopt family="$FAMILY" --vopt cst=soc_sdram_sd_board.cst --freq 40 2>&1 \
     | grep -iE "Max frequency|utilisation|LUT4:|DFF:|BSRAM:|rPLL|PLL|ERROR" | tail -12
 echo "== 3/3  Bitstream packen =="
 "$TC/gowin_pack" -d "$FAMILY" -o sd_linux.fs sd_linux_pnr.json

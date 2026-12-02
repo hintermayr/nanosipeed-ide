@@ -5,7 +5,7 @@
 
 module soc_sdram_sd_board #(
     parameter BRAM_WORDS = 4096,
-    parameter UART_DIV    = 234
+    parameter UART_DIV    = 313   // 36 MHz / 115200 ~= 312.5 -> 313 (115016 Baud, -0.16%)
 ) (
     input  wire        clk27,
     output wire        uart_tx_pin,
@@ -37,9 +37,12 @@ module soc_sdram_sd_board #(
         if (pll_rst_cnt != 10'h3FF) pll_rst_cnt <= pll_rst_cnt + 10'd1;
         else pll_rst <= 1'b0;
     end
+    // Systemtakt 36 MHz (= 27 * (FBDIV+1)/(IDIV+1) = 27*4/3). VCO = 36*ODIV = 576 MHz
+    // (im gueltigen 400..1200-MHz-Fenster). ~15% Marge zu Fmax ~42.6 MHz.
+    // CLKOUTP (SDRAM-Takt) 90 Grad phasenverschoben wie zuvor: PSDA/ODIV = 4/16 = 8/32.
     rPLL #(
-        .FCLKIN("27"), .IDIV_SEL(0), .FBDIV_SEL(0), .ODIV_SEL(32),
-        .PSDA_SEL("1000"), .DYN_SDIV_SEL(2), .DEVICE("GW1N-9C")
+        .FCLKIN("27"), .IDIV_SEL(2), .FBDIV_SEL(3), .ODIV_SEL(16),
+        .PSDA_SEL("0100"), .DYN_SDIV_SEL(2), .DEVICE("GW1N-9C")
     ) pll (
         .CLKIN(clk27), .CLKFB(1'b0), .RESET(1'b0), .RESET_P(pll_rst),
         .FBDSEL(6'd0), .IDSEL(6'd0), .ODSEL(6'd0),
@@ -64,7 +67,7 @@ module soc_sdram_sd_board #(
         .UART_DIV(UART_DIV), .BRAM_WORDS(BRAM_WORDS),
         .ROWBITS(11), .COLBITS(8), .BABITS(2),
         .T_RCD(2), .T_RP(2), .CL(2), .T_RFC(4), .T_MRD(2),
-        .INIT_WAIT(2800), .REF_INTERVAL(200)
+        .INIT_WAIT(3800), .REF_INTERVAL(200)   // 3800 @36MHz = 106us (>=100us SDRAM-Power-up)
     ) soc (
         .clk(sysclk), .resetn(resetn),
         .uart_txd(uart_tx_pin), .uart_rxd(uart_rx_pin),

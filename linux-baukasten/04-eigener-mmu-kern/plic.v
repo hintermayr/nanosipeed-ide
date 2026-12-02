@@ -27,22 +27,29 @@ module plic (
     integer k;
     wire [23:0] off = addr[23:0];
 
-    // höchstpriore anstehende & freigegebene Quelle über Schwelle
-    reg [3:0] best; reg [2:0] bestp;
+    // höchstpriore anstehende & freigegebene Quelle über Schwelle.
+    // best_c = kombinatorische Auflösung (lange 7-fach-Vergleichskette), best =
+    // registriert. Das Registrieren zerschneidet den langen Pfad (Resolver ->
+    // Register statt Resolver -> pending[best]-Decode -> pending) und hebt die
+    // erreichbare Fmax deutlich. Die 1-Takt-Latenz ist fuer level-basierte
+    // Interrupts unkritisch (meip/Claim folgen einen Takt spaeter).
+    reg [3:0] best_c; reg [2:0] bestp_c;
+    reg [3:0] best;
     always @* begin
-        best = 4'd0; bestp = 3'd0;
+        best_c = 4'd0; bestp_c = 3'd0;
         for (k=1;k<=7;k=k+1)
-            if (pending[k] && enable[k] && (prio[k] > threshold) && (prio[k] > bestp))
-                begin best = k[3:0]; bestp = prio[k]; end
+            if (pending[k] && enable[k] && (prio[k] > threshold) && (prio[k] > bestp_c))
+                begin best_c = k[3:0]; bestp_c = prio[k]; end
     end
     assign meip = (best != 4'd0);
 
-    initial begin pending=0; enable=0; threshold=0; src_q=0;
+    initial begin pending=0; enable=0; threshold=0; src_q=0; best=0;
         for (k=1;k<=7;k=k+1) prio[k]=0; end
 
     always @(posedge clk) begin
-        if (!resetn) begin pending<=0; enable<=0; threshold<=0; src_q<=0; end
+        if (!resetn) begin pending<=0; enable<=0; threshold<=0; src_q<=0; best<=0; end
         else begin
+            best <= best_c;
             src_q <= src;
             for (k=1;k<=7;k=k+1)
                 if (src[k] && !src_q[k]) pending[k] <= 1'b1;   // steigende Flanke
