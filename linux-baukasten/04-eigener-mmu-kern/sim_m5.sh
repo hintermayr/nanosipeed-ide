@@ -2,7 +2,7 @@
 # sim_m5.sh – verifiziert die Sv32-MMU (M5) selbstprüfend.
 # test_mmu.c baut Seitentabellen, schaltet satp ein, wechselt nach S-Mode und
 # prüft Übersetzung, Store-Page-Fault (RO) und Load-Page-Fault (ungemappt).
-# Erwartet "PASS 00000005/00000005".
+# Erwartet "PASS 00000008/00000008" (inkl. TLB-Treffer + sfence-Flush).
 set -euo pipefail
 cd "$(dirname "$0")"
 TC="${TC:-$HOME/oss-cad-suite/bin}"

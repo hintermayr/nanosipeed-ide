@@ -62,6 +62,14 @@ void s_entry(void){
     savearea[3]=0;
     { volatile unsigned z = *(volatile unsigned*)0x00C00000u; (void)z; } /* ungemappt -> Load-Fault (13) */
     savearea[13]=savearea[3]; savearea[14]=savearea[4];
+
+    /* --- TLB: Treffer + sfence-Flush --- */
+    savearea[5] = *(volatile unsigned*)0x0081F000u;     /* 1. Zugriff -> fuellt TLB (alte Seite) */
+    l2[31] = LEAF(0x00015000u, V|R|W|A|D);              /* PTE im Speicher auf NEUE Seite aendern */
+    savearea[6] = *(volatile unsigned*)0x0081F000u;     /* OHNE sfence -> TLB-Treffer: alte Seite */
+    __asm__ volatile("sfence.vma");                     /* TLB leeren */
+    savearea[7] = *(volatile unsigned*)0x0081F000u;     /* MIT sfence -> neue Seite */
+
     __asm__ volatile("ecall");                          /* -> M -> cont */
 }
 
@@ -71,6 +79,9 @@ void cont(void){
     CHK(savearea[12]==0x00801000u);   /* stval */
     CHK(savearea[13]==13u);           /* Load-Page-Fault-Ursache */
     CHK(savearea[14]==0x00C00000u);   /* stval */
+    CHK(savearea[5]==0xAAAA0000u);    /* TLB: Erstzugriff liefert alte Seite */
+    CHK(savearea[6]==0xAAAA0000u);    /* TLB-Treffer: alte Seite trotz geaenderter PTE (ohne sfence) */
+    CHK(savearea[7]==0xBBBB1111u);    /* nach sfence.vma: neue Seite sichtbar (Flush ok) */
     ps("PASS "); ph(pass); pc('/'); ph(total); pc('\n');
     for(;;){}
 }
@@ -86,6 +97,12 @@ void main(void){
     l2[0]   = LEAF(0x00010000u, V|R|W|A|D);     /* VA 0x800000 -> 0x10000 RW */
     l2[1]   = LEAF(0x00011000u, V|R|A);         /* VA 0x801000 -> 0x11000 RO */
     /* root[3] (VA 0xC00000) bleibt 0 = ungemappt */
+
+    /* TLB-Test: VA 0x81F000 (l2-Index 31, TLB-Index 31 -> keine Kollision mit den
+       niedrig liegenden Code-/Tabellen-Seiten). Start: -> PA 0x14000. */
+    l2[31]  = LEAF(0x00014000u, V|R|W|A|D);
+    *(volatile unsigned*)0x00014000u = 0xAAAA0000u;   /* Wert der ALTEN Seite */
+    *(volatile unsigned*)0x00015000u = 0xBBBB1111u;   /* Wert der NEUEN Seite */
 
     CSRW(mtvec, (unsigned)&m_handler);
     CSRW(mscratch, (unsigned)savearea);

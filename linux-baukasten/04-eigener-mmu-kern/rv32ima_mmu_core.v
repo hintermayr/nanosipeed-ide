@@ -3,7 +3,9 @@
 // Walker (2 Ebenen), 4-KB- und 4-MB-Seiten, Rechteprüfung (R/W/X/U, SUM/MXR),
 // A/D-Bit-Update (Rückschreiben) und Page-Faults (Fetch=12, Load=13, Store=15).
 // Jeder Zugriff (Befehlsholung + Daten) wird bei satp.MODE=1 und Priv<M über-
-// setzt. Keine TLB (jeder Zugriff läuft den Walk – korrekt, aber langsam).
+// setzt. Kleine direkt-abgebildete TLB (32 Eintraege) cacht Leaf-PTEs und spart
+// bei einem Treffer den kompletten 2-stufigen Walk (2 SDRAM-Lesezugriffe).
+// Flush bei SFENCE.VMA und bei jedem satp-Schreibzugriff.
 // Selbstprüfend verifiziert. Letzter ISA-Baustein vor CLINT/PLIC (M6) + SDRAM.
 `default_nettype none
 
@@ -32,7 +34,8 @@ module rv32ima_mmu_core #(
 
     reg [31:0] pc, ir;
     localparam S_FETCH=0, S_FWAIT=1, S_EXEC=2, S_LWAIT=3, S_SWAIT=4, S_DIV=5,
-               S_AMO_LD=6, S_AMO_ST=7, S_SC_ST=8, S_TR_L1W=9, S_TR_L2W=10, S_TR_AD=11;
+               S_AMO_LD=6, S_AMO_ST=7, S_SC_ST=8, S_TR_L1W=9, S_TR_L2W=10, S_TR_AD=11,
+               S_TR_LOOK=12;
     reg [3:0] state;
     // Debug-Ausgaenge (optional; unverbundene Instanzen ignorieren sie)
     assign dbg_state = state;
@@ -236,6 +239,25 @@ module rv32ima_mmu_core #(
     reg [31:0] tr_leafaddr, tr_pa_reg;
     localparam TA_FETCH=0,TA_LOAD=1,TA_STORE=2,TA_AMO=3,TA_SC=4;
 
+    // ---- kleine TLB (32 Eintraege, direkt-abgebildet, Index = va[16:12]) ----
+    // Ein Treffer liefert das Leaf-PTE sofort -> der 2-stufige Sv32-Walk (zwei
+    // SDRAM-Lesezugriffe) entfaellt. Eingetragen werden nur PTEs mit gesetztem
+    // A-Bit (und D-Bit bei einem Store), damit kein A/D-Rueckschreiben noetig ist.
+    localparam TLBN=32;
+    reg        tlb_val[0:TLBN-1];
+    reg [19:0] tlb_tag[0:TLBN-1];     // VPN = va[31:12]
+    reg [31:0] tlb_pte[0:TLBN-1];     // Leaf-PTE (A/D bereits gesetzt)
+    reg        tlb_sup[0:TLBN-1];     // Superpage (4 MB)?
+    initial for (i=0;i<TLBN;i=i+1) begin tlb_val[i]=1'b0; tlb_tag[i]=20'd0; tlb_pte[i]=32'd0; tlb_sup[i]=1'b0; end
+    wire [4:0]  tlb_idx  = tr_va[16:12];
+    wire        tlb_hit  = tlb_val[tlb_idx] && (tlb_tag[tlb_idx]==tr_va[31:12]);
+    wire [31:0] tlb_hpte = tlb_pte[tlb_idx];
+    wire        tlb_hsup = tlb_sup[tlb_idx];
+    wire        tlb_adok = tlb_hpte[6] && ((tr_acc!=2'd2) || tlb_hpte[7]); // A da, bei Store auch D
+    wire [31:0] tlb_hpa  = tlb_hsup ? {tlb_hpte[29:20], tr_va[21:0]}
+                                    : {tlb_hpte[29:10], tr_va[11:0]};
+    reg tlb_flush;                     // in S_EXEC gesetzt (SFENCE.VMA / satp-Write)
+
     reg trap_req; reg [3:0] trap_cause; reg [31:0] trap_tval,trap_epc; reg trap_is_int;
     reg do_mret,do_sret; reg [31:0] wb; reg wb_en; reg [31:0] npc; reg [31:0] ms_n; reg deleg;
 
@@ -271,13 +293,21 @@ module rv32ima_mmu_core #(
     end endtask
 
     // Leaf-Verarbeitung: Rechte prüfen, A/D ggf. rückschreiben, sonst dispatch
-    task leaf_finish(input [31:0] pte, input [31:0] pteaddr, input [31:0] pa); begin
+    task leaf_finish(input [31:0] pte, input [31:0] pteaddr, input [31:0] pa, input is_sup); begin
         if (!perm_ok(pte, tr_acc, tr_eff)) page_fault(tr_acc, tr_va);
-        else if (!pte[6] || (tr_acc==2'd2 && !pte[7])) begin   // A/D setzen -> rückschreiben
-            mem_valid<=1; mem_instr<=0; mem_addr<=pteaddr; mem_wstrb<=4'hF;
-            mem_wdata<= pte | 32'h40 | ((tr_acc==2'd2)?32'h80:32'h0);
-            tr_pa_reg<=pa; state<=S_TR_AD;
-        end else do_dispatch(pa);
+        else begin
+            // TLB fuellen – mit den A/D-Bits, die wir fuer diesen Zugriff setzen
+            // (A immer, D bei Store). So ist der Eintrag sofort wieder trefferfaehig.
+            tlb_val[tr_va[16:12]] <= 1'b1;
+            tlb_tag[tr_va[16:12]] <= tr_va[31:12];
+            tlb_pte[tr_va[16:12]] <= pte | 32'h40 | ((tr_acc==2'd2)?32'h80:32'h0);
+            tlb_sup[tr_va[16:12]] <= is_sup;
+            if (!pte[6] || (tr_acc==2'd2 && !pte[7])) begin   // A/D setzen -> rückschreiben
+                mem_valid<=1; mem_instr<=0; mem_addr<=pteaddr; mem_wstrb<=4'hF;
+                mem_wdata<= pte | 32'h40 | ((tr_acc==2'd2)?32'h80:32'h0);
+                tr_pa_reg<=pa; state<=S_TR_AD;
+            end else do_dispatch(pa);
+        end
     end endtask
 
     task write_csr; begin
@@ -300,6 +330,7 @@ module rv32ima_mmu_core #(
         if (!resetn) begin
             state<=S_FETCH; pc<=32'd0; mem_valid<=1'b0; mem_wstrb<=4'b0; mem_instr<=1'b0;
             res_valid<=1'b0; priv<=PRV_M;
+            for (i=0;i<TLBN;i=i+1) tlb_val[i]<=1'b0;
         end else case (state)
             S_FETCH: begin
                 if (take_irq) begin
@@ -316,8 +347,7 @@ module rv32ima_mmu_core #(
                     state<=S_FETCH;
                 end else if (trans_i) begin
                     tr_va<=pc; tr_after<=TA_FETCH; tr_acc<=2'd0; tr_eff<=priv;
-                    tr_leafaddr<=pte1_addr(pc);
-                    mem_valid<=1; mem_instr<=0; mem_addr<=pte1_addr(pc); mem_wstrb<=0; state<=S_TR_L1W;
+                    state<=S_TR_LOOK;
                 end else begin
                     mem_valid<=1; mem_instr<=1; mem_addr<=pc; mem_wstrb<=0; state<=S_FWAIT;
                 end
@@ -326,7 +356,7 @@ module rv32ima_mmu_core #(
 
             S_EXEC: begin
                 wb_en=0; wb=0; npc=pc+32'd4;
-                trap_req=0; trap_cause=0; trap_tval=0; trap_epc=pc; trap_is_int=0; do_mret=0; do_sret=0;
+                trap_req=0; trap_cause=0; trap_tval=0; trap_epc=pc; trap_is_int=0; do_mret=0; do_sret=0; tlb_flush=0;
                 case (opcode)
                     7'b0110111: begin wb=imm_u;    wb_en=1; end
                     7'b0010111: begin wb=pc+imm_u; wb_en=1; end
@@ -343,7 +373,7 @@ module rv32ima_mmu_core #(
                                 12'h000: begin trap_req=1; trap_cause=(priv==PRV_M)?4'd11:(priv==PRV_S)?4'd9:4'd8; end
                                 12'h001: begin trap_req=1; trap_cause=4'd3; trap_tval=pc; end
                                 12'h302: do_mret=1; 12'h102: do_sret=1; 12'h105: ;
-                                default: if (f7==7'b0001001) ; else begin trap_req=1; trap_cause=4'd2; trap_tval=ir; end
+                                default: if (f7==7'b0001001) tlb_flush=1; else begin trap_req=1; trap_cause=4'd2; trap_tval=ir; end
                             endcase
                         end else begin wb=csr_rdata; wb_en=(rd!=5'd0); end
                     end
@@ -352,13 +382,11 @@ module rv32ima_mmu_core #(
 
                 if (opcode==7'b0000011) begin                     // LOAD
                     if (trans_d) begin
-                        tr_va<=addr_ls; tr_after<=TA_LOAD; tr_acc<=2'd1; tr_eff<=eff_d; tr_leafaddr<=pte1_addr(addr_ls);
-                        mem_valid<=1; mem_instr<=0; mem_addr<=pte1_addr(addr_ls); mem_wstrb<=0; state<=S_TR_L1W;
+                        tr_va<=addr_ls; tr_after<=TA_LOAD; tr_acc<=2'd1; tr_eff<=eff_d; state<=S_TR_LOOK;
                     end else begin mem_valid<=1; mem_addr<=addr_ls; mem_wstrb<=0; state<=S_LWAIT; end
                 end else if (opcode==7'b0100011) begin             // STORE
                     if (trans_d) begin
-                        tr_va<=addr_ls; tr_after<=TA_STORE; tr_acc<=2'd2; tr_eff<=eff_d; tr_leafaddr<=pte1_addr(addr_ls);
-                        mem_valid<=1; mem_instr<=0; mem_addr<=pte1_addr(addr_ls); mem_wstrb<=0; state<=S_TR_L1W;
+                        tr_va<=addr_ls; tr_after<=TA_STORE; tr_acc<=2'd2; tr_eff<=eff_d; state<=S_TR_LOOK;
                     end else begin
                         mem_valid<=1; mem_addr<=addr_ls; mem_wdata<=st_wdata; mem_wstrb<=st_wstrb; state<=S_SWAIT;
                     end
@@ -367,8 +395,7 @@ module rv32ima_mmu_core #(
                     if (f5==5'b00011) begin                        // SC.W
                         if (res_valid && res_addr==x_rs1) begin
                             if (trans_d) begin
-                                tr_va<=x_rs1; tr_after<=TA_SC; tr_acc<=2'd2; tr_eff<=eff_d; tr_leafaddr<=pte1_addr(x_rs1);
-                                mem_valid<=1; mem_instr<=0; mem_addr<=pte1_addr(x_rs1); mem_wstrb<=0; state<=S_TR_L1W;
+                                tr_va<=x_rs1; tr_after<=TA_SC; tr_acc<=2'd2; tr_eff<=eff_d; state<=S_TR_LOOK;
                             end else begin
                                 mem_valid<=1; mem_addr<=x_rs1; mem_wdata<=x_rs2; mem_wstrb<=4'hF; state<=S_SC_ST;
                             end
@@ -377,8 +404,7 @@ module rv32ima_mmu_core #(
                         end
                     end else begin                                 // LR/AMO
                         if (trans_d) begin
-                            tr_va<=x_rs1; tr_after<=TA_AMO; tr_acc<=(f5==5'b00010)?2'd1:2'd2; tr_eff<=eff_d; tr_leafaddr<=pte1_addr(x_rs1);
-                            mem_valid<=1; mem_instr<=0; mem_addr<=pte1_addr(x_rs1); mem_wstrb<=0; state<=S_TR_L1W;
+                            tr_va<=x_rs1; tr_after<=TA_AMO; tr_acc<=(f5==5'b00010)?2'd1:2'd2; tr_eff<=eff_d; state<=S_TR_LOOK;
                         end else begin
                             amo_addr<=x_rs1; mem_valid<=1; mem_addr<=x_rs1; mem_wstrb<=0; state<=S_AMO_LD;
                         end
@@ -403,6 +429,9 @@ module rv32ima_mmu_core #(
                 end else begin
                     if (is_csr && csr_do_wr) write_csr;
                     if (wb_en && rd!=5'd0) regs[rd]<=wb;
+                    // TLB leeren bei SFENCE.VMA oder satp-Wechsel (Adressraum aendert sich)
+                    if (tlb_flush || (is_csr && csr_do_wr && csr_a==12'h180))
+                        for (i=0;i<TLBN;i=i+1) tlb_val[i]<=1'b0;
                     pc<=npc; state<=S_FETCH;
                 end
             end
@@ -414,7 +443,7 @@ module rv32ima_mmu_core #(
                     page_fault(tr_acc, tr_va);
                 else if (mem_rdata[1] || mem_rdata[3]) begin           // Leaf (4-MB-Superpage)
                     if (mem_rdata[19:10] != 10'd0) page_fault(tr_acc, tr_va);  // misaligned
-                    else leaf_finish(mem_rdata, tr_leafaddr, {mem_rdata[29:20], tr_va[21:0]});
+                    else leaf_finish(mem_rdata, tr_leafaddr, {mem_rdata[29:20], tr_va[21:0]}, 1'b1);
                 end else begin                                          // Zeiger -> Ebene 0
                     tr_leafaddr <= {mem_rdata[29:10],12'b0} + {20'b0, tr_va[21:12], 2'b0};
                     mem_valid<=1; mem_instr<=0; mem_wstrb<=0;
@@ -426,10 +455,24 @@ module rv32ima_mmu_core #(
                 mem_valid<=1'b0;
                 if (!mem_rdata[0] || (mem_rdata[2] && !mem_rdata[1]) || !(mem_rdata[1]||mem_rdata[3]))
                     page_fault(tr_acc, tr_va);
-                else leaf_finish(mem_rdata, tr_leafaddr, {mem_rdata[29:10], tr_va[11:0]});
+                else leaf_finish(mem_rdata, tr_leafaddr, {mem_rdata[29:10], tr_va[11:0]}, 1'b0);
             end
             S_TR_AD: if (mem_ready) begin
                 mem_valid<=1'b0; mem_wstrb<=4'b0; do_dispatch(tr_pa_reg);
+            end
+
+            // ---- TLB-Nachschlagen (1 Takt) ----
+            // Treffer mit ausreichenden A/D-Bits -> Rechte pruefen und sofort
+            // dispatchen (Walk gespart). Sonst den 2-stufigen Walk starten.
+            S_TR_LOOK: begin
+                if (tlb_hit && tlb_adok) begin
+                    if (!perm_ok(tlb_hpte, tr_acc, tr_eff)) page_fault(tr_acc, tr_va);
+                    else do_dispatch(tlb_hpa);
+                end else begin
+                    tr_leafaddr<=pte1_addr(tr_va);
+                    mem_valid<=1; mem_instr<=0; mem_wstrb<=0; mem_addr<=pte1_addr(tr_va);
+                    state<=S_TR_L1W;
+                end
             end
 
             S_AMO_LD: if (mem_ready) begin
