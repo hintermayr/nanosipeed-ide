@@ -11,13 +11,16 @@
    zum Login. PID 1 endet nie.
 
    Builtins: help, echo, ls, cat, uname, free, uptime, ps, pwd, peek, poke,
-   sleep, clear, reboot, poweroff, exit. Beim Start wird /proc gemountet ->
-   `cat /proc/cpuinfo` zeigt den eigenen Kern. peek/poke greifen ueber /dev/mem
-   direkt auf physischen Speicher/MMIO zu (z.B. CLINT/UART).
+   mount, umount, sync, sleep, clear, reboot, poweroff, exit. Beim Start werden
+   /proc gemountet und die microSD (VFAT) unter /mnt eingehaengt ->
+   `cat /proc/cpuinfo` zeigt den eigenen Kern, `ls /mnt` die Karte. peek/poke
+   greifen ueber /dev/mem direkt auf physischen Speicher zu. Ausgabe laesst sich
+   mit "BEFEHL > DATEI" umleiten (echtes Schreiben auf die Karte, bleibt erhalten).
    Syscall-Nummern = asm-generic unistd (RISC-V). */
 
 /* ---- Syscall-Nummern (asm-generic / RISC-V) ---- */
 #define SYS_mount      40
+#define SYS_umount2    39
 #define SYS_llseek     62         /* rv32: __NR3264_lseek = sys_llseek (5 Args) */
 #define SYS_openat     56
 #define SYS_close      57
@@ -30,6 +33,9 @@
 #define SYS_sysinfo   179
 #define SYS_exit_group 94
 #define SYS_ioctl      29
+#define SYS_sync       81
+#define SYS_dup        23
+#define SYS_dup3       24
 
 #define TCGETS   0x5401
 #define TCSETS   0x5402
@@ -37,8 +43,16 @@
 
 #define AT_FDCWD      (-100)
 #define O_RDONLY      0
+#define O_WRONLY      1
 #define O_RDWR        2
+#define O_CREAT       0x40
+#define O_TRUNC       0x200
 #define O_DIRECTORY   0x10000
+#define MODE_644      0x1A4           /* 0644 */
+
+/* microSD-Mountpunkt (echtes Dateisystem, nanosd_blk.c -> /dev/nsd1, VFAT). */
+#define SD_DEV  "/dev/nsd1"
+#define SD_MNT  "/mnt"
 
 static long sc(long n, long a, long b, long c, long d, long e){
     register long r7 __asm__("a7")=n;
@@ -189,6 +203,20 @@ static void cmd_poke(const char*as,const char*vs){     /* poke ADR WERT -> 32-bi
     SC1(SYS_close,fd);
 }
 
+/* ---- microSD mounten (echtes VFAT-Dateisystem) ---- */
+static long mount_sd(void){ return SC5(SYS_mount, SD_DEV, SD_MNT, "vfat", 0, 0); }
+static void cmd_mount(void){
+    long r = mount_sd();
+    if(r==0)           put("SD-Karte unter "SD_MNT" gemountet (VFAT).\n");
+    else if(r==-16)    put("SD-Karte ist bereits unter "SD_MNT" gemountet.\n"); /* -EBUSY */
+    else { put("mount: SD nicht verfuegbar (keine Karte / kein "SD_DEV"?)\n"); }
+}
+static void cmd_umount(void){
+    long r = SC2(SYS_umount2, SD_MNT, 0);
+    if(r==0) put(SD_MNT" ausgehaengt.\n");
+    else     put("umount: "SD_MNT" ist nicht gemountet.\n");
+}
+
 static const char* HELP =
 "NanoSipeed-Shell - eingebaute Befehle:\n"
 "  help            diese Hilfe\n"
@@ -204,10 +232,15 @@ static const char* HELP =
 "  history         bisher getippte Befehle (Pfeil hoch/runter blaettert)\n"
 "  peek ADR [N]    N 32-bit-Woerter ab ADR lesen (/dev/mem)\n"
 "  poke ADR WERT   32-bit-Wert nach ADR schreiben (/dev/mem)\n"
+"  mount           microSD-Karte unter "SD_MNT" einhaengen (VFAT)\n"
+"  umount          microSD-Karte wieder aushaengen\n"
+"  sync            Schreib-Puffer auf die Karte schreiben\n"
 "  sleep N         N Sekunden warten\n"
 "  clear           Bildschirm loeschen\n"
 "  reboot|poweroff System herunterfahren (SBI)\n"
-"  exit            abmelden (zurueck zum Login)\n";
+"  exit            abmelden (zurueck zum Login)\n"
+"\n"
+"  Ausgabe umleiten:  BEFEHL > DATEI   (z.B. echo hallo > "SD_MNT"/notiz.txt)\n";
 
 /* Zeile in Tokens zerlegen (in-place), gibt Anzahl zurueck. */
 static int split(char*line,char**argv,int max){
@@ -316,6 +349,7 @@ static void shell_session(void){
     put("\n========================================\n");
     put("  NanoSipeed-Shell  (eigener RV32IMA-Kern)\n");
     put("  Linux laeuft im User-Mode. 'help' fuer Befehle.\n");
+    put("  microSD unter "SD_MNT" (ls "SD_MNT", 'mount' falls leer).\n");
     put("========================================\n");
 
     char line[256]; char*argv[16];
@@ -325,6 +359,22 @@ static void shell_session(void){
         hist_add(line);                     /* vor split (split zerlegt in-place) */
         int ac=split(line,argv,16);
         if(ac==0) continue;
+
+        /* Ausgabe-Umleitung "> DATEI": Token ">" abtrennen, Datei oeffnen und
+           fd 1 (stdout) darauf biegen; nach dem Befehl wiederherstellen. */
+        long rfd=-1, sfd=-1;
+        for(int i=0;i<ac;i++){
+            if(streq(argv[i],">")){
+                const char*rf = (i+1<ac)?argv[i+1]:0;
+                ac=i;                                      /* Argumente vor ">" */
+                if(!rf){ put("nsh: > ohne Dateiname\n"); break; }
+                rfd=SC4(SYS_openat,AT_FDCWD,rf,O_WRONLY|O_CREAT|O_TRUNC,MODE_644);
+                if(rfd<0){ put("nsh: "); put(rf); put(": kann nicht schreiben\n"); rfd=-1; ac=-1; }
+                else { sfd=SC1(SYS_dup,1); SC3(SYS_dup3,rfd,1,0); }  /* stdout -> Datei */
+                break;
+            }
+        }
+        if(ac<=0){ if(sfd>=0){SC3(SYS_dup3,sfd,1,0);SC1(SYS_close,sfd);} if(rfd>=0)SC1(SYS_close,rfd); continue; }
         char*c=argv[0];
 
         if(streq(c,"help"))                     put(HELP);
@@ -340,22 +390,40 @@ static void shell_session(void){
         else if(streq(c,"pwd"))                 put("/\n");
         else if(streq(c,"peek")){ if(ac>1) cmd_peek(argv[1], ac>2?atou(argv[2]):1); else put("peek: ADRESSE fehlt\n"); }
         else if(streq(c,"poke")){ if(ac>2) cmd_poke(argv[1],argv[2]); else put("poke: ADRESSE WERT fehlt\n"); }
+        else if(streq(c,"mount"))               cmd_mount();
+        else if(streq(c,"umount"))              cmd_umount();
+        else if(streq(c,"sync"))                SC0(SYS_sync);
         else if(streq(c,"sleep"))               sleep_s(ac>1?atou(argv[1]):1);
         else if(streq(c,"clear"))               put("\033[2J\033[H");
         else if(streq(c,"reboot")||streq(c,"poweroff")){
             put("System faehrt herunter ...\n");
+            SC0(SYS_sync);                       /* SD-Schreibpuffer sichern */
             /* reboot(magic1, magic2, LINUX_REBOOT_CMD_POWER_OFF, 0) -> SBI SRST */
             SC4(SYS_reboot,(long)0xfee1deadUL,(long)672274793UL,(long)0x4321fedcUL,0);
             SC4(SYS_reboot,(long)0xfee1deadUL,(long)672274793UL,(long)0x01234567UL,0); /* sonst Restart */
         }
-        else if(streq(c,"exit")){ put("abgemeldet.\n"); return; }   /* -> zurueck zum Login */
+        else if(streq(c,"exit")){                /* -> zurueck zum Login */
+            if(sfd>=0){ SC3(SYS_dup3,sfd,1,0); SC1(SYS_close,sfd); } if(rfd>=0) SC1(SYS_close,rfd);
+            put("abgemeldet.\n"); return;
+        }
         else { put("nsh: "); put(c); put(": nicht gefunden (try 'help')\n"); }
+
+        /* Umleitung aufheben: stdout wiederherstellen. */
+        if(sfd>=0){ SC3(SYS_dup3,sfd,1,0); SC1(SYS_close,sfd); }
+        if(rfd>=0) SC1(SYS_close,rfd);
     }
 }
 
 void _start(void){
     /* /proc mounten, damit cat /proc/cpuinfo etc. funktioniert (Fehler ignoriert). */
     SC5(SYS_mount,"proc","/proc","proc",0,0);
+    /* devtmpfs auf /dev mounten: beim initramfs-Boot macht der Kernel das NICHT
+       automatisch (CONFIG_DEVTMPFS_MOUNT wirkt nur ohne initramfs). Erst dadurch
+       erscheinen die Geraeteknoten des SD-Treibers (/dev/nsd, /dev/nsd1). Die
+       schon offenen stdio-fds (console) bleiben gueltig. */
+    SC5(SYS_mount,"devtmpfs","/dev","devtmpfs",0,0);
+    /* microSD automatisch unter /mnt einhaengen (falls Karte + Partition da). */
+    mount_sd();
 
     for(;;){               /* PID 1: Login -> Shell -> (exit) -> Login ... endlos */
         login_gate();

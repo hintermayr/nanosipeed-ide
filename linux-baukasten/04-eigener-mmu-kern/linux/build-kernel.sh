@@ -47,6 +47,15 @@ if [ -d patches ]; then
     done
 fi
 
+# Eigenen Blockgeraetetreiber (microSD) in den Kernelbaum einklinken.
+# Quelle bleibt bei uns getrackt (linux/nanosd_blk.c); hier nur hineinkopieren
+# und per obj-y in drivers/block/Makefile fest einbauen (idempotent).
+echo "== SD-Blocktreiber einklinken (nanosd_blk.c) =="
+cp -f nanosd_blk.c "${KDIR}/drivers/block/nanosd_blk.c"
+if ! grep -q 'nanosd_blk.o' "${KDIR}/drivers/block/Makefile"; then
+    echo 'obj-y += nanosd_blk.o' >> "${KDIR}/drivers/block/Makefile"
+fi
+
 # Config vorbereiten: initramfs-Liste + init-Pfad absolut einsetzen
 sed "s#REPLACE_INIT_PATH#${HERE}/init#" initramfs.list > "${KDIR}/.initramfs.list"
 sed "s#REPLACE_INITRAMFS_LIST#${HERE}/${KDIR}/.initramfs.list#" kernel-fragment.config \

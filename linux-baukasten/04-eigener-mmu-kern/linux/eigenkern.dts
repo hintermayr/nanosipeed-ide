@@ -42,4 +42,19 @@
         device_type = "memory";
         reg = <0x80000000 0x00800000>;      // 8 MiB
     };
+
+    // SoC-Peripherie-Bus. Hier haengt der eigene SD-SPI-Controller (sd_mac.v).
+    // Erster per MMIO (ioremap) angesprochener Baustein -> der Linux-Treiber
+    // nanosd_blk.c bindet sich an "nanosipeed,sdspi" und macht /dev/nsd sichtbar.
+    soc {
+        compatible = "simple-bus";
+        #address-cells = <1>;
+        #size-cells = <1>;
+        ranges;
+
+        sdc: mmc@2004000 {
+            compatible = "nanosipeed,sdspi";
+            reg = <0x02004000 0x100>;
+        };
+    };
 };
