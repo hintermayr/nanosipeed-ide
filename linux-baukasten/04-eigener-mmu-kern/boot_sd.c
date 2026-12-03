@@ -31,6 +31,20 @@ static void sd_read(unsigned blk, unsigned char*buf){
     SD_BLK=blk; SD_CTRL=2u; while(SD_CTRL&1u){}
     SD_PTR=0; for(int i=0;i<512;i++) buf[i]=SD_BUF;
 }
+/* Block DIREKT ins SDRAM lesen, aber als ausgerichtete 32-Bit-WORTE schreiben
+   (je 4 Bytes zu einem Wort zusammengesetzt), NICHT byteweise. Grund: byteweise
+   Schreibzugriffe ins SDRAM laufen ueber den DQM-maskierten Schreibpfad, der am
+   GW2AR-Die bei 40,5 MHz marginal ist -> einzelne Bytes kippen -> Muell im Image
+   -> illegal-instruction-Trap (z.B. mepc~0x8038xxxx, mtval=0xCC..). Vollwort-
+   Schreibzugriffe (wstrb=0xF, DQM=0) umgehen das. dst muss wortausgerichtet sein. */
+static void sd_read_word(unsigned blk, volatile unsigned *dst){
+    SD_BLK=blk; SD_CTRL=2u; while(SD_CTRL&1u){}
+    SD_PTR=0;
+    for(int i=0;i<128;i++){
+        unsigned b0=SD_BUF, b1=SD_BUF, b2=SD_BUF, b3=SD_BUF;
+        dst[i] = b0 | (b1<<8) | (b2<<16) | (b3<<24);
+    }
+}
 static unsigned u16(unsigned char*p){ return p[0]|(p[1]<<8); }
 static unsigned u32(unsigned char*p){ return p[0]|(p[1]<<8)|(p[2]<<16)|(p[3]<<24); }
 
@@ -80,11 +94,12 @@ static unsigned load_file(const char*name11, unsigned char*dst){
                     unsigned size  = u32(d+28);
                     ps("  gefunden: "); for(int i=0;i<11;i++) muart_putc(d[i]);
                     ps("  Cluster="); pd(fclus); ps("  Groesse="); pd(size); muart_putc('\n');
-                    /* Cluster-Kette nach dst lesen */
-                    unsigned cl=fclus; unsigned char*p=dst; unsigned got=0;
+                    /* Cluster-Kette nach dst lesen. Ziel ist SDRAM (wortausgerichtet)
+                       -> als 32-Bit-WORTE schreiben (umgeht den DQM-Byte-Pfad). */
+                    unsigned cl=fclus; volatile unsigned *p=(volatile unsigned*)dst; unsigned got=0;
                     while(cl>=2u && cl<0x0FFFFFF8u){
                         unsigned fsec = data_start + (cl-2u)*spc;
-                        for(unsigned k=0;k<spc;k++){ sd_read(fsec+k, p); p+=512; got+=512; }
+                        for(unsigned k=0;k<spc;k++){ sd_read_word(fsec+k, p); p+=128; got+=512; }
                         if((got & 0x7FFFFu)==0u){ muart_putc('.'); }  /* Fortschritt alle 512 KB */
                         cl = next_cluster(cl);
                     }
@@ -302,6 +317,14 @@ void main(void){
     ps("Geladen. ksz="); pd(ksz); ps(" dsz="); pd(dsz); ps("\r\nK[0..3]:");
     for(int i=0;i<4;i++){ muart_putc(' '); ph(((volatile unsigned*)KERNEL_LOAD)[i]); }
     ps(" DTB0="); ph(((volatile unsigned*)DTB_LOAD)[0]);
+    /* Integritaets-Check: Pruefsumme ueber das geladene Image (Vollwortsumme/-XOR)
+       + die zuvor verdaechtige Stelle 0x80380000. Der Sollwert haengt vom Build ab;
+       er ist mit dem PC-Wert derselben IMAGE-Datei vergleichbar (gleicher Build ->
+       gleiche Summe) -> zeigt, ob der SD->SDRAM-Transfer byte-genau war. */
+    { volatile unsigned *kw=(volatile unsigned*)KERNEL_LOAD; unsigned nw=ksz>>2;
+      unsigned sum=0, xr=0; for(unsigned i=0;i<nw;i++){ unsigned v=kw[i]; sum+=v; xr^=v; }
+      ps("\r\nPruefsumme sum="); ph(sum); ps(" xor="); ph(xr);
+      ps(" @380000="); ph(((volatile unsigned*)0x80380000u)[0]); }
     ps("\r\nStarte Linux (S-Mode)...\r\n");
 
     /* Boot: Kernel armt Timer selbst per SBI; m_timer reicht ihn an S weiter.

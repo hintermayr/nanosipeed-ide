@@ -36,6 +36,8 @@
 #define SYS_sync       81
 #define SYS_dup        23
 #define SYS_dup3       24
+#define SYS_mknodat    33
+#define S_IFBLK        0x6000u
 
 #define TCGETS   0x5401
 #define TCSETS   0x5402
@@ -204,9 +206,36 @@ static void cmd_poke(const char*as,const char*vs){     /* poke ADR WERT -> 32-bi
 }
 
 /* ---- microSD mounten (echtes VFAT-Dateisystem) ---- */
-static long mount_sd(void){ return SC5(SYS_mount, SD_DEV, SD_MNT, "vfat", 0, 0); }
+/* devtmpfs legt /dev/nsd1 beim Boot selbst an (seit CONFIG_LEGACY_PTYS=n wieder
+   genug freie Inodes). Dieser mknod bleibt als Guertel-und-Hosentraeger: liest
+   major:minor aus /proc/partitions und legt /dev/nsd1 an, falls devtmpfs einmal
+   voll sein sollte. Existiert der Knoten schon, gibt mknod -EEXIST -> ignoriert. */
+static long make_nsd_node(void){            /* Rueckgabe: mknod-Ergebnis, oder -999 */
+    long fd=SC4(SYS_openat,AT_FDCWD,"/proc/partitions",O_RDONLY,0);
+    if(fd<0) return -998;
+    char buf[1024]; long r=SC3(SYS_read,fd,buf,sizeof buf-1); SC1(SYS_close,fd);
+    if(r<=0) return -997; buf[r]=0;
+    char*p=buf;
+    while(*p){
+        char*line=p; while(*p && *p!='\n') p++; if(*p) *p++=0;
+        char*tok[4]; int nt=0; char*q=line;     /* Felder: major minor #blocks name */
+        for(;;){ while(*q==' '||*q=='\t') q++; if(!*q) break;
+                 if(nt<4) tok[nt++]=q; while(*q&&*q!=' '&&*q!='\t') q++; if(*q) *q++=0; }
+        if(nt>=4 && streq(tok[3],"nsd1")){
+            unsigned maj=(unsigned)atou(tok[0]), min=(unsigned)atou(tok[1]);
+            unsigned dev=(maj<<8)|(min&0xffu)|((min&0xfff00u)<<12);   /* new_encode_dev */
+            return SC4(SYS_mknodat,AT_FDCWD,SD_DEV,S_IFBLK|0600u,dev);/* -EEXIST egal */
+        }
+    }
+    return -999;
+}
+static long mount_sd(void){
+    make_nsd_node();
+    return SC5(SYS_mount, SD_DEV, SD_MNT, "vfat", 0, 0);
+}
 static void cmd_mount(void){
-    long r = mount_sd();
+    make_nsd_node();                 /* Knoten sicherstellen (meist schon da) */
+    long r = SC5(SYS_mount, SD_DEV, SD_MNT, "vfat", 0, 0);
     if(r==0)           put("SD-Karte unter "SD_MNT" gemountet (VFAT).\n");
     else if(r==-16)    put("SD-Karte ist bereits unter "SD_MNT" gemountet.\n"); /* -EBUSY */
     else { put("mount: SD nicht verfuegbar (keine Karte / kein "SD_DEV"?)\n"); }
