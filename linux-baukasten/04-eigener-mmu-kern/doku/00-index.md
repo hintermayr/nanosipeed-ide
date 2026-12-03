@@ -81,6 +81,9 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 - [KS. Schematische Übersicht des Kerns und FPGA-Ressourcen](KS-kern-schema-ressourcen.md)
 - [MC. Variante 2: Ein Multicore-System (Dual-Core-SMP)](MC-multicore-variante.md)
 
+### Band 2 – Einführung
+0. [Eine kurze Einführung in Linux](00-einfuehrung-linux.md)
+
 ### Teil III – Software & Firmware
 15. [Bare-Metal-Programmierung des Kerns](15-bare-metal.md)
 16. [SBI: die Firmware-Schnittstelle (M8/M9b.4)](16-sbi.md)
@@ -95,6 +98,7 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 22b. [Der vollständige Blocker-Katalog: acht Bugs zwischen Kernel und Konsole](22b-kernel-blocker-katalog.md)
 23. [Eine eigene Shell: mit dem selbst gebauten Kern reden](23-interaktive-shell.md)
 24. [Schneller und schärfer: TLB, Werkzeug-Shell und 36 MHz](24-tempo-tlb-takt.md)
+25. [Ein echtes Dateisystem von der SD-Karte: der erste eigene Linux-Treiber](25-sd-dateisystem.md)
 
 ### Teil V – Vertiefungen (superdetailliert)
 - [V1. Der Datenpfad Takt für Takt](V1-datenpfad-detail.md)
