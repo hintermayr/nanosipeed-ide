@@ -32,7 +32,12 @@ module soc_sdram_sd_board #(
     output wire        tmds_d1_p,  tmds_d1_n,
     output wire        tmds_d2_p,  tmds_d2_n,
     inout  wire        ps2_clk,
-    inout  wire        ps2_data
+    inout  wire        ps2_data,
+    // Ethernet: SPI zum WIZnet W5500 (CST: SCK=76, MOSI=77, MISO=48, CS=49)
+    output wire        eth_sck,
+    output wire        eth_mosi,
+    output wire        eth_cs,
+    input  wire        eth_miso
 );
     wire sysclk, sdramclk, pll_lock;
     // rPLL-Reset-Puls auf clk27 (laeuft immer): haelt die PLL beim Start ~24us im
@@ -91,6 +96,7 @@ module soc_sdram_sd_board #(
         .tmds_d1_p(tmds_d1_p), .tmds_d1_n(tmds_d1_n),
         .tmds_d2_p(tmds_d2_p), .tmds_d2_n(tmds_d2_n),
         .ps2_clk(ps2_clk), .ps2_data(ps2_data), .vid_lock(vid_lock),
+        .eth_sck(eth_sck), .eth_mosi(eth_mosi), .eth_cs(eth_cs), .eth_miso(eth_miso),
         .dbg_wedge_state(dbg_wedge_state), .dbg_fetch_stb(dbg_fetch_stb));
 
     // ---- Diagnose-LEDs: zeigen den HART-WEDGE-Zustand, wenn die CPU keine Instruktion

@@ -20,7 +20,7 @@ python3 -I "$MK/bin2hex.py" boot_sd.bin firmware.hex >/dev/null
 echo "   Firmware: $(wc -c < boot_sd.bin) Bytes (muss < 16384 fuer BRAM)"
 
 SRC="soc_sdram_sd_board.v soc_sdlinux_top.v sd_mac.v rv32ima_mmu_core.v clint.v plic.v sdram32.v \
-     console_hdmi.v \
+     console_hdmi.v eth_mac.v \
      ../../src/cores/uart_tx.v ../../src/cores/uart_rx.v ../../src/cores/sd_spi.v \
      ../../src/cores/text_gen.v ../../src/cores/tmds_encoder.v ../../src/cores/oser10x.v \
      ../../src/cores/ps2_host.v"

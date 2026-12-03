@@ -386,6 +386,33 @@ static void cmd_hostname(void){
     put(u+65); putc1('\n');                             /* nodename */
 }
 
+/* ---- Ethernet-Hardware-Check (W5500 ueber eth_mac @ phys 0x02005000) ----
+   Liest das VERSIONR-Register (Common 0x0039, muss 0x04 sein). Faehrt die
+   SPI-Byte-Engine per /dev/mem von Hand: CS aktiv, 3 Frame-Bytes + 1 Lesebyte,
+   CS inaktiv. Beweist Modul + Verdrahtung, ohne Linux-Netzwerktreiber. */
+#define ETH_BASE 0x02005000u
+static void eth_w(long fd,unsigned off,unsigned v){ mem_seek(fd,ETH_BASE+off); SC3(SYS_write,fd,(long)&v,4); }
+static unsigned eth_r(long fd,unsigned off){ unsigned v=0; mem_seek(fd,ETH_BASE+off); SC3(SYS_read,fd,(long)&v,4); return v; }
+static unsigned eth_xfer(long fd,unsigned b){
+    eth_w(fd,0x00,b);                                   /* DATA-Schreiben startet 8-Bit-Transfer */
+    unsigned g=0; while(eth_r(fd,0x08)&1u){ if(++g>200000u) break; }   /* auf !busy warten */
+    return eth_r(fd,0x00)&0xFFu;                        /* zuletzt empfangenes Byte */
+}
+static void cmd_eth(void){
+    long fd=SC4(SYS_openat,AT_FDCWD,"/dev/mem",O_RDWR,0);
+    if(fd<0){ put("eth: /dev/mem nicht verfuegbar\n"); return; }
+    eth_w(fd,0x04,1);                                   /* CS aktiv (low) */
+    eth_xfer(fd,0x00);                                  /* Adresse high */
+    eth_xfer(fd,0x39);                                  /* Adresse low = VERSIONR */
+    eth_xfer(fd,0x00);                                  /* Kontrollbyte: Common-Block, Lesen */
+    unsigned ver=eth_xfer(fd,0x00);                     /* Datenphase: Version einlesen */
+    eth_w(fd,0x04,0);                                   /* CS inaktiv */
+    SC1(SYS_close,fd);
+    put("W5500 VERSIONR = "); puthex(ver);
+    if(ver==0x04) put("   OK - Chip erkannt.\n");
+    else          put("   (erwartet 0x04 - Modul/Verkabelung pruefen: SCK=76 MOSI=77 MISO=48 CS=49)\n");
+}
+
 static const char* HELP =
 "NanoSipeed-Shell - eingebaute Befehle:\n"
 "  help            diese Hilfe\n"
@@ -405,6 +432,7 @@ static const char* HELP =
 "  df [PFAD]       Belegung des Dateisystems (Default "SD_MNT")\n"
 "  date [EPOCH]    Datum/Uhrzeit zeigen (oder mit EPOCH stellen)\n"
 "  hostname        Rechnername\n"
+"  eth             W5500-Ethernet-Chip erkennen (liest VERSIONR)\n"
 "  uname           Kernel/Architektur\n"
 "  free            Speicher gesamt/frei\n"
 "  uptime          Laufzeit seit Boot\n"
@@ -580,6 +608,7 @@ static void shell_session(void){
         else if(streq(c,"df"))                  cmd_df(ac>1?argv[1]:0);
         else if(streq(c,"date"))                cmd_date(ac>1?argv[1]:0);
         else if(streq(c,"hostname"))            cmd_hostname();
+        else if(streq(c,"eth"))                 cmd_eth();
         else if(streq(c,"uname"))               cmd_uname();
         else if(streq(c,"free"))                cmd_sysinfo(0);
         else if(streq(c,"uptime"))              cmd_sysinfo(1);

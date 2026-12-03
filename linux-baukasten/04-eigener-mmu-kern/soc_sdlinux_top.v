@@ -38,6 +38,11 @@ module soc_sdlinux_top #(
     inout  wire        ps2_clk,
     inout  wire        ps2_data,
     output wire        vid_lock,
+    // Ethernet: SPI zum WIZnet W5500 (eth_mac)
+    output wire        eth_sck,
+    output wire        eth_mosi,
+    output wire        eth_cs,
+    input  wire        eth_miso,
     output wire [3:0]  dbg_wedge_state, // DIAGNOSE: FSM-Zustand beim laengsten Stall (fuer LEDs)
     output wire        dbg_fetch_stb    // DIAGNOSE: pulst je Befehls-Fetch (Heartbeat)
 );
@@ -73,6 +78,7 @@ module soc_sdlinux_top #(
     wire is_sdto  = (mem_addr[31:12] == 20'h02006);   // SDRAM-Timeout-Statusregister
     wire is_wedge = (mem_addr[31:12] == 20'h02007);   // Wedge-Detektor: 0x..00 {state,max}, 0x..04 pc
     wire is_console = (mem_addr[31:12] == 20'h02008);  // HDMI-Textkonsole + PS/2 (console_hdmi)
+    wire is_eth   = (mem_addr[31:12] == 20'h02005);   // Ethernet SPI -> W5500 (eth_mac)
     wire is_utx   = (mem_addr == 32'h0200_0008);
     wire is_ustat = (mem_addr == 32'h0200_000C);
     wire is_urx   = (mem_addr == 32'h0200_0014);
@@ -130,6 +136,14 @@ module soc_sdlinux_top #(
         .tmds_d2_p(tmds_d2_p), .tmds_d2_n(tmds_d2_n),
         .ps2_clk(ps2_clk), .ps2_data(ps2_data), .vid_lock(vid_lock));
 
+    // Ethernet-SPI-Master zum W5500 (DIV=4 -> SPI ~sysclk/8 ~5 MHz @40,5 MHz)
+    wire [31:0] eth_rdata;
+    eth_mac #(.DIV(4)) u_eth (
+        .clk(clk), .resetn(resetn),
+        .wen(is_eth && sc_access && is_write), .ren(is_eth && sc_access && !is_write),
+        .addr(mem_addr), .wdata(mem_wdata), .rdata(eth_rdata),
+        .eth_sck(eth_sck), .eth_mosi(eth_mosi), .eth_miso(eth_miso), .eth_cs(eth_cs));
+
     // Boot-BRAM
     (* syn_ramstyle = "block_ram" *)
     reg [31:0] bram [0:BRAM_WORDS-1];
@@ -165,6 +179,7 @@ module soc_sdlinux_top #(
                     else if (is_plic)  sc_rdata <= plic_rdata;
                     else if (is_sdcard)sc_rdata <= sdcard_rdata;
                     else if (is_console)sc_rdata <= console_rdata;
+                    else if (is_eth)   sc_rdata <= eth_rdata;
                     else if (is_sdto)  sc_rdata <= mem_addr[2] ? {sdto_we, 10'b0, sdto_addr}
                                                                : {16'b0, sdto_count};
                     else if (is_wedge) sc_rdata <= mem_addr[2] ? wedge_pc
