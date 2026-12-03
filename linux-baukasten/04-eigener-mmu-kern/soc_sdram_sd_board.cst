@@ -27,3 +27,16 @@ IO_LOC "sdc_miso" 84;
 IO_PORT "sdc_miso" IO_TYPE=LVCMOS33 PULL_MODE=UP;
 IO_LOC "sdc_cs"   81;
 IO_PORT "sdc_cs"   IO_TYPE=LVCMOS33;
+// HDMI/DVI-Ausgang (TMDS als True-LVDS-Paare p,n; Reihenfolge Takt, D0=Blau,
+// D1=Gruen, D2=Rot) – identisch zur hdmi.cst des HDMI-Testbilds.
+IO_LOC "tmds_clk_p" 33,34;
+IO_LOC "tmds_d0_p"  35,36;
+IO_LOC "tmds_d1_p"  37,38;
+IO_LOC "tmds_d2_p"  39,40;
+// PS/2-Tastatur: CLK=Pin 73 (IOT40A), DATA=Pin 74 (IOT34B). Open-Drain mit
+// internem Pull-Up (PS/2 ist 5V-tolerant-ublich; hier 3,3V-Bank, viele
+// Tastaturen laufen damit; sonst externer Level-Shifter/Pull-Up an 5V).
+IO_LOC "ps2_clk"  73;
+IO_PORT "ps2_clk"  IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC "ps2_data" 74;
+IO_PORT "ps2_data" IO_TYPE=LVCMOS33 PULL_MODE=UP;

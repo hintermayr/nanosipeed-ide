@@ -10,15 +10,112 @@
 /* ---------- UART ---------- */
 #define UART_TX   0x02000008u
 #define UART_STAT 0x0200000Cu
+static void con_putc(unsigned c);           /* HDMI-Textkonsole (unten definiert) */
 static inline void muart_putc(unsigned c){
     volatile unsigned *st=(volatile unsigned*)UART_STAT;
     while((*st)&1u){}
     *(volatile unsigned*)UART_TX = c&0xFFu;
+    con_putc(c);                            /* Ausgabe zusaetzlich auf den HDMI-Schirm */
 }
 static void ps(const char*s){ while(*s) muart_putc(*s++); }
 static void pd(unsigned v){ char b[10]; int n=0; if(!v){muart_putc('0');return;} while(v){b[n++]='0'+v%10u; v/=10u;} while(n) muart_putc(b[--n]); }
 static void ph(unsigned v){ int i; muart_putc('0'); muart_putc('x');
     for(i=28;i>=0;i-=4){ unsigned d=(v>>i)&0xF; muart_putc(d<10?'0'+d:'A'+d-10); } }
+
+/* ---------- HDMI-Textkonsole + PS/2 (console_hdmi @ 0x02008000) ----------
+   80x60 Zeichen, gruen auf schwarz. Das Text-RAM ist NUR beschreibbar, darum
+   fuehrt die Firmware einen Schattenpuffer (con_scr) fuer das Scrollen. Jede
+   UART-Ausgabe wird per con_putc gespiegelt -> die komplette hvc0-Konsole steht
+   am Monitor. PS/2-Scancodes (Set 2) werden zu ASCII und als Tastatureingabe an
+   den SBI-getchar-Pfad gegeben. */
+#define CON 0x02008000u
+#define CON_ADDR (*(volatile unsigned*)(CON+0x00u))
+#define CON_CHAR (*(volatile unsigned*)(CON+0x04u))
+#define CON_ATTR (*(volatile unsigned*)(CON+0x08u))
+#define CON_KEY  (*(volatile unsigned*)(CON+0x0Cu))
+#define CON_COLS  80
+#define CON_ROWS  60
+#define CON_CELLS 4800
+static unsigned char con_scr[CON_CELLS];   /* Schattenpuffer (BSS, genullt) */
+static int con_row, con_col, con_ready;
+
+static void con_cell(int cell, unsigned ch){ CON_ADDR=(unsigned)cell; CON_CHAR=ch&0xFFu; }
+static void con_clear(void){
+    int i;
+    CON_ATTR=0x03u;                                 /* gruen auf schwarz */
+    for(i=0;i<CON_CELLS;i++) con_scr[i]=' ';
+    CON_ADDR=0; for(i=0;i<CON_CELLS;i++) CON_CHAR=' ';   /* Auto-Inkrement der HW */
+    con_row=0; con_col=0; con_ready=1;
+}
+static void con_scroll(void){
+    int i;
+    for(i=0;i<CON_CELLS-CON_COLS;i++) con_scr[i]=con_scr[i+CON_COLS];
+    for(i=CON_CELLS-CON_COLS;i<CON_CELLS;i++) con_scr[i]=' ';
+    CON_ADDR=0; for(i=0;i<CON_CELLS;i++) CON_CHAR=con_scr[i];   /* Schirm neu zeichnen */
+}
+static void con_newline(void){
+    con_col=0; con_row++;
+    if(con_row>=CON_ROWS){ con_scroll(); con_row=CON_ROWS-1; }
+}
+static void con_putc(unsigned c){
+    if(!con_ready) return;
+    c&=0xFFu;
+    if(c=='\n'){ con_newline(); return; }
+    if(c=='\r'){ con_col=0; return; }
+    if(c=='\b'){ if(con_col>0){ con_col--; int cl=con_row*CON_COLS+con_col;
+                 con_scr[cl]=' '; con_cell(cl,' '); } return; }
+    if(c=='\t'){ int n=8-(con_col&7); while(n-->0) con_putc(' '); return; }
+    if(c<0x20u||c>0x7Eu) return;                    /* Steuerzeichen ignorieren */
+    { int cl=con_row*CON_COLS+con_col;
+      con_scr[cl]=(unsigned char)c; con_cell(cl,c);
+      if(++con_col>=CON_COLS) con_newline(); }
+}
+
+/* PS/2-Set-2-Scancode -> ASCII (Make-Codes). 0 = keine Taste. Shift-Varianten
+   nur fuer Symbole/Ziffern; Buchstaben werden per Grossschreibung abgeleitet. */
+static const unsigned char sc2[256] = {
+    [0x1C]='a',[0x32]='b',[0x21]='c',[0x23]='d',[0x24]='e',[0x2B]='f',[0x34]='g',
+    [0x33]='h',[0x43]='i',[0x3B]='j',[0x42]='k',[0x4B]='l',[0x3A]='m',[0x31]='n',
+    [0x44]='o',[0x4D]='p',[0x15]='q',[0x2D]='r',[0x1B]='s',[0x2C]='t',[0x3C]='u',
+    [0x2A]='v',[0x1D]='w',[0x22]='x',[0x35]='y',[0x1A]='z',
+    [0x16]='1',[0x1E]='2',[0x26]='3',[0x25]='4',[0x2E]='5',[0x36]='6',[0x3D]='7',
+    [0x3E]='8',[0x46]='9',[0x45]='0',
+    [0x4E]='-',[0x55]='=',[0x5D]='\\',[0x54]='[',[0x5B]=']',[0x4C]=';',[0x52]='\'',
+    [0x41]=',',[0x49]='.',[0x4A]='/',[0x0E]='`',
+    [0x29]=' ',[0x5A]='\r',[0x66]='\b',[0x0D]='\t',[0x76]=27
+};
+static const unsigned char sc2s[256] = {
+    [0x16]='!',[0x1E]='@',[0x26]='#',[0x25]='$',[0x2E]='%',[0x36]='^',[0x3D]='&',
+    [0x3E]='*',[0x46]='(',[0x45]=')',
+    [0x4E]='_',[0x55]='+',[0x5D]='|',[0x54]='{',[0x5B]='}',[0x4C]=':',[0x52]='"',
+    [0x41]='<',[0x49]='>',[0x4A]='?',[0x0E]='~'
+};
+static int ps2_shift, ps2_brk, ps2_ext;   /* BSS, genullt */
+static int con_getkey(void){
+    unsigned k=CON_KEY;
+    if(!(k&0x80000000u)) return -1;               /* keine Taste anstehend */
+    unsigned sc=k&0xFFu;
+    if(sc==0xE0u){ ps2_ext=1; return -1; }         /* Extended-Prefix (Pfeile) ignorieren */
+    if(sc==0xF0u){ ps2_brk=1; return -1; }          /* Break-Prefix */
+    if(ps2_brk){ ps2_brk=0; ps2_ext=0;
+        if(sc==0x12u||sc==0x59u) ps2_shift=0;        /* Shift losgelassen */
+        return -1; }
+    if(ps2_ext){ ps2_ext=0; return -1; }            /* Extended-Make verwerfen */
+    if(sc==0x12u||sc==0x59u){ ps2_shift=1; return -1; }  /* Shift gedrueckt */
+    int a=sc2[sc];
+    if(!a) return -1;
+    if(ps2_shift){
+        if(a>='a'&&a<='z') a=a-'a'+'A';
+        else { int s=sc2s[sc]; if(s) a=s; }
+    }
+    return a;
+}
+/* Kombinierte Eingabe fuer SBI-getchar: zuerst UART, dann PS/2-Tastatur. */
+static int con_getchar(void){
+    volatile unsigned *st=(volatile unsigned*)UART_STAT;
+    if((*st)&2u) return (*(volatile unsigned*)0x02000014u)&0xFFu;
+    return con_getkey();
+}
 
 /* ---------- SD (sd_mac @ 0x02004000) ---------- */
 #define SD 0x02004000u
@@ -232,8 +329,7 @@ void sbi_c(void){
     if(first){ first=0; ps("\r\n[SBI: erster ecall eid="); ph(eid); ps("]\r\n"); }
     switch(eid){
     case 1: muart_putc(a0); mctx[R_A0]=0; return;
-    case 2: { volatile unsigned *st=(volatile unsigned*)UART_STAT;
-        if((*st)&2u) mctx[R_A0]=(*(volatile unsigned*)0x02000014u)&0xFFu; else mctx[R_A0]=(unsigned)-1; return; }
+    case 2: { int ch=con_getchar(); mctx[R_A0]=(ch<0)?(unsigned)-1:(unsigned)ch; return; }
     case 0: mset_timer(a0,a1); mctx[R_A0]=0; return;
     case 8: muart_putc('$'); for(;;) __asm__ volatile("wfi");
     case EXT_BASE:
@@ -246,7 +342,12 @@ void sbi_c(void){
             volatile unsigned char* p=(volatile unsigned char*)addr;
             for(unsigned i=0;i<a0;i++) muart_putc(p[i]); val=a0; }
         else if(fid==2){ muart_putc(a0); }
-        else if(fid==1){ val=0; }        /* console_read: nichts verfuegbar */
+        else if(fid==1){                 /* console_read: UART + PS/2 in Puffer fuellen */
+            unsigned addr=a1; if(addr>=0xC0000000u) addr-=0x40000000u;
+            volatile unsigned char* p=(volatile unsigned char*)addr;
+            unsigned n=0; int ch;
+            while(n<a0 && (ch=con_getchar())>=0){ p[n++]=(unsigned char)ch; }
+            val=n; }
         else err=-2;
         break; }
     case EXT_TIME: if(fid==0) mset_timer(a0,a1); else err=-2; break;
@@ -306,6 +407,7 @@ void main(void){
        Wedge. Jetzt sauber + PC-Sampler zeigt den ECHTEN Hang. */
     CSRW(medeleg, 0xB1FBu);
 
+    con_clear();                          /* HDMI-Textkonsole aktivieren (con_ready=1) */
     ps("\r\n== Kernel von SD laden (FAT32) ==\r\n");
     { int r=-1; for(int t=0;t<8 && r!=1;t++) r=sd_init();
       if(r!=1){ ps("SD nicht bereit (CTRL="); ph(SD_CTRL); ps(")\r\n"); for(;;){} } }

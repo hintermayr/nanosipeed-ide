@@ -20,7 +20,10 @@ python3 -I "$MK/bin2hex.py" boot_sd.bin firmware.hex >/dev/null
 echo "   Firmware: $(wc -c < boot_sd.bin) Bytes (muss < 16384 fuer BRAM)"
 
 SRC="soc_sdram_sd_board.v soc_sdlinux_top.v sd_mac.v rv32ima_mmu_core.v clint.v plic.v sdram32.v \
-     ../../src/cores/uart_tx.v ../../src/cores/uart_rx.v ../../src/cores/sd_spi.v"
+     console_hdmi.v \
+     ../../src/cores/uart_tx.v ../../src/cores/uart_rx.v ../../src/cores/sd_spi.v \
+     ../../src/cores/text_gen.v ../../src/cores/tmds_encoder.v ../../src/cores/oser10x.v \
+     ../../src/cores/ps2_host.v"
 
 echo "== 1/3  Synthese =="
 "$TC/yosys" -q -p "read_verilog -sv $SRC; synth_gowin -top soc_sdram_sd_board -json sd_linux.json"

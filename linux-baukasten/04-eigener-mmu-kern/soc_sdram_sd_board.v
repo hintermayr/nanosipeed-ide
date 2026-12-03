@@ -25,7 +25,14 @@ module soc_sdram_sd_board #(
     output wire        sdc_sck,
     output wire        sdc_mosi,
     output wire        sdc_cs,
-    input  wire        sdc_miso
+    input  wire        sdc_miso,
+    // HDMI/DVI-Textkonsole (TMDS-Paare, CST: 33..40) + PS/2-Tastatur (CST: 73/74)
+    output wire        tmds_clk_p, tmds_clk_n,
+    output wire        tmds_d0_p,  tmds_d0_n,
+    output wire        tmds_d1_p,  tmds_d1_n,
+    output wire        tmds_d2_p,  tmds_d2_n,
+    inout  wire        ps2_clk,
+    inout  wire        ps2_data
 );
     wire sysclk, sdramclk, pll_lock;
     // rPLL-Reset-Puls auf clk27 (laeuft immer): haelt die PLL beim Start ~24us im
@@ -73,19 +80,24 @@ module soc_sdram_sd_board #(
         .T_RCD(2), .T_RP(2), .CL(2), .T_RFC(4), .T_MRD(2),
         .INIT_WAIT(4300), .REF_INTERVAL(200)   // 4300 @40.5MHz = 106us (>=100us SDRAM-Power-up)
     ) soc (
-        .clk(sysclk), .resetn(resetn),
+        .clk(sysclk), .resetn(resetn), .clk27(clk27),
         .uart_txd(uart_tx_pin), .uart_rxd(uart_rx_pin),
         .sd_cke(O_sdram_cke), .sd_cs_n(O_sdram_cs_n), .sd_ras_n(O_sdram_ras_n),
         .sd_cas_n(O_sdram_cas_n), .sd_we_n(O_sdram_wen_n),
         .sd_ba(O_sdram_ba), .sd_a(sd_a_full), .sd_dqm(O_sdram_dqm), .sd_dq(IO_sdram_dq),
         .sdc_sck(sdc_sck), .sdc_mosi(sdc_mosi), .sdc_cs(sdc_cs), .sdc_miso(sdc_miso),
+        .tmds_clk_p(tmds_clk_p), .tmds_clk_n(tmds_clk_n),
+        .tmds_d0_p(tmds_d0_p), .tmds_d0_n(tmds_d0_n),
+        .tmds_d1_p(tmds_d1_p), .tmds_d1_n(tmds_d1_n),
+        .tmds_d2_p(tmds_d2_p), .tmds_d2_n(tmds_d2_n),
+        .ps2_clk(ps2_clk), .ps2_data(ps2_data), .vid_lock(vid_lock),
         .dbg_wedge_state(dbg_wedge_state), .dbg_fetch_stb(dbg_fetch_stb));
 
     // ---- Diagnose-LEDs: zeigen den HART-WEDGE-Zustand, wenn die CPU keine Instruktion
     // mehr retiriert (keine UART/Firmware mehr moeglich). LED3..0 = FSM-Zustand beim
     // laengsten Stall (S_FETCH=0..S_TR_AD=11). LED4 = Fetch-Heartbeat (blinkt solange die
     // CPU Befehle holt; bleibt stehen = wedged). LED5 = PLL-Lock.
-    wire [3:0] dbg_wedge_state; wire dbg_fetch_stb;
+    wire [3:0] dbg_wedge_state; wire dbg_fetch_stb; wire vid_lock;
     reg [22:0] hb_ft = 23'd0;
     always @(posedge sysclk) if (dbg_fetch_stb) hb_ft <= hb_ft + 23'd1;
     assign led = ~{ pll_lock, hb_ft[22], dbg_wedge_state };   // aktiv-low: {LED5,LED4,LED3..0}

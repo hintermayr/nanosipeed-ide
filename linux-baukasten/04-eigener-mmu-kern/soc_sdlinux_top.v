@@ -17,6 +17,7 @@ module soc_sdlinux_top #(
 ) (
     input  wire        clk,
     input  wire        resetn,
+    input  wire        clk27,           // Referenz fuer den HDMI-Video-PLL
     output wire        uart_txd,
     input  wire        uart_rxd,
     output wire        sd_cke, sd_cs_n, sd_ras_n, sd_cas_n, sd_we_n,
@@ -29,6 +30,14 @@ module soc_sdlinux_top #(
     output wire        sdc_mosi,
     output wire        sdc_cs,
     input  wire        sdc_miso,
+    // HDMI/DVI-Textkonsole (TMDS) + PS/2-Tastatur
+    output wire        tmds_clk_p, tmds_clk_n,
+    output wire        tmds_d0_p,  tmds_d0_n,
+    output wire        tmds_d1_p,  tmds_d1_n,
+    output wire        tmds_d2_p,  tmds_d2_n,
+    inout  wire        ps2_clk,
+    inout  wire        ps2_data,
+    output wire        vid_lock,
     output wire [3:0]  dbg_wedge_state, // DIAGNOSE: FSM-Zustand beim laengsten Stall (fuer LEDs)
     output wire        dbg_fetch_stb    // DIAGNOSE: pulst je Befehls-Fetch (Heartbeat)
 );
@@ -63,6 +72,7 @@ module soc_sdlinux_top #(
     wire is_sdcard= (mem_addr[31:12] == 20'h02004);
     wire is_sdto  = (mem_addr[31:12] == 20'h02006);   // SDRAM-Timeout-Statusregister
     wire is_wedge = (mem_addr[31:12] == 20'h02007);   // Wedge-Detektor: 0x..00 {state,max}, 0x..04 pc
+    wire is_console = (mem_addr[31:12] == 20'h02008);  // HDMI-Textkonsole + PS/2 (console_hdmi)
     wire is_utx   = (mem_addr == 32'h0200_0008);
     wire is_ustat = (mem_addr == 32'h0200_000C);
     wire is_urx   = (mem_addr == 32'h0200_0014);
@@ -107,6 +117,19 @@ module soc_sdlinux_top #(
         .addr(mem_addr), .wdata(mem_wdata), .rdata(sdcard_rdata),
         .sd_sck(sdc_sck), .sd_mosi(sdc_mosi), .sd_cs(sdc_cs), .sd_miso(sdc_miso));
 
+    // HDMI/DVI-Textkonsole + PS/2-Tastatur (@0x0200_8000). Die SBI-Firmware
+    // spiegelt die Konsolenausgabe hierher und liest Tastendruecke hieraus.
+    wire [31:0] console_rdata;
+    console_hdmi u_console (
+        .clk(clk), .resetn(resetn), .clk27(clk27),
+        .wen(is_console && sc_access && is_write), .ren(is_console && sc_access && !is_write),
+        .addr(mem_addr), .wdata(mem_wdata), .rdata(console_rdata),
+        .tmds_clk_p(tmds_clk_p), .tmds_clk_n(tmds_clk_n),
+        .tmds_d0_p(tmds_d0_p), .tmds_d0_n(tmds_d0_n),
+        .tmds_d1_p(tmds_d1_p), .tmds_d1_n(tmds_d1_n),
+        .tmds_d2_p(tmds_d2_p), .tmds_d2_n(tmds_d2_n),
+        .ps2_clk(ps2_clk), .ps2_data(ps2_data), .vid_lock(vid_lock));
+
     // Boot-BRAM
     (* syn_ramstyle = "block_ram" *)
     reg [31:0] bram [0:BRAM_WORDS-1];
@@ -141,6 +164,7 @@ module soc_sdlinux_top #(
                     if      (is_clint) sc_rdata <= clint_rdata;
                     else if (is_plic)  sc_rdata <= plic_rdata;
                     else if (is_sdcard)sc_rdata <= sdcard_rdata;
+                    else if (is_console)sc_rdata <= console_rdata;
                     else if (is_sdto)  sc_rdata <= mem_addr[2] ? {sdto_we, 10'b0, sdto_addr}
                                                                : {16'b0, sdto_count};
                     else if (is_wedge) sc_rdata <= mem_addr[2] ? wedge_pc
