@@ -14,13 +14,17 @@ HDMI→DVI-Adapter genügt (Video, kein Ton).
 **Genutzt von:** den Retro-SoCs (C64/ZX80/CPC/Apple-II-Demos) auf PicoRV32-Basis –
 die CPU schreibt Zeichen/Pixel in einen Video-RAM, der Core erzeugt das Bild.
 
-**Am eigenen RISC-V:** noch nicht. So ginge es:
-- **Bare-Metal:** `text_gen`+`hdmi`+Video-RAM in den SoC einhängen, zweiten PLL für
-  den Pixeltakt, Firmware schreibt Text/Pixel. Gut machbar (eigener Meilenstein).
-- **Unter Linux:** einen **Simple-Framebuffer** (SDRAM-Bereich → HDMI gescannt) im
-  Device-Tree als `simple-framebuffer` deklarieren → `fbcon`. Kostet RAM
-  (640×480×8bpp ≈ 300 KB) – auf 8 MB spürbar, aber für Text/niedrige Auflösung
-  machbar.
+**Am eigenen RISC-V:** ✅ **erledigt.** Der Core
+[`console_hdmi.v`](../console_hdmi.v) hängt `text_gen`+TMDS mit eigenem Pixel-PLL in
+den SoC (Basis `0x0200_8000`); die SBI-Firmware spiegelt jede Konsolenausgabe aufs
+Text-RAM. Damit erscheint die komplette Linux-`hvc0`-Konsole am HDMI-Monitor – ganz
+ohne Linux-Grafiktreiber, weil der Weg über SBI läuft. Pinbelegung und Register in
+Kapitel [PINS](PINS-pin-uebersicht.md).
+
+Alternative Wege (zum Vergleich):
+- **Simple-Framebuffer unter Linux:** SDRAM-Bereich → HDMI gescannt, im Device-Tree
+  als `simple-framebuffer` → `fbcon`. Kostet RAM (640×480×8bpp ≈ 300 KB) – auf 8 MB
+  spürbar; der SBI-Konsolenweg kommt dagegen mit einem 4800-Byte-Textpuffer aus.
 
 ## E3.2 Tastatur: PS/2
 
@@ -28,12 +32,15 @@ die CPU schreibt Zeichen/Pixel in einen Video-RAM, der Core erzeugt das Bild.
 sie „Taste da" + Scancode. In den HDMI-Retro-Demos sind Tastaturen bereits im
 Einsatz.
 
-**Am eigenen RISC-V:** `ps2_rx` memory-mappen → die Firmware liest Scancodes und
-übersetzt sie (Scancode→ASCII-Tabelle). Zusammen mit HDMI (E3.1) wird daraus ein
-Terminal mit Bildschirm **und** Tastatur – bare-metal gut erreichbar.
+**Am eigenen RISC-V:** ✅ **erledigt.** `ps2_host` steckt im Core
+[`console_hdmi.v`](../console_hdmi.v) (Pins 73/74); die Firmware liest Scancodes aus
+dem KEY-Register, übersetzt sie per Set-2-Tabelle in ASCII und reicht sie als
+SBI-`getchar` an Linux. Zusammen mit HDMI (E3.1) ist das ein vollständiges Terminal
+mit Bildschirm **und** Tastatur am eigenen Kern.
 
-**Unter Linux:** bräuchte einen kleinen Input-Treiber (unser PS/2-Core ist kein
-Standard-Controller) – mehr Aufwand.
+**Clou:** Es brauchte **keinen** Linux-Input-Treiber. Weil Linux seine Konsolentasten
+über SBI-`getchar` holt und SBI unsere Firmware ist, genügt es, dort die PS/2-Taste
+zurückzugeben – derselbe Pfad, über den sonst UART-Zeichen kommen.
 
 💡 USB-Tastatur wäre komfortabler, bräuchte aber einen USB-Host-Stack – ein großes
 eigenes Projekt. PS/2 ist die pragmatische Wahl.

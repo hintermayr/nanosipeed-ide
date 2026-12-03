@@ -48,13 +48,13 @@ BAND2 = [
 ]
 BAND3 = [
     "E1-can-canopen","CANH-can-hardware-canopen","V12-canopen-fluss-detail",
-    "E2-pwm-spi-i2c-i2s","E3-grafik-tastatur-sd","PS2-ps2-schnittstelle","V11-sd-blockread-detail",
+    "E2-pwm-spi-i2c-i2s","E3-grafik-tastatur-sd","PS2-ps2-schnittstelle","PINS-pin-uebersicht","V11-sd-blockread-detail",
     "E4-ethernet-tcpip","WIZ-ethernet-wiznet","ECAT-ethercat-konzept","ECATS-ethercat-slave-fpga",
     "E5-socket-programmierung","E6-ssh-sicherheit",
     "CR-kryptoeinheit-sha256","CRP-krypto-programmierung","AESU-aes-einheit",
     "S6-micropython","S13-micropython-nutzen","S10-eigene-peripherie",
     "K3-code-canopen","K7-code-periph","K8-code-sd-fat","K9-code-ethernet","K10-code-micropython",
-    "K13-code-bitcoin-miner",
+    "K13-code-bitcoin-miner","K14-code-hdmi-tmds",
     "C-fehlerkatalog","C2-fehlerkatalog-erweitert","D-glossar","D2-glossar-erweitert",
     "UE3-uebungen-band3","INDEX-stichwortverzeichnis",
 ]
