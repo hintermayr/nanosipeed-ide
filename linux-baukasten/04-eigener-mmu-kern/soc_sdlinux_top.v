@@ -90,11 +90,16 @@ module soc_sdlinux_top #(
     wire        plic_wen = is_plic && sc_access && is_write;
     wire        plic_ren = is_plic && sc_access && !is_write;
     wire [31:0] plic_rdata;
-    plic u_plic (.clk(clk), .resetn(resetn), .ren(plic_ren), .wen(plic_wen),
+    // NSRC=1: nur Quelle 1 (UART-RX) ist real verdrahtet; Linux nutzt den PLIC
+    // ohnehin nicht (kein PLIC-Knoten im DTS). Das kürzt den kritischen Pfad
+    // (Prioritäts-Resolver) von 7 auf 1 Vergleich -> höhere Fmax.
+    plic #(.NSRC(1)) u_plic (.clk(clk), .resetn(resetn), .ren(plic_ren), .wen(plic_wen),
                  .addr(mem_addr), .wdata(mem_wdata), .rdata(plic_rdata),
-                 .src({6'b0, rx_has}), .meip(irq_ext));
+                 .src(rx_has), .meip(irq_ext));
 
-    // SD-Karte (SPI, ~397 kHz bei 27 MHz -> SD-Init-tauglich)
+    // SD-Karte (SPI). Reset-Teiler 34 -> ~595 kHz @40,5 MHz (Init-tauglich, am
+    // Board bewaehrt). Nach der Init schaltet die Firmware/der Treiber per
+    // Register 0x14 auf Teiler 4 (~5 MHz) fuer den schnellen Datentransfer.
     wire [31:0] sdcard_rdata;
     sd_mac #(.DIV(34)) u_sdcard (
         .clk(clk), .resetn(resetn),

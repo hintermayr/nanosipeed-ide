@@ -41,6 +41,9 @@ module soc_sdram_sd_board #(
     // 648 MHz (gueltiges 400..1200-MHz-Fenster), PFD = 27/(IDIV+1) = 13.5 MHz (gesund;
     // exakt 40.0 MHz zwaenge PFD auf 1 MHz -> unter dem sicheren Bereich). CLKOUTP
     // (SDRAM-Takt) weiter 90 Grad phasenverschoben: PSDA/ODIV = 4/16.
+    // HINWEIS 54 MHz (27*2, IDIV=0/FBDIV=1): routet mit NSRC=1-PLIC (Fmax ~58,6 MHz),
+    // ABER die SDRAM-Abtastphase 90 Grad passt dort NICHT (boot_sd-Pruefsumme kippt,
+    // 0xFF-Muster) -> braucht Phasen-Tuning (~112 Grad, PSDA "0101"). Spaeter.
     rPLL #(
         .FCLKIN("27"), .IDIV_SEL(1), .FBDIV_SEL(2), .ODIV_SEL(16),
         .PSDA_SEL("0100"), .DYN_SDIV_SEL(2), .DEVICE("GW1N-9C")
