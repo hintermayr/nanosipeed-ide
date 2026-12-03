@@ -6,9 +6,14 @@
 // miso/cs; Pull-Up an MISO empfohlen.
 `default_nettype none
 
-module sd_spi #(parameter DIV = 34) (
+// DIV  = SPI-Halbbit-Teiler (Vorgabe/Reset). SPI-Takt = clk / (2*DIV).
+// DYN  = 0: fester Teiler DIV (wie bisher, fuer gfx/pic16-Instanzen).
+//        1: Teiler kommt zur Laufzeit von div_run (SoC schaltet nach der Karten-
+//           Init von langsam=Init-tauglich auf schnell=Datentransfer um).
+module sd_spi #(parameter DIV = 34, parameter DYN = 0) (
     input  wire        clk,
     input  wire        rst,
+    input  wire [15:0] div_run,        // nur bei DYN=1 wirksam
     input  wire        init_start,
     input  wire        read_start,
     input  wire        write_start,
@@ -61,17 +66,19 @@ module sd_spi #(parameter DIV = 34) (
     reg  [7:0] bstart_tx;
     reg        bdone;
     reg  [7:0] rxb;
+    // Wirksamer Halbbit-Teiler: fest (DYN=0) oder zur Laufzeit (DYN=1). Minimum 1.
+    wire [15:0] div_eff = DYN ? (div_run < 16'd1 ? 16'd1 : div_run) : DIV[15:0];
     initial begin sck=0; mosi=1; cs=1; busy=0; ready=0; error=0; brun=0; bdone=0; end
 
     always @(posedge clk) begin
         bdone <= 1'b0;
         if (bstart) begin
             shreg <= bstart_tx; mosi <= bstart_tx[7];
-            bbit <= 4'd8; bdiv <= DIV[15:0]-16'd1; sck <= 1'b0; brun <= 1'b1;
+            bbit <= 4'd8; bdiv <= div_eff-16'd1; sck <= 1'b0; brun <= 1'b1;
         end else if (brun) begin
             if (bdiv != 16'd0) bdiv <= bdiv - 16'd1;
             else begin
-                bdiv <= DIV[15:0]-16'd1;
+                bdiv <= div_eff-16'd1;
                 if (!sck) begin
                     sck <= 1'b1; shreg <= {shreg[6:0], miso};   // steigende Flanke: abtasten
                 end else begin

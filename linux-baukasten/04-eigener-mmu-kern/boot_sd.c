@@ -26,6 +26,11 @@ static void ph(unsigned v){ int i; muart_putc('0'); muart_putc('x');
 #define SD_BLK  (*(volatile unsigned*)(SD+0x04u))
 #define SD_PTR  (*(volatile unsigned*)(SD+0x08u))
 #define SD_BUF  (*(volatile unsigned*)(SD+0x0Cu))
+#define SD_DIV  (*(volatile unsigned*)(SD+0x14u))
+/* SPI-Halbbit-Teiler: Reset=34 (langsam, Init-tauglich <=400kHz-Klasse). NACH der
+   Karten-Init auf 4 umschalten -> SPI-Takt sysclk/8 (~5 MHz @40,5 MHz) -> der
+   5,2-MB-Kernel laedt in ~15s statt ~2min. Nur Datenphase, Init bleibt langsam. */
+#define SD_FAST_DIV 4u
 static int sd_init(void){ SD_CTRL=1u; unsigned t=0; while(SD_CTRL&1u){ if(++t>8000000u) return -1; } return (SD_CTRL&2u)?1:0; }
 static void sd_read(unsigned blk, unsigned char*buf){
     SD_BLK=blk; SD_CTRL=2u; while(SD_CTRL&1u){}
@@ -305,6 +310,8 @@ void main(void){
     { int r=-1; for(int t=0;t<8 && r!=1;t++) r=sd_init();
       if(r!=1){ ps("SD nicht bereit (CTRL="); ph(SD_CTRL); ps(")\r\n"); for(;;){} } }
     ps("SD bereit.\r\n");
+    SD_DIV = SD_FAST_DIV;                 /* nach Init: SPI auf schnell umschalten */
+    ps("SPI schnell (Teiler="); pd(SD_FAST_DIV); ps(").\r\n");
     if(!fat_mount()){ ps("FAT32-Mount fehlgeschlagen\r\n"); for(;;){} }
 
     ps("Lade IMAGE -> 0x80000000 ...\r\n");

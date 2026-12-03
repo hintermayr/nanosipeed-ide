@@ -40,6 +40,10 @@
 #define R_BLK     0x04
 #define R_BUFPTR  0x08
 #define R_BUFDATA 0x0C
+#define R_DIV     0x14	/* SPI-Halbbit-Teiler: Reset langsam (Init), nach Init klein=schnell */
+
+/* Schneller SPI-Teiler nach der Karten-Init: sysclk/(2*4) ~= 5 MHz @40,5 MHz. */
+#define NSD_FAST_DIV 4
 
 /* CTRL-Schreibbits */
 #define CTRL_INIT  0x1
@@ -124,8 +128,11 @@ static int nsd_init_card(struct nsd_dev *d)
 		st = readl(d->base + R_CTRL);
 		if (st & STAT_ERR)
 			return -EIO;
-		if ((st & STAT_READY) && !(st & STAT_BUSY))
+		if ((st & STAT_READY) && !(st & STAT_BUSY)) {
+			/* Init fertig -> SPI auf schnell umschalten (Datenphase). */
+			writel(NSD_FAST_DIV, d->base + R_DIV);
 			return 0;
+		}
 		if (time_after(jiffies, tmo))
 			return -ETIMEDOUT;
 		usleep_range(200, 500);

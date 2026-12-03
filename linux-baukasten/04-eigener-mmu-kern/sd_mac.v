@@ -10,6 +10,7 @@
 //   0x08 W  BUFPTR   Pufferzeiger (0..511) setzen
 //   0x0C R  BUFDATA  Byte aus dem Lesepuffer (Pufferzeiger++ danach)
 //   0x0C W  BUFDATA  Byte in den Schreibpuffer (Pufferzeiger++ danach)
+//   0x14 RW DIV      SPI-Halbbit-Teiler (Reset=DIV, Init-langsam; nach Init klein=schnell)
 `default_nettype none
 
 module sd_mac #(parameter DIV = 34) (
@@ -35,8 +36,13 @@ module sd_mac #(parameter DIV = 34) (
     wire [7:0] dbg_r1, dbg_rxb, dbg_a41;
     wire [5:0] dbg_st;
 
-    sd_spi #(.DIV(DIV)) u_sd (
-        .clk(clk), .rst(~resetn), .init_start(init_s), .read_start(read_s),
+    // Laufzeit-Teiler: Reset = DIV (Init-tauglich, langsam). Nach der Karten-Init
+    // schreibt die Firmware (0x14) einen kleineren Wert -> schneller Datentransfer.
+    reg [15:0] div_reg;
+
+    sd_spi #(.DIV(DIV), .DYN(1)) u_sd (
+        .clk(clk), .rst(~resetn), .div_run(div_reg),
+        .init_start(init_s), .read_start(read_s),
         .write_start(write_s), .blk(blk),
         .host_we(host_we), .host_waddr(host_waddr), .host_wdata(host_wdata),
         .host_raddr(bufptr), .host_rdata(host_rdata),
@@ -47,7 +53,7 @@ module sd_mac #(parameter DIV = 34) (
     wire rd_bufdata = ren && (off==8'h0C);
     always @(posedge clk) begin
         init_s<=1'b0; read_s<=1'b0; write_s<=1'b0; host_we<=1'b0;
-        if (!resetn) begin blk<=0; bufptr<=0; end
+        if (!resetn) begin blk<=0; bufptr<=0; div_reg<=DIV[15:0]; end
         else begin
             if (wen) case (off)
                 8'h00: begin init_s<=wdata[0]; read_s<=wdata[1]; write_s<=wdata[2];
@@ -56,6 +62,7 @@ module sd_mac #(parameter DIV = 34) (
                 8'h08: bufptr <= wdata[8:0];
                 8'h0C: begin host_we<=1'b1; host_waddr<=bufptr; host_wdata<=wdata[7:0];
                              bufptr<=bufptr+9'd1; end                    // Schreibpuffer + ++
+                8'h14: div_reg <= (wdata[15:0] < 16'd1) ? 16'd1 : wdata[15:0]; // SPI-Teiler
                 default: ;
             endcase
             if (rd_bufdata) bufptr <= bufptr + 9'd1;                     // Lesepuffer ++ nach Lesen
@@ -68,6 +75,7 @@ module sd_mac #(parameter DIV = 34) (
             8'h0C: rdata = {24'b0, host_rdata};
             // Debug: [31:24]=rxb, [23:16]=ACMD41-Zaehler(lo), [13:8]=sd_spi-State, [7:0]=R1
             8'h10: rdata = {dbg_rxb, dbg_a41, 2'b0, dbg_st, dbg_r1};
+            8'h14: rdata = {16'b0, div_reg};
             default: rdata = 32'd0;
         endcase
     end
