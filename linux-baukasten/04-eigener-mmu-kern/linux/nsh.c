@@ -37,6 +37,13 @@
 #define SYS_dup        23
 #define SYS_dup3       24
 #define SYS_mknodat    33
+#define SYS_mkdirat    34
+#define SYS_unlinkat   35
+#define SYS_renameat   38
+#define SYS_statfs     43
+#define SYS_gettimeofday 169
+#define SYS_settimeofday 170
+#define AT_REMOVEDIR   0x200
 #define S_IFBLK        0x6000u
 
 #define TCGETS   0x5401
@@ -246,12 +253,158 @@ static void cmd_umount(void){
     else     put("umount: "SD_MNT" ist nicht gemountet.\n");
 }
 
+/* ---- Datei-Verwaltung (echtes Schreiben auf die SD) ---- */
+static void perr(const char*cmd,const char*arg,long e){
+    put("nsh: "); put(cmd); put(": "); put(arg);
+    put(" (Fehler "); putu((unsigned)(-e)); put(")\n");
+}
+static void cmd_mkdir(const char*p){
+    long r=SC3(SYS_mkdirat,AT_FDCWD,p,0x1FFu);        /* 0777 */
+    if(r<0) perr("mkdir",p,r);
+}
+static void cmd_rmdir(const char*p){
+    long r=SC3(SYS_unlinkat,AT_FDCWD,p,AT_REMOVEDIR);
+    if(r<0) perr("rmdir",p,r);
+}
+static void cmd_rm(const char*p){
+    long r=SC3(SYS_unlinkat,AT_FDCWD,p,0);
+    if(r<0) perr("rm",p,r);
+}
+static void cmd_mv(const char*a,const char*b){
+    long r=SC5(SYS_renameat,AT_FDCWD,a,AT_FDCWD,b,0);  /* renameat: 4 Args */
+    if(r<0) perr("mv",a,r);
+}
+static void cmd_touch(const char*p){
+    long fd=SC4(SYS_openat,AT_FDCWD,p,O_WRONLY|O_CREAT,MODE_644);
+    if(fd<0){ perr("touch",p,fd); return; }
+    SC1(SYS_close,fd);
+}
+static void cmd_cp(const char*a,const char*b){
+    long in=SC4(SYS_openat,AT_FDCWD,a,O_RDONLY,0);
+    if(in<0){ perr("cp",a,in); return; }
+    long out=SC4(SYS_openat,AT_FDCWD,b,O_WRONLY|O_CREAT|O_TRUNC,MODE_644);
+    if(out<0){ perr("cp",b,out); SC1(SYS_close,in); return; }
+    char buf[256]; long r;
+    while((r=SC3(SYS_read,in,buf,sizeof buf))>0){
+        long off=0; while(off<r){ long w2=SC3(SYS_write,out,buf+off,(unsigned)(r-off));
+            if(w2<=0){ put("cp: Schreibfehler\n"); break; } off+=w2; }
+    }
+    SC1(SYS_close,in); SC1(SYS_close,out);
+}
+
+/* ---- Datei-Inspektion ---- */
+static void cmd_wc(const char*p){                     /* Zeilen / Woerter / Bytes */
+    long fd=SC4(SYS_openat,AT_FDCWD,p,O_RDONLY,0);
+    if(fd<0){ perr("wc",p,fd); return; }
+    unsigned lines=0,words=0,bytes=0; int inword=0; char buf[256]; long r;
+    while((r=SC3(SYS_read,fd,buf,sizeof buf))>0){
+        for(long i=0;i<r;i++){ char c=buf[i]; bytes++;
+            if(c=='\n') lines++;
+            if(c==' '||c=='\t'||c=='\n'||c=='\r'){ inword=0; }
+            else if(!inword){ inword=1; words++; } }
+    }
+    SC1(SYS_close,fd);
+    put("  "); putu(lines); put("  "); putu(words); put("  "); putu(bytes);
+    put("  "); put(p); putc1('\n');
+}
+static void cmd_head(const char*p,int n){             /* erste N Zeilen (Default 10) */
+    long fd=SC4(SYS_openat,AT_FDCWD,p,O_RDONLY,0);
+    if(fd<0){ perr("head",p,fd); return; }
+    int seen=0; char buf[256]; long r;
+    while(seen<n && (r=SC3(SYS_read,fd,buf,sizeof buf))>0){
+        for(long i=0;i<r;i++){ putc1(buf[i]); if(buf[i]=='\n'){ if(++seen>=n) break; } }
+    }
+    SC1(SYS_close,fd);
+}
+static void cmd_grep(const char*pat,const char*p){    /* Zeilen, die pat enthalten */
+    long fd=SC4(SYS_openat,AT_FDCWD,p,O_RDONLY,0);
+    if(fd<0){ perr("grep",p,fd); return; }
+    char line[256]; int ll=0; char buf[256]; long r;
+    for(;;){ r=SC3(SYS_read,fd,buf,sizeof buf); if(r<=0) break;
+        for(long i=0;i<r;i++){ char c=buf[i];
+            if(c=='\n'||ll>=(int)sizeof line-1){ line[ll]=0;
+                /* Teilstring-Suche */
+                const char*h=line; int hit=0;
+                for(;*h;h++){ const char*a=h,*b=pat; while(*b&&*a==*b){a++;b++;} if(!*b){hit=1;break;} }
+                if(hit){ put(line); putc1('\n'); } ll=0;
+            } else line[ll++]=c; } }
+    SC1(SYS_close,fd);
+}
+static void cmd_hexdump(const char*p){
+    long fd=SC4(SYS_openat,AT_FDCWD,p,O_RDONLY,0);
+    if(fd<0){ perr("hexdump",p,fd); return; }
+    unsigned addr=0; unsigned char buf[16]; long r;
+    while((r=SC3(SYS_read,fd,buf,sizeof buf))>0){
+        puthex(addr); put(": ");
+        for(int i=0;i<16;i++){ if(i<r){ unsigned b=buf[i];
+            putc1("0123456789abcdef"[b>>4]); putc1("0123456789abcdef"[b&0xf]); } else put("  ");
+            putc1(' '); }
+        put(" |");
+        for(int i=0;i<r;i++){ char c=(char)buf[i]; putc1((c>=0x20&&c<0x7f)?c:'.'); }
+        put("|\n"); addr+=(unsigned)r;
+    }
+    SC1(SYS_close,fd);
+}
+
+/* ---- System ---- */
+static void cmd_df(const char*p){
+    if(!p||!*p) p=SD_MNT;
+    unsigned s[64]; for(int i=0;i<64;i++) s[i]=0;
+    if(SC2(SYS_statfs,p,s)<0){ put("df: "); put(p); put(": nicht gemountet\n"); return; }
+    /* struct statfs (rv32, __kernel_long_t=32bit): f_type@0 f_bsize@1 f_blocks@2
+       f_bfree@3 f_bavail@4 (Wortindizes). KiB = blocks*(bsize/1024). */
+    unsigned bsize=s[1], blocks=s[2], bavail=s[4];
+    unsigned k=bsize/1024u; if(!k) k=1;
+    put("Dateisystem  "); put(p); putc1('\n');
+    put("  gesamt: "); putu((unsigned long)blocks*k); put(" KiB   frei: ");
+    putu((unsigned long)bavail*k); put(" KiB\n");
+}
+static void civil(long days,int*Y,int*M,int*D){        /* Tage seit 1970 -> Y/M/D (UTC) */
+    days += 719468; long era=(days>=0?days:days-146096)/146097;
+    long doe=days-era*146097; long yoe=(doe-doe/1460+doe/36524-doe/146096)/365;
+    long y=yoe+era*400; long doy=doe-(365*yoe+yoe/4-yoe/100);
+    long mp=(5*doy+2)/153; long d=doy-(153*mp+2)/5+1; long m=mp<10?mp+3:mp-9;
+    *Y=(int)(y+(m<=2)); *M=(int)m; *D=(int)d;
+}
+static void p2(unsigned v){ putc1('0'+(v/10)%10); putc1('0'+v%10); }
+static void cmd_date(const char*arg){
+    if(arg&&*arg){                                     /* date EPOCH -> Uhr stellen */
+        unsigned long tv[2]={ (unsigned long)atou(arg), 0 };
+        if(SC2(SYS_settimeofday,tv,0)<0){ put("date: Stellen fehlgeschlagen\n"); return; }
+    }
+    unsigned long tv[2]={0,0};
+    if(SC2(SYS_gettimeofday,tv,0)<0){ put("date: Fehler\n"); return; }
+    unsigned long sec=tv[0]; long days=(long)(sec/86400u); unsigned rem=(unsigned)(sec%86400u);
+    int Y,M,D; civil(days,&Y,&M,&D);
+    putu((unsigned)Y); putc1('-'); p2((unsigned)M); putc1('-'); p2((unsigned)D);
+    put(" "); p2(rem/3600); putc1(':'); p2((rem/60)%60); putc1(':'); p2(rem%60);
+    put(" UTC   ("); putu(sec); put(" s seit 1970)\n");
+}
+static void cmd_hostname(void){
+    char u[6*65]; for(int i=0;i<6*65;i++) u[i]=0;
+    if(SC1(SYS_uname,u)<0){ put("hostname: Fehler\n"); return; }
+    put(u+65); putc1('\n');                             /* nodename */
+}
+
 static const char* HELP =
 "NanoSipeed-Shell - eingebaute Befehle:\n"
 "  help            diese Hilfe\n"
 "  echo TEXT       Text ausgeben\n"
 "  ls [PFAD]       Verzeichnis listen\n"
 "  cat DATEI       Datei ausgeben  (z.B. cat /proc/cpuinfo)\n"
+"  mkdir VERZ      Verzeichnis anlegen\n"
+"  rmdir VERZ      leeres Verzeichnis entfernen\n"
+"  rm DATEI        Datei loeschen\n"
+"  mv ALT NEU      umbenennen/verschieben\n"
+"  cp QUELLE ZIEL  Datei kopieren\n"
+"  touch DATEI     leere Datei anlegen / Zugriff aktualisieren\n"
+"  head [-n N] DAT erste N Zeilen (Default 10)\n"
+"  wc DATEI        Zeilen/Woerter/Bytes zaehlen\n"
+"  grep MUSTER DAT Zeilen mit MUSTER finden\n"
+"  hexdump DATEI   Hex+ASCII-Ausgabe\n"
+"  df [PFAD]       Belegung des Dateisystems (Default "SD_MNT")\n"
+"  date [EPOCH]    Datum/Uhrzeit zeigen (oder mit EPOCH stellen)\n"
+"  hostname        Rechnername\n"
 "  uname           Kernel/Architektur\n"
 "  free            Speicher gesamt/frei\n"
 "  uptime          Laufzeit seit Boot\n"
@@ -412,6 +565,21 @@ static void shell_session(void){
         else if(streq(c,"echo")){ for(int i=1;i<ac;i++){ put(argv[i]); if(i+1<ac) putc1(' '); } putc1('\n'); }
         else if(streq(c,"ls"))                  cmd_ls(ac>1?argv[1]:0);
         else if(streq(c,"cat")){ if(ac>1) for(int i=1;i<ac;i++) cmd_cat(argv[i]); else put("cat: DATEI fehlt\n"); }
+        else if(streq(c,"mkdir")){ if(ac>1) for(int i=1;i<ac;i++) cmd_mkdir(argv[i]); else put("mkdir: VERZ fehlt\n"); }
+        else if(streq(c,"rmdir")){ if(ac>1) for(int i=1;i<ac;i++) cmd_rmdir(argv[i]); else put("rmdir: VERZ fehlt\n"); }
+        else if(streq(c,"rm")){ if(ac>1) for(int i=1;i<ac;i++) cmd_rm(argv[i]); else put("rm: DATEI fehlt\n"); }
+        else if(streq(c,"mv")){ if(ac>2) cmd_mv(argv[1],argv[2]); else put("mv: ALT NEU fehlt\n"); }
+        else if(streq(c,"cp")){ if(ac>2) cmd_cp(argv[1],argv[2]); else put("cp: QUELLE ZIEL fehlt\n"); }
+        else if(streq(c,"touch")){ if(ac>1) for(int i=1;i<ac;i++) cmd_touch(argv[i]); else put("touch: DATEI fehlt\n"); }
+        else if(streq(c,"head")){
+            int n=10,ai=1; if(ac>2&&streq(argv[1],"-n")){ n=atou(argv[2]); ai=3; }
+            if(ac>ai) cmd_head(argv[ai],n); else put("head: DATEI fehlt\n"); }
+        else if(streq(c,"wc")){ if(ac>1) cmd_wc(argv[1]); else put("wc: DATEI fehlt\n"); }
+        else if(streq(c,"grep")){ if(ac>2) cmd_grep(argv[1],argv[2]); else put("grep: MUSTER DATEI fehlt\n"); }
+        else if(streq(c,"hexdump")){ if(ac>1) cmd_hexdump(argv[1]); else put("hexdump: DATEI fehlt\n"); }
+        else if(streq(c,"df"))                  cmd_df(ac>1?argv[1]:0);
+        else if(streq(c,"date"))                cmd_date(ac>1?argv[1]:0);
+        else if(streq(c,"hostname"))            cmd_hostname();
         else if(streq(c,"uname"))               cmd_uname();
         else if(streq(c,"free"))                cmd_sysinfo(0);
         else if(streq(c,"uptime"))              cmd_sysinfo(1);
