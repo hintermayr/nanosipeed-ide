@@ -5,6 +5,7 @@
 # spaeter auf den FPGA-Kern (bzw. den Co-Prozessor) wandert.
 #   - sha256.c            SHA-256 + HMAC-SHA256   (FIPS 180-4 / RFC 4231)
 #   - chacha20poly1305.c  ChaCha20 + Poly1305 AEAD (RFC 8439)
+#   - curve25519.c        X25519-Schluesselaustausch (RFC 7748)
 set -euo pipefail
 cd "$(dirname "$0")"
 CC="${CC:-cc}"
@@ -20,6 +21,11 @@ echo
 echo "== ChaCha20-Poly1305 AEAD (RFC 8439) =="
 "$CC" -O2 -Wall -Wextra -o "$TMP/ccp" chacha20poly1305_test.c
 "$TMP/ccp" || rc=1
+
+echo
+echo "== X25519 Schluesselaustausch (RFC 7748) =="
+"$CC" -O2 -Wall -Wextra -o "$TMP/x25519" curve25519_test.c
+"$TMP/x25519" || rc=1
 
 echo
 if [ "$rc" -eq 0 ]; then echo "SSH-KRYPTO: alle Selbsttests bestanden."

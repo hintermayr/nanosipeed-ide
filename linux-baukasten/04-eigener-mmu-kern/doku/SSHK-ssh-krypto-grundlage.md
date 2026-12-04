@@ -148,7 +148,59 @@ SSH-Krypto-Schichten bewiesen bereit: Integrität (HMAC) *und* Vertraulichkeit
 (ChaCha20-Poly1305). Es fehlt nur noch der Schlüsselaustausch (Curve25519), um sie
 sicher mit frischen Sitzungsschlüsseln zu füttern.
 
-## SSHK.6 Der ehrliche Fahrplan zum SSH-Login
+## SSHK.6 Der Schlüsselaustausch: X25519 (Curve25519)
+
+Chiffre und MAC brauchen einen **gemeinsamen geheimen Sitzungsschlüssel** – aber
+über eine abgehörte Leitung. Das löst ein **Diffie-Hellman-Schlüsselaustausch**:
+Beide Seiten würfeln einen privaten Skalar, schicken sich den daraus berechneten
+öffentlichen Punkt, und aus *eigenem privaten × fremdem öffentlichen* fällt auf beiden
+Seiten derselbe Wert – den ein Lauscher aus den beiden öffentlichen Punkten nicht
+berechnen kann. Modernes SSH nutzt dafür **X25519** (RFC 7748), die Skalarmultiplikation
+auf der Montgomery-Kurve *Curve25519* über dem Primkörper GF(2²⁵⁵−19). Das ist jetzt als
+[`curve25519.c`](../linux/curve25519.c) gebaut und gegen die RFC-Vektoren bewiesen.
+
+**Die Mathematik in einem Satz:** Ein Punkt ist durch seine *u*-Koordinate gegeben; die
+Skalarmultiplikation `k·P` wird über die **Montgomery-Leiter** berechnet – pro Skalarbit
+ein kombinierter Verdopplungs-/Additionsschritt, dessen Zweige durch einen
+**konstantzeitigen Tausch** (`fe_cswap`) vertauscht werden, damit das geheime Bit keine
+Zeit-Seitenspur hinterlässt. Die eigentliche Arbeit steckt in der Feldarithmetik modulo
+2²⁵⁵−19.
+
+**Die bewusste Design-Entscheidung:** Feldelemente sind hier schlicht **8×32-Bit-Zahlen**
+(256 Bit, little-endian), und die Reduktion modulo p nutzt die hübsche Identität
+**2²⁵⁶ ≡ 38 (mod p)**: Nach einer Schulbuch-Multiplikation zu 512 Bit wird die obere
+Hälfte einfach mit 38 multipliziert und auf die untere addiert (`cc_reduce_carry`),
+analog 2²⁵⁵ ≡ 19 beim finalen Normalisieren (`fe_freeze`). Das ist langsamer als die
+übliche 10-Glieder-Radix-2²⁵·⁵-Darstellung, aber viel leichter nachzuvollziehen – und
+für *einen* Schlüsselaustausch pro Sitzung schnell genug. Die 64-Bit-Produkte laufen auf
+dem RV32-Kern über dieselbe libgcc-Routine (`__muldi3`) wie schon bei Poly1305. Die
+Inverse (für die Division `x2/z2` am Ende) kommt aus dem kleinen Satz von Fermat als
+`z^(p−2)` über eine feste Additionskette (254 Quadrierungen + 11 Multiplikationen).
+
+Der Beweis läuft gegen **RFC 7748** direkt: die beiden Einzelvektoren aus §5.2 *und*
+der komplette Diffie-Hellman aus §6.1 – also Alices und Bobs öffentliche Schlüssel aus
+dem Basispunkt *u=9* und das auf beiden Seiten identische gemeinsame Geheimnis. Der
+Host-Selbsttest [`curve25519_test.c`](../linux/curve25519_test.c):
+
+```
+$ cc -O2 -o x25519 curve25519_test.c && ./x25519
+  [OK]     5.2 Vektor 1
+  [OK]     5.2 Vektor 2
+  [OK]     6.1 oeffentl. Schluessel A
+  [OK]     6.1 oeffentl. Schluessel B
+  [OK]     6.1 gemeinsames Geheimnis A==B
+  [OK]     6.1 gemeinsames Geheimnis == Soll
+ALLE 6/6 Tests bestanden
+```
+
+Als freistehendes rv32ima-Objekt sind das nur **≈ 2,9 KB** Code, komplett ohne
+`.data`/`.bss` (alle Zwischenwerte auf dem Stack). Damit stehen jetzt **alle drei**
+kryptografischen Kern-Primitive von SSH bewiesen bereit: Schlüsselaustausch (X25519),
+Vertraulichkeit (ChaCha20-Poly1305) und Integrität (HMAC-SHA256). Was noch fehlt, ist
+kein Krypto-Baustein mehr, sondern das **Protokoll**, das sie verdrahtet – und eine
+Quelle echter Zufallszahlen für die privaten Skalare.
+
+## SSHK.7 Der ehrliche Fahrplan zum SSH-Login
 
 Was jetzt steht, ist das Fundament; was noch fehlt, ist viel – und wird erst gebaut,
 wenn das Netz am Board (W5500, [Kapitel WIZL](#chap-WIZL-w5500-unter-linux)) real
@@ -159,8 +211,8 @@ läuft, damit jeder Schritt prüfbar ist:
 | SHA-256 | ✅ fertig, getestet | Software + Hardware-Core vorhanden |
 | HMAC-SHA256 | ✅ fertig, getestet | Paket-Integrität |
 | ChaCha20 + Poly1305 (AEAD) | ✅ fertig, getestet | Record-Layer-Chiffre, RFC 8439 (siehe SSHK.5) |
+| X25519 (Curve25519) / DH | ✅ fertig, getestet | Schlüsselaustausch, RFC 7748 (siehe SSHK.6) |
 | Zufallszahlen | offen | echte Entropie nötig (Jitter/Hardware) |
-| Curve25519 / DH | offen | Schlüsselaustausch, Big-Integer-Mathematik |
 | AES-CTR (Alternative) | teils | AES-Core vorhanden ([AESU](#chap-AESU-aes-einheit)) |
 | SSH-Binärpaket-Protokoll | offen | Rahmen, Sequenznummern, KEX-Austausch |
 | Authentifizierung + Kanal | offen | Passwort/Key, dann Shell wie bei `telnetd` |
@@ -168,4 +220,7 @@ läuft, damit jeder Schritt prüfbar ist:
 Der Zwischenschritt dahin ist bereits da: [`telnetd`](#chap-WIZL-w5500-unter-linux)
 bietet die Fern-Shell **unverschlüsselt** über TCP. SSH ist im Kern „dasselbe, aber
 mit einer verschlüsselten und integritätsgesicherten Transportschicht darunter" – und
-die erste, wichtigste Zutat dieser Schicht ist ab jetzt gebaut und bewiesen.
+deren drei kryptografische Kern-Primitive (Schlüsselaustausch, Chiffre, MAC) sind ab
+jetzt alle gebaut und gegen offizielle Vektoren bewiesen. Offen sind nun keine
+Krypto-Bausteine mehr, sondern die Verdrahtung: eine Entropiequelle für die privaten
+Skalare und das SSH-Binärpaket-Protokoll, das die Primitive zu einer Sitzung fügt.
