@@ -255,7 +255,59 @@ Primitive – **nicht im Simulator gegen einen Sollwert prüfen** (echter Zufall
 keinen Sollwert); er ist erst am echten Silizium statistisch bewertbar und daher der
 nächste, noch offene Schritt.
 
-## SSHK.8 Der ehrliche Fahrplan zum SSH-Login
+## SSHK.8 Signaturen: Ed25519 (Host- und Nutzerschlüssel)
+
+Schlüsselaustausch, Chiffre, MAC und Zufall sichern die *Leitung* – aber woher weiß der
+Client, dass er mit dem **richtigen** Server spricht und nicht mit einem Angreifer in der
+Mitte? Dafür hat der Server einen **Host-Schlüssel**, mit dem er den Handschlag
+*signiert*; der Client prüft die Signatur gegen den bekannten öffentlichen Host-Schlüssel
+(das ist die berühmte Zeile „The authenticity of host … can't be established" beim ersten
+Verbinden). Modernes OpenSSH nutzt dafür **Ed25519** (RFC 8032) – und genau das ist jetzt
+als [`ed25519.c`](../linux/ed25519.c) gebaut.
+
+Ed25519 ist ein **Signaturverfahren** auf derselben Kurve wie X25519, nur in der
+*verdrehten Edwards-Form*. Es wiederverwendet darum unsere komplette GF(2²⁵⁵−19)-
+Feldarithmetik aus [SSHK.6](#chap-SSHK-ssh-krypto-grundlage) und braucht zusätzlich nur
+zwei Bausteine: **SHA-512** (die große Schwester von SHA-256, mit 64-Bit-Wörtern und 80
+Runden) und die **Punktarithmetik** der Edwards-Gruppe. Die Punkte liegen in *erweiterten
+Koordinaten* (X,Y,Z,T); die Additionsformel ist **vollständig** (bei Ed25519 ist a=−1 ein
+Quadrat und d ein Nicht-Quadrat, darum gibt es keine Sonderfälle) – eine einzige Formel
+rechnet Verdoppeln *und* Addieren.
+
+Drei Operationen bilden das Verfahren:
+
+- **Schlüssel**: Aus dem 32-Byte-Seed wird per SHA-512 ein Skalar `a` abgeleitet; der
+  öffentliche Schlüssel ist der Kurvenpunkt `A = a·B` (B = fester Basispunkt),
+  komprimiert auf 32 Byte (y-Koordinate + Vorzeichenbit von x).
+- **Signieren**: `r = H(prefix ∥ m) mod L`, `R = r·B`, dann
+  `S = (r + H(R ∥ A ∥ m)·a) mod L`. Signatur = `(R, S)`, 64 Byte. `L` ist die
+  Gruppenordnung; die Rechnung modulo `L` erledigt eine kleine Bignum-Division.
+- **Prüfen**: akzeptiere genau dann, wenn `S·B = R + H(R ∥ A ∥ m)·A`. Dazu müssen die
+  komprimierten Punkte `A` und `R` *dekomprimiert* werden – inklusive Quadratwurzel im
+  Körper (`x` aus `y` zurückrechnen).
+
+Der Beweis gegen **RFC 8032** ist streng: für drei Vektoren (Fall 2 und 3 sind die
+Original-RFC-Keys) wird der öffentliche Schlüssel nachgebildet, die Signatur **bitgenau**
+reproduziert, die gültige Signatur akzeptiert und eine um ein Bit verfälschte abgewiesen
+– dazu SHA-512 gegen den FIPS-Vektor:
+
+```
+$ cc -O2 -o ed25519 ed25519_test.c && ./ed25519
+  [OK]     SHA512("abc")
+  [OK]     Fall 1: oeffentlicher Schluessel
+  [OK]     Fall 1: Signatur == Soll
+  [OK]     Fall 1: Verifikation akzeptiert
+  [OK]     Fall 1: verfaelschte Signatur abgewiesen
+  …
+ALLE 13/13 Tests bestanden
+```
+
+Freistehend sind das ≈ 11,6 KB auf rv32ima (die 64-Bit-Multiplikationen der Feld- und
+Skalararithmetik laufen über dieselbe libgcc-Routine wie bei X25519/Poly1305). Damit ist
+die **Authentifizierungs-Seite** von SSH abgedeckt: Host-Schlüssel-Signatur und
+Public-Key-Nutzer-Anmeldung (`ssh-ed25519`) stehen kryptografisch bereit.
+
+## SSHK.9 Der ehrliche Fahrplan zum SSH-Login
 
 Was jetzt steht, ist das Fundament; was noch fehlt, ist viel – und wird erst gebaut,
 wenn das Netz am Board (W5500, [Kapitel WIZL](#chap-WIZL-w5500-unter-linux)) real
@@ -268,6 +320,7 @@ läuft, damit jeder Schritt prüfbar ist:
 | ChaCha20 + Poly1305 (AEAD) | ✅ fertig, getestet | Record-Layer-Chiffre, RFC 8439 (siehe SSHK.5) |
 | X25519 (Curve25519) / DH | ✅ fertig, getestet | Schlüsselaustausch, RFC 7748 (siehe SSHK.6) |
 | Zufallsgenerator (HMAC-DRBG) | ✅ fertig, getestet | CSPRNG, NIST SP 800-90A (siehe SSHK.7) |
+| Ed25519-Signatur (SHA-512) | ✅ fertig, getestet | Host-/Nutzerschlüssel, RFC 8032 (siehe SSHK.8) |
 | Entropiequelle (Seed) | offen | echte Entropie nötig (Jitter/Ring-Oszillator, nur am Board) |
 | AES-CTR (Alternative) | teils | AES-Core vorhanden ([AESU](#chap-AESU-aes-einheit)) |
 | SSH-Binärpaket-Protokoll | offen | Rahmen, Sequenznummern, KEX-Austausch |
