@@ -83,7 +83,14 @@ static long sc(long n, long a, long b, long c, long d, long e){
 
 /* ---- Mini-libc ---- */
 static unsigned slen(const char*s){ unsigned n=0; while(s[n]) n++; return n; }
-static void w(int fd,const char*s,unsigned n){ SC3(SYS_write,fd,s,n); }
+/* Ausgabe-Weiche: im Netz-Modus (telnetd) geht stdout in einen Socket-Puffer
+   statt auf fd 1. g_net ist sonst 0 -> Konsolenpfad voellig unveraendert. */
+static int g_net = 0;
+static void net_out(const char*s,unsigned n);      /* unten definiert (W5500) */
+static void w(int fd,const char*s,unsigned n){
+    if(g_net && fd==1){ net_out(s,n); return; }
+    SC3(SYS_write,fd,s,n);
+}
 static void put(const char*s){ w(1,s,slen(s)); }
 static void putc1(char c){ w(1,&c,1); }
 static int streq(const char*a,const char*b){ while(*a&&*a==*b){a++;b++;} return *a==*b; }
@@ -521,6 +528,100 @@ static void cmd_httpd(void){
     SC1(SYS_close,fd);
 }
 
+/* ---- telnetd: Fern-Shell ueber W5500-TCP (Port 23) ----
+   Nutzt denselben Socket-0-Mechanismus wie httpd. stdout wird per g_net in den
+   Netz-Puffer umgeleitet; die Kommandos (exec_builtin) laufen unveraendert, nur
+   ihre Ausgabe geht zum Client. Eingabe kommt zeilenweise aus dem RX-Puffer.
+   UNVERSCHLUESSELT - der Vorlaeufer von SSH ("erst Netz"). */
+static long g_netfd = -1;
+static unsigned char g_netbuf[1024];
+static unsigned g_netlen = 0;
+static int exec_builtin(int ac, char**argv);     /* unten definiert */
+static int split(char*line,char**argv,int max);  /* unten definiert */
+static void net_flush(void){
+    if(!g_netlen || g_netfd<0) return;
+    long fd=g_netfd; unsigned g;
+    g=0; while(w5r16(fd,BSB_REG,0x0020) < g_netlen){ if(++g>500000u) break; }  /* Sn_TX_FSR */
+    unsigned tw=w5r16(fd,BSB_REG,0x0024);          /* Sn_TX_WR */
+    w5wr(fd,BSB_TX,tw,g_netbuf,g_netlen);
+    w5w16(fd,BSB_REG,0x0024,tw+g_netlen);
+    w5w8 (fd,BSB_REG,0x0001,0x20);                 /* SEND */
+    g=0; while(!(w5r8(fd,BSB_REG,0x0002)&0x10)){ if(++g>500000u) break; } /* auf SENDOK warten */
+    w5w8 (fd,BSB_REG,0x0002,0x10);                 /* Sn_IR SENDOK quittieren */
+    g_netlen=0;
+}
+static void net_out(const char*s,unsigned n){
+    for(unsigned i=0;i<n;i++){ if(g_netlen>=sizeof g_netbuf) net_flush(); g_netbuf[g_netlen++]=(unsigned char)s[i]; }
+}
+/* ein Byte aus dem Socket; -1 wenn Verbindung zu. Quittiert byteweise. */
+static int net_getb(long fd){
+    for(;;){
+        unsigned rsr=w5r16(fd,BSB_REG,0x0026);     /* Sn_RX_RSR */
+        if(rsr){
+            unsigned rdp=w5r16(fd,BSB_REG,0x0028); unsigned char b;
+            w5rd(fd,BSB_RX,rdp,&b,1); w5w16(fd,BSB_REG,0x0028,rdp+1);
+            w5w8(fd,BSB_REG,0x0001,0x40);          /* RECV */
+            return b;
+        }
+        unsigned sr=w5r8(fd,BSB_REG,0x0003);
+        if(sr!=0x17) return -1;                    /* nicht mehr ESTABLISHED + nichts da */
+        if(kbhit()) return -2;                     /* Konsolentaste -> Server abbrechen */
+    }
+}
+static int net_readline(long fd,char*buf,int max){ /* -1 zu, -2 abgebrochen */
+    int len=0;
+    for(;;){
+        int c=net_getb(fd);
+        if(c<0) return c;
+        if(c==0xFF){ net_getb(fd); net_getb(fd); continue; }   /* Telnet-IAC (3 Byte) schlucken */
+        if(c=='\r') continue;
+        if(c=='\n'){ buf[len]=0; return len; }
+        if(c==0x7f||c==0x08){ if(len>0) len--; continue; }     /* Backspace */
+        if(c<0x20) continue;
+        if(len<max-1) buf[len++]=(char)c;
+    }
+}
+static void cmd_telnetd(void){
+    if(g_net){ put("telnetd: schon im Netz-Modus\n"); return; }
+    long fd=eth_open(); if(fd<0){ put("telnetd: /dev/mem nicht verfuegbar\n"); return; }
+    if(w5r8(fd,BSB_COM,0x0039)!=0x04){ put("telnetd: W5500 nicht erkannt - erst 'netup'\n"); SC1(SYS_close,fd); return; }
+    unsigned char saved[64]; int have_t=(SC3(SYS_ioctl,0,TCGETS,(long)saved)==0);
+    if(have_t){ unsigned char t[64]; for(int i=0;i<64;i++) t[i]=saved[i];
+        unsigned*tf=(unsigned*)t; tf[3]&=~(ICANON_BIT|ECHO_BIT); t[23]=0; t[22]=0;
+        SC3(SYS_ioctl,0,TCSETS,(long)t); }
+    w5w8 (fd,BSB_REG,0x0000,0x01);                 /* TCP */
+    w5w16(fd,BSB_REG,0x0004,23);                   /* Port 23 */
+    w5w8 (fd,BSB_REG,0x0001,0x01);                 /* OPEN */
+    { unsigned g=0; while(w5r8(fd,BSB_REG,0x0003)!=0x13){ if(++g>500000u) break; } }
+    w5w8 (fd,BSB_REG,0x0001,0x02);                 /* LISTEN */
+    { unsigned g=0; while(w5r8(fd,BSB_REG,0x0003)!=0x14){ if(++g>500000u) break; } }
+    put("telnetd: lausche auf Port 23 ("); putu(g_ip[0]); putc1('.'); putu(g_ip[1]);
+    putc1('.'); putu(g_ip[2]); putc1('.'); putu(g_ip[3]); put(") - Konsolentaste bricht ab.\n");
+    int aborted=0;
+    while(w5r8(fd,BSB_REG,0x0003)!=0x17){ if(kbhit()){ aborted=1; break; } }
+    if(!aborted){
+        put("telnetd: Client verbunden.\n");
+        g_netfd=fd; g_netlen=0; g_net=1;            /* ab jetzt stdout -> Socket */
+        net_out("\r\nNanoSipeed-Shell ueber Netz (telnet). 'exit' trennt.\r\n",54);
+        char line[256]; char*argv[16];
+        for(;;){
+            net_out("nanosipeed:/# ",14); net_flush();
+            int r=net_readline(fd,line,sizeof line);
+            if(r<0) break;                          /* Verbindung zu / abgebrochen */
+            if(r==0) continue;
+            int ac=split(line,argv,16); if(ac==0) continue;
+            if(streq(argv[0],"exit")||streq(argv[0],"logout")){ net_out("abgemeldet.\r\n",12); net_flush(); break; }
+            exec_builtin(ac,argv);
+            net_flush();
+        }
+        g_net=0; g_netfd=-1; g_netlen=0;            /* Ausgabe zurueck auf Konsole */
+        w5w8(fd,BSB_REG,0x0001,0x08);               /* DISCON */
+        put("telnetd: Sitzung beendet.\n");
+    } else put("telnetd: abgebrochen.\n");
+    if(have_t) SC3(SYS_ioctl,0,TCSETS,(long)saved);
+    SC1(SYS_close,fd);
+}
+
 static const char* HELP =
 "NanoSipeed-Shell - eingebaute Befehle:\n"
 "  help            diese Hilfe\n"
@@ -543,6 +644,7 @@ static const char* HELP =
 "  eth             W5500-Ethernet-Chip erkennen (liest VERSIONR)\n"
 "  netup [IP]      W5500-Netz setzen (Default 192.168.1.50) -> Ping geht\n"
 "  httpd           Mini-Webserver auf Port 80 (eine Verbindung, Taste bricht ab)\n"
+"  telnetd         Fern-Shell ueber TCP Port 23 (unverschluesselt; Taste bricht ab)\n"
 "  uname           Kernel/Architektur\n"
 "  free            Speicher gesamt/frei\n"
 "  uptime          Laufzeit seit Boot\n"
@@ -663,6 +765,59 @@ static long read_line_edit(char*buf,int max,const char*prompt){
     buf[len]=0; return len;
 }
 
+/* Kommando ausfuehren (von Konsole UND telnetd genutzt). argv[0]=Befehl.
+   Rueckgabe 1 = 'exit' (Sitzung beenden), sonst 0. Ausgabe geht ueber w() -
+   auf der Konsole nach fd 1, im Netz-Modus (g_net) in den Socket-Puffer. */
+static int exec_builtin(int ac, char**argv){
+    char*c=argv[0];
+    if(streq(c,"help"))                     put(HELP);
+    else if(streq(c,"history")){ for(int i=0;i<g_hn;i++){ put("  "); putu((unsigned)(i+1)); put("  "); put(g_hist[i]); putc1('\n'); } }
+    else if(streq(c,"whoami"))              put(LOGIN_USER"\n");
+    else if(streq(c,"echo")){ for(int i=1;i<ac;i++){ put(argv[i]); if(i+1<ac) putc1(' '); } putc1('\n'); }
+    else if(streq(c,"ls"))                  cmd_ls(ac>1?argv[1]:0);
+    else if(streq(c,"cat")){ if(ac>1) for(int i=1;i<ac;i++) cmd_cat(argv[i]); else put("cat: DATEI fehlt\n"); }
+    else if(streq(c,"mkdir")){ if(ac>1) for(int i=1;i<ac;i++) cmd_mkdir(argv[i]); else put("mkdir: VERZ fehlt\n"); }
+    else if(streq(c,"rmdir")){ if(ac>1) for(int i=1;i<ac;i++) cmd_rmdir(argv[i]); else put("rmdir: VERZ fehlt\n"); }
+    else if(streq(c,"rm")){ if(ac>1) for(int i=1;i<ac;i++) cmd_rm(argv[i]); else put("rm: DATEI fehlt\n"); }
+    else if(streq(c,"mv")){ if(ac>2) cmd_mv(argv[1],argv[2]); else put("mv: ALT NEU fehlt\n"); }
+    else if(streq(c,"cp")){ if(ac>2) cmd_cp(argv[1],argv[2]); else put("cp: QUELLE ZIEL fehlt\n"); }
+    else if(streq(c,"touch")){ if(ac>1) for(int i=1;i<ac;i++) cmd_touch(argv[i]); else put("touch: DATEI fehlt\n"); }
+    else if(streq(c,"head")){
+        int n=10,ai=1; if(ac>2&&streq(argv[1],"-n")){ n=atou(argv[2]); ai=3; }
+        if(ac>ai) cmd_head(argv[ai],n); else put("head: DATEI fehlt\n"); }
+    else if(streq(c,"wc")){ if(ac>1) cmd_wc(argv[1]); else put("wc: DATEI fehlt\n"); }
+    else if(streq(c,"grep")){ if(ac>2) cmd_grep(argv[1],argv[2]); else put("grep: MUSTER DATEI fehlt\n"); }
+    else if(streq(c,"hexdump")){ if(ac>1) cmd_hexdump(argv[1]); else put("hexdump: DATEI fehlt\n"); }
+    else if(streq(c,"df"))                  cmd_df(ac>1?argv[1]:0);
+    else if(streq(c,"date"))                cmd_date(ac>1?argv[1]:0);
+    else if(streq(c,"hostname"))            cmd_hostname();
+    else if(streq(c,"eth"))                 cmd_eth();
+    else if(streq(c,"netup"))               cmd_netup(ac>1?argv[1]:0);
+    else if(streq(c,"httpd"))               cmd_httpd();
+    else if(streq(c,"telnetd"))             cmd_telnetd();
+    else if(streq(c,"uname"))               cmd_uname();
+    else if(streq(c,"free"))                cmd_sysinfo(0);
+    else if(streq(c,"uptime"))              cmd_sysinfo(1);
+    else if(streq(c,"ps"))                  cmd_ps();
+    else if(streq(c,"pwd"))                 put("/\n");
+    else if(streq(c,"peek")){ if(ac>1) cmd_peek(argv[1], ac>2?atou(argv[2]):1); else put("peek: ADRESSE fehlt\n"); }
+    else if(streq(c,"poke")){ if(ac>2) cmd_poke(argv[1],argv[2]); else put("poke: ADRESSE WERT fehlt\n"); }
+    else if(streq(c,"mount"))               cmd_mount();
+    else if(streq(c,"umount"))              cmd_umount();
+    else if(streq(c,"sync"))                SC0(SYS_sync);
+    else if(streq(c,"sleep"))               sleep_s(ac>1?atou(argv[1]):1);
+    else if(streq(c,"clear"))               put("\033[2J\033[H");
+    else if(streq(c,"reboot")||streq(c,"poweroff")){
+        put("System faehrt herunter ...\n");
+        SC0(SYS_sync);
+        SC4(SYS_reboot,(long)0xfee1deadUL,(long)672274793UL,(long)0x4321fedcUL,0);
+        SC4(SYS_reboot,(long)0xfee1deadUL,(long)672274793UL,(long)0x01234567UL,0);
+    }
+    else if(streq(c,"exit"))                return 1;
+    else { put("nsh: "); put(c); put(": nicht gefunden (try 'help')\n"); }
+    return 0;
+}
+
 /* Eine Shell-Sitzung: laeuft bis 'exit' (= Abmelden) getippt wird. */
 static void shell_session(void){
     put("\n========================================\n");
@@ -694,60 +849,14 @@ static void shell_session(void){
             }
         }
         if(ac<=0){ if(sfd>=0){SC3(SYS_dup3,sfd,1,0);SC1(SYS_close,sfd);} if(rfd>=0)SC1(SYS_close,rfd); continue; }
-        char*c=argv[0];
 
-        if(streq(c,"help"))                     put(HELP);
-        else if(streq(c,"history")){ for(int i=0;i<g_hn;i++){ put("  "); putu((unsigned)(i+1)); put("  "); put(g_hist[i]); putc1('\n'); } }
-        else if(streq(c,"whoami"))              put(LOGIN_USER"\n");
-        else if(streq(c,"echo")){ for(int i=1;i<ac;i++){ put(argv[i]); if(i+1<ac) putc1(' '); } putc1('\n'); }
-        else if(streq(c,"ls"))                  cmd_ls(ac>1?argv[1]:0);
-        else if(streq(c,"cat")){ if(ac>1) for(int i=1;i<ac;i++) cmd_cat(argv[i]); else put("cat: DATEI fehlt\n"); }
-        else if(streq(c,"mkdir")){ if(ac>1) for(int i=1;i<ac;i++) cmd_mkdir(argv[i]); else put("mkdir: VERZ fehlt\n"); }
-        else if(streq(c,"rmdir")){ if(ac>1) for(int i=1;i<ac;i++) cmd_rmdir(argv[i]); else put("rmdir: VERZ fehlt\n"); }
-        else if(streq(c,"rm")){ if(ac>1) for(int i=1;i<ac;i++) cmd_rm(argv[i]); else put("rm: DATEI fehlt\n"); }
-        else if(streq(c,"mv")){ if(ac>2) cmd_mv(argv[1],argv[2]); else put("mv: ALT NEU fehlt\n"); }
-        else if(streq(c,"cp")){ if(ac>2) cmd_cp(argv[1],argv[2]); else put("cp: QUELLE ZIEL fehlt\n"); }
-        else if(streq(c,"touch")){ if(ac>1) for(int i=1;i<ac;i++) cmd_touch(argv[i]); else put("touch: DATEI fehlt\n"); }
-        else if(streq(c,"head")){
-            int n=10,ai=1; if(ac>2&&streq(argv[1],"-n")){ n=atou(argv[2]); ai=3; }
-            if(ac>ai) cmd_head(argv[ai],n); else put("head: DATEI fehlt\n"); }
-        else if(streq(c,"wc")){ if(ac>1) cmd_wc(argv[1]); else put("wc: DATEI fehlt\n"); }
-        else if(streq(c,"grep")){ if(ac>2) cmd_grep(argv[1],argv[2]); else put("grep: MUSTER DATEI fehlt\n"); }
-        else if(streq(c,"hexdump")){ if(ac>1) cmd_hexdump(argv[1]); else put("hexdump: DATEI fehlt\n"); }
-        else if(streq(c,"df"))                  cmd_df(ac>1?argv[1]:0);
-        else if(streq(c,"date"))                cmd_date(ac>1?argv[1]:0);
-        else if(streq(c,"hostname"))            cmd_hostname();
-        else if(streq(c,"eth"))                 cmd_eth();
-        else if(streq(c,"netup"))               cmd_netup(ac>1?argv[1]:0);
-        else if(streq(c,"httpd"))               cmd_httpd();
-        else if(streq(c,"uname"))               cmd_uname();
-        else if(streq(c,"free"))                cmd_sysinfo(0);
-        else if(streq(c,"uptime"))              cmd_sysinfo(1);
-        else if(streq(c,"ps"))                  cmd_ps();
-        else if(streq(c,"pwd"))                 put("/\n");
-        else if(streq(c,"peek")){ if(ac>1) cmd_peek(argv[1], ac>2?atou(argv[2]):1); else put("peek: ADRESSE fehlt\n"); }
-        else if(streq(c,"poke")){ if(ac>2) cmd_poke(argv[1],argv[2]); else put("poke: ADRESSE WERT fehlt\n"); }
-        else if(streq(c,"mount"))               cmd_mount();
-        else if(streq(c,"umount"))              cmd_umount();
-        else if(streq(c,"sync"))                SC0(SYS_sync);
-        else if(streq(c,"sleep"))               sleep_s(ac>1?atou(argv[1]):1);
-        else if(streq(c,"clear"))               put("\033[2J\033[H");
-        else if(streq(c,"reboot")||streq(c,"poweroff")){
-            put("System faehrt herunter ...\n");
-            SC0(SYS_sync);                       /* SD-Schreibpuffer sichern */
-            /* reboot(magic1, magic2, LINUX_REBOOT_CMD_POWER_OFF, 0) -> SBI SRST */
-            SC4(SYS_reboot,(long)0xfee1deadUL,(long)672274793UL,(long)0x4321fedcUL,0);
-            SC4(SYS_reboot,(long)0xfee1deadUL,(long)672274793UL,(long)0x01234567UL,0); /* sonst Restart */
-        }
-        else if(streq(c,"exit")){                /* -> zurueck zum Login */
-            if(sfd>=0){ SC3(SYS_dup3,sfd,1,0); SC1(SYS_close,sfd); } if(rfd>=0) SC1(SYS_close,rfd);
-            put("abgemeldet.\n"); return;
-        }
-        else { put("nsh: "); put(c); put(": nicht gefunden (try 'help')\n"); }
+        int done = exec_builtin(ac, argv);
 
         /* Umleitung aufheben: stdout wiederherstellen. */
         if(sfd>=0){ SC3(SYS_dup3,sfd,1,0); SC1(SYS_close,sfd); }
         if(rfd>=0) SC1(SYS_close,rfd);
+
+        if(done){ put("abgemeldet.\n"); return; }   /* 'exit' -> zurueck zum Login */
     }
 }
 
