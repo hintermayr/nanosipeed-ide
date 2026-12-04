@@ -480,11 +480,61 @@ und die Shell-Antwort zurück, alles durch `ssh_packet_send`/`ssh_packet_recv`
 verschlüsselt und integritätsgesichert. Das ist **reines Rahmen-Protokoll ohne neue
 Krypto** und reitet vollständig auf den bereits bewiesenen Schichten.
 
-Was zum fertigen Login damit noch bleibt, ist reine **Transport-Anbindung ohne Krypto**:
-genau diese Byte-Puffer über echte TCP-Sockets (W5500) schicken statt im Speicher – und
-zuletzt der Interop-Test gegen echtes OpenSSH. Das ist am Board dran.
+## SSHK.12 Der zusammengesetzte Server: eine Sitzung über eine echte Leitung
 
-## SSHK.12 Der ehrliche Fahrplan zum SSH-Login
+Die einzelnen Schichten zu Testzwecken nacheinander aufzurufen ist das eine – sie zu
+*einer durchlaufenden Server-Zustandsmaschine* zusammenzusetzen, die von der ersten bis
+zur letzten Zeile über **einen Byte-Kanal** spricht, das andere. Genau das ist
+[`ssh_server.c`](../linux/ssh_server.c): `ssh_server_run()` und der Gegen-Client
+`ssh_client_run()` fahren eine komplette Sitzung über eine **abstrakte Byte-Schnittstelle**
+(`ssh_io` mit zwei Callbacks `recv`/`send`):
+
+1. **Versionszeilen-Begrüßung** (RFC 4253 §4.2): beide Seiten senden `SSH-2.0-…\r\n` und
+   lesen die Gegenzeile – diese Kennungen gehen (ohne CRLF) als `V_C`/`V_S` in den
+   Exchange-Hash.
+2. **KEX-Phase in Klartextpaketen**: KEXINIT austauschen, `KEX_ECDH_INIT`/`REPLY`,
+   Hostschlüssel-Signatur – noch *unverschlüsselt*, denn die Sitzungsschlüssel stehen erst
+   danach fest.
+3. **`NEWKEYS`** schaltet beide Seiten auf die **verschlüsselte Paketschicht** um. Die
+   laufenden Sequenznummern je Richtung zählen über den Phasenübergang hinweg weiter –
+   genau wie es das Protokoll verlangt.
+4. **`ssh-userauth`**-Dienst + Public-Key-Authentifizierung, der Server prüft den
+   Nutzerschlüssel gegen seine Freigabeliste.
+5. **Kanal öffnen, Shell anfordern**, dann `CHANNEL_DATA` hin und her bis `exit`.
+
+Der einzige *neue* Baustein gegenüber SSHK.11 ist die **Ablaufsteuerung** selbst
+(Begrüßung, Klartext-Paketrahmen, Sequenznummern-Buchführung, der Umschaltpunkt bei
+`NEWKEYS`) – keine neue Krypto. Bewiesen wird das mit echten Bytes durch den Kernel: der
+Test [`ssh_server_test.c`](../linux/ssh_server_test.c) spannt ein `socketpair`, startet den
+**Server in einem Kindprozess** und den **Client im Elternprozess**, und lässt eine ganze
+Sitzung durchlaufen:
+
+```
+$ cc -O2 ssh_server_test.c && ./a.out
+== SSH-Server Ende-zu-Ende ueber socketpair ==
+  [OK]     Client beendet Sitzung sauber (rc=0)
+  [OK]     Server beendet Sitzung sauber (rc=0)
+  [OK]     Serverantwort stimmt (Shell-Echo)
+  [OK]     Fremder Nutzerschluessel: Client scheitert
+  [OK]     Server weist Authentifizierung ab
+  [OK]     Falscher Hostschluessel: Client bricht ab
+ALLE 6/6 Tests bestanden
+```
+
+Damit läuft die **gesamte SSH-Sitzung als ein Programm über einen echten Byte-Strom** –
+und genau das ist die Form, die später aufs Board wandert: `ssh_io` bekommt dort statt der
+Socket-`read`/`write` die **UART-** oder **W5500-Bytes**, die Zustandsmaschine bleibt
+Zeile für Zeile dieselbe. Die Negativfälle zeigen, dass die Sicherheit trägt: ein fremder
+Nutzerschlüssel wird abgewiesen, und ein nicht erwarteter Hostschlüssel (known-hosts-
+Mismatch) lässt den Client sofort abbrechen.
+
+Was zum fertigen Login damit noch bleibt, ist reine **Transport-Anbindung ohne Krypto**:
+diese zwei Callbacks am Board mit echten UART- bzw. W5500-Bytes füllen – und zuletzt der
+Interop-Test gegen echtes OpenSSH (dafür braucht es die strikte RFC-4253-Klartext-
+Polsterung inklusive Längenfeld; hier teilen der eigene Client und Server dieselbe
+AEAD-Polsterkonvention, was für die eigene Gegenstelle genügt). Das ist am Board dran.
+
+## SSHK.13 Der ehrliche Fahrplan zum SSH-Login
 
 Was jetzt steht, ist das Fundament; was noch fehlt, ist viel – und wird erst gebaut,
 wenn das Netz am Board (W5500, [Kapitel WIZL](#chap-WIZL-w5500-unter-linux)) real
@@ -504,7 +554,8 @@ läuft, damit jeder Schritt prüfbar ist:
 | SSH-Nachrichtenschicht (KEX) | ✅ fertig, getestet | KEXINIT/ECDH, voller In-Memory-Handschlag (siehe SSHK.11) |
 | Public-Key-Authentifizierung | ✅ fertig, getestet | USERAUTH publickey, ssh-ed25519, session-gebunden (SSHK.11) |
 | Kanal + Shell (Rahmen) | ✅ fertig, getestet | `SSH_MSG_CHANNEL_*`: open/confirm/shell/data, In-Memory Ende-zu-Ende (SSHK.11) |
-| SSH über echte TCP-Sockets | offen | Byte-Puffer über W5500 senden statt im Speicher (am Board) |
+| Zusammengesetzter Server + Client | ✅ fertig, getestet | ganze Sitzung über `ssh_io`-Byte-Kanal, Ende-zu-Ende über `socketpair` (SSHK.12) |
+| SSH über echte Leitung (UART/W5500) | offen | die zwei `ssh_io`-Callbacks am Board mit UART-/W5500-Bytes füllen |
 | OpenSSH-Interoperabilität | offen | Interop-Test gegen echten `ssh`-Client/-Server (am Board) |
 
 Der Zwischenschritt dahin ist bereits da: [`telnetd`](#chap-WIZL-w5500-unter-linux)
@@ -514,7 +565,8 @@ deren kryptografische Schichten sind ab jetzt alle gebaut und bewiesen – die e
 Primitive gegen offizielle Vektoren, die Transportschicht (Pakete, Schlüsselaustausch,
 Sitzungsschlüssel) gegen eine Referenz und als vollständiger In-Process-Handschlag.
 Offen ist nun kein Krypto-Baustein mehr, sondern allein die Verdrahtung mit der
-Außenwelt: eine Hardware-Entropiequelle für die privaten Skalare und der
-Nachrichtenaustausch über echte TCP-Sockets am Board (W5500) – Auth und
-Kanal-/Shell-Rahmen sind in-memory schon bewiesen, offen bleibt nur ihr Versand über die
-Leitung und die Interoperabilität mit echtem OpenSSH.
+Außenwelt: eine Hardware-Entropiequelle für die privaten Skalare und das Füllen der zwei
+`ssh_io`-Callbacks mit echten Bytes (UART oder W5500) am Board. Die komplette Sitzung – von
+der Begrüßung über Auth bis Shell – läuft als eine Zustandsmaschine (SSHK.12) schon über
+einen echten Byte-Strom; offen bleibt nur deren Anbindung an die Hardware-Leitung und die
+Interoperabilität mit echtem OpenSSH.
