@@ -457,6 +457,43 @@ Tab „Seriell-Monitor“: Gerät (`/dev/ttyUSBx`/`ttyACMx`) und Baudrate wähle
 **Verbinden**. Zeigt die UART-Ausgabe des Boards (intern `stty` + `cat`, ohne
 native Abhängigkeiten). Pin 69 ist die FPGA-Sendeleitung zur On-Board-USB-Brücke.
 
+### Datenspeicher (seriell)
+
+Unter dem Monitor überträgt das Plugin **„Datenspeicher (seriell)“** eine Datei
+vom PC über die serielle Schnittstelle. Ablauf: Ziel wählen, Datei wählen,
+Firmware/Emulator starten, **Senden**. Die IDE trennt den Monitor, wartet
+(optional) auf das Bereit-Byte `0x06` vom Board und schickt dann den Rahmen.
+Zwei Ziele:
+
+- **Emulator-RAM:** `0x7E` + 2-Byte-Länge (LE) + Daten in den virtuellen Speicher
+  des emulierten Rechners (CPC/Apple II laden so ihr Programm/ROM). Fertige
+  Beispielprogramme zum Hochladen liegen in `examples/` (siehe `examples/README.md`).
+- **SD-Karte:** `0x7E` + Namenslänge + Name (8.3) + 4-Byte-Länge (LE) + Daten;
+  das Board (Firmware **„Seriell → SD-Karte“**) legt die Datei per FAT ab und
+  antwortet mit `0x06` (ok) / `0x15` (Fehler).
+
+Ist der Emulator schon im Lade-Warten, kann „auf Bereit-Byte warten“ abgeschaltet
+werden (dann sendet die IDE sofort). Details zu den Emulatoren, zum HDMI-Grafik-
+ausgang und zur PS/2-Maus siehe `RETRO.md`.
+
+### Tastatur in den Emulatoren
+
+Alle vier emulierten Rechner (ZX80, C64, CPC, Apple II) nehmen die **PS/2-Tastatur**
+entgegen – jeweils über die **echte Tastatur-Schnittstelle der Originalmaschine**
+(ZX80/ZX81-Matrix, C64-CIA1, CPC-PSG/PPI, Apple-II-`$C000`), sodass eingespielte
+Original-ROMs ohne Änderung funktionieren. Die eingebauten Demos zeigen das
+Getippte sofort auf dem Bild. Verdrahtung wie bei der Maus (CLK/DATA + 3,3 V +
+GND); auf `soc_hdmi` an Pin 71/72, auf `soc_gfx` liegt die Tastatur an Pin 73/74.
+Details siehe `RETRO.md`.
+
+### SoC-Typ (HDMI/Grafik aus der IDE bauen)
+
+Im Tab „RISC-V“ bestimmt die gewählte Firmware automatisch den **SoC-Typ**:
+*Generisch* (LED/UART/SD, RAM einstellbar), *HDMI-Text* (Terminal/ZX80/C64) oder
+*HDMI-Grafik* (CPC/Apple II/Maus). „SoC bauen“ bündelt dann die passenden Module,
+Pins und Init-Daten – Emulatoren, Maus und HDMI lassen sich so direkt bauen und
+flashen.
+
 ---
 
 ## 19. Projektstruktur

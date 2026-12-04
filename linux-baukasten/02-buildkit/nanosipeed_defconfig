@@ -1,0 +1,38 @@
+# Buildroot-Start-Defconfig für ein minimales RV32-Linux auf dem Tang Nano 20K
+# (VexRiscv-SoC, Variante 03-vexriscv). STARTPUNKT – an deinen SoC anpassen.
+#
+# Ziel: 32-Bit-RISC-V mit MMU (rv32ima + Sv32), musl, winziges BusyBox-Rootfs,
+# passend für wenige MB RAM. 8 MB SDRAM des Boards sind sehr knapp – Rootfs so
+# klein wie möglich halten (BusyBox-only, initramfs im Kernel).
+
+# --- Architektur ---
+BR2_riscv=y
+BR2_RISCV_32=y
+BR2_riscv_custom=y
+BR2_RISCV_ISA_CUSTOM_RVM=y
+BR2_RISCV_ISA_CUSTOM_RVA=y
+BR2_RISCV_ISA_CUSTOM_RVC=y
+BR2_RISCV_ABI_ILP32D=n
+BR2_RISCV_ABI_ILP32=y
+
+# --- Toolchain (klein) ---
+BR2_TOOLCHAIN_BUILDROOT_MUSL=y
+BR2_TOOLCHAIN_BUILDROOT_CXX=n
+
+# --- Kernel ---
+BR2_LINUX_KERNEL=y
+BR2_LINUX_KERNEL_CUSTOM_VERSION=y
+BR2_LINUX_KERNEL_CUSTOM_VERSION_VALUE="6.6.52"
+# Eigenes Kernel-Defconfig/Fragment + Device Tree des SoC:
+BR2_LINUX_KERNEL_USE_ARCH_DEFAULT_CONFIG=y
+BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES="board/nanosipeed/linux-fragment.config"
+BR2_LINUX_KERNEL_DTS_SUPPORT=y
+BR2_LINUX_KERNEL_CUSTOM_DTS_PATH="board/nanosipeed/nanosipeed.dts"
+BR2_LINUX_KERNEL_IMAGE=y
+
+# --- Rootfs: minimal, als initramfs in den Kernel eingebettet ---
+BR2_TARGET_ROOTFS_CPIO=y
+BR2_TARGET_ROOTFS_CPIO_GZIP=y
+BR2_ROOTFS_DEVICE_CREATION_DYNAMIC_DEVTMPFS=y
+# BusyBox als init – nichts weiter, um RAM/Flash zu sparen.
+BR2_INIT_BUSYBOX=y

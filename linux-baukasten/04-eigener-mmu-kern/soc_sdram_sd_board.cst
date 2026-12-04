@@ -1,0 +1,53 @@
+// Constraints Tang Nano 20K (GW2AR-18C) fuer soc_sdram_sd_board (SDRAM + SD).
+// SDRAM-Ports (O_sdram_*, IO_sdram_dq) sind magische Namen -> KEINE Constraints.
+IO_LOC "clk27" 4;
+IO_PORT "clk27" IO_TYPE=LVCMOS33;
+IO_LOC "uart_tx_pin" 69;
+IO_PORT "uart_tx_pin" IO_TYPE=LVCMOS33;
+IO_LOC "uart_rx_pin" 70;
+IO_PORT "uart_rx_pin" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC "led[0]" 15;
+IO_LOC "led[1]" 16;
+IO_LOC "led[2]" 17;
+IO_LOC "led[3]" 18;
+IO_LOC "led[4]" 19;
+IO_LOC "led[5]" 20;
+IO_PORT "led[0]" IO_TYPE=LVCMOS33;
+IO_PORT "led[1]" IO_TYPE=LVCMOS33;
+IO_PORT "led[2]" IO_TYPE=LVCMOS33;
+IO_PORT "led[3]" IO_TYPE=LVCMOS33;
+IO_PORT "led[4]" IO_TYPE=LVCMOS33;
+IO_PORT "led[5]" IO_TYPE=LVCMOS33;
+// microSD (SPI-Modus) laut Schaltplan:
+IO_LOC "sdc_sck"  83;
+IO_PORT "sdc_sck"  IO_TYPE=LVCMOS33;
+IO_LOC "sdc_mosi" 82;
+IO_PORT "sdc_mosi" IO_TYPE=LVCMOS33;
+IO_LOC "sdc_miso" 84;
+IO_PORT "sdc_miso" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC "sdc_cs"   81;
+IO_PORT "sdc_cs"   IO_TYPE=LVCMOS33;
+// HDMI/DVI-Ausgang (TMDS als True-LVDS-Paare p,n; Reihenfolge Takt, D0=Blau,
+// D1=Gruen, D2=Rot) – identisch zur hdmi.cst des HDMI-Testbilds.
+IO_LOC "tmds_clk_p" 33,34;
+IO_LOC "tmds_d0_p"  35,36;
+IO_LOC "tmds_d1_p"  37,38;
+IO_LOC "tmds_d2_p"  39,40;
+// PS/2-Tastatur: CLK=Pin 73 (IOT40A), DATA=Pin 74 (IOT34B). Open-Drain mit
+// internem Pull-Up (PS/2 ist 5V-tolerant-ublich; hier 3,3V-Bank, viele
+// Tastaturen laufen damit; sonst externer Level-Shifter/Pull-Up an 5V).
+IO_LOC "ps2_clk"  73;
+IO_PORT "ps2_clk"  IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC "ps2_data" 74;
+IO_PORT "ps2_data" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+// Ethernet WIZnet W5500 (SPI Modus 0). Freie Header-GPIO, NICHT im microSD-
+// Bereich (80-85) - daher 76/77 statt der urspruenglich erwogenen 85/86.
+// MISO mit Pull-Up (W5500 treibt aktiv, Pull-Up haelt Leerlauf definiert).
+IO_LOC "eth_sck"  76;
+IO_PORT "eth_sck"  IO_TYPE=LVCMOS33;
+IO_LOC "eth_mosi" 77;
+IO_PORT "eth_mosi" IO_TYPE=LVCMOS33;
+IO_LOC "eth_miso" 48;
+IO_PORT "eth_miso" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC "eth_cs"   49;
+IO_PORT "eth_cs"   IO_TYPE=LVCMOS33;

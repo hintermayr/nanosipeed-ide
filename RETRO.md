@@ -53,7 +53,61 @@ Ein Gerüst mit:
 
 ---
 
-## PS/2-Tastatur / -Maus (`src/cores/ps2_rx.v`)
+## Virtueller Datenspeicher für die Emulatoren (seriell + SD)
+
+Die Emulatoren können ihr Programm/ROM aus einem **virtuellen Datenspeicher**
+laden – so spielst du echte ROMs ein, ohne neu zu kompilieren. Zwei Wege:
+
+- **Seriell (USB-UART):** Protokoll – das Gerät sendet `0x06` („bereit"), dann
+  sendet der Host `0x7E` (Sync) + **2-Byte-Länge (LE)** + die Bytes. Die Firmware
+  lädt sie in den ROM-Bereich. Funktionen: `stor_load_serial`/`stor_save_serial`.
+- **SD-Karte (FAT):** lädt/speichert eine Datei über das FAT-Dateisystem
+  (`stor_load_sd(name,...)`/`stor_save_sd`), nutzt den SD-Blockcontroller.
+
+Umgesetzt in der **CPC-Firmware** (`soc_gfx`): beim Start lädt sie das
+Z80-Programm erst seriell, dann von SD (`CPC.ROM`), sonst das eingebaute Demo.
+Der Z80-ROM-Bereich (`z80rombuf`) ist dafür beschreibbar. **Ebenso der Apple II:**
+der 6502-Kern (M6502_C) wurde auf einen beschreibbaren ROM-Puffer `m6502rombuf`
+(0xE000, 8 KiB) umgebaut; `fwApple2` lädt erst seriell, dann von SD (`APPLE2.ROM`),
+sonst Demo. C64 nutzt denselben Puffer (eigenes Programm). So laden **beide
+Grafik-Emulatoren** (CPC/Z80 und Apple II/6502) ihr Programm aus dem Datenspeicher.
+**Auch die Text-Emulatoren** ZX80 (Z80) und C64 (6502) auf `soc_hdmi` laden jetzt
+**seriell** (soc_hdmi hat keinen SD-Slot): Bereit-Byte 0x06 → `0x7E` + Länge +
+Bytes in den jeweiligen ROM-Puffer (`z80rombuf` bzw. `m6502rombuf`); kommt nichts
+(Timeout), läuft das eingebaute Demo. Damit laden **alle vier emulierten Rechner**
+(ZX80, C64, CPC, Apple II) ihr Programm aus dem Datenspeicher. Verifiziert: ein über die serielle Schnittstelle geladenes
+Z80-Programm läuft im Emulator und zeichnet aufs HDMI (Framebuffer = gesendetes
+Muster, nicht das Demo). Der Grafik-SoC hat dafür zusätzlich den SD-Controller
+(Pins 81–84); Vollbau 3718 LUT4, 32 BSRAM.
+
+**IDE-Plugin „Datenspeicher (seriell)"** (Seriell-Monitor-Tab): Datei wählen
+(`.bin/.rom/.prg/.z80/.com/.dat`), Ziel wählen, „Senden" – die IDE trennt den
+Monitor, wartet (optional) auf das Bereit-Byte 0x06 und schickt dann den Rahmen.
+Zwei Ziele:
+- **Emulator-RAM:** `0x7E` + 2-Byte-Länge (LE) + Daten in den virtuellen
+  Emulatorspeicher (CPC/Apple II). Keine Rückmeldung.
+- **SD-Karte:** `0x7E` + 1-Byte-Namenslänge + Name (8.3) + 4-Byte-Länge (LE) +
+  Daten; das Board antwortet mit 0x06 (ok) / 0x15 (Fehler).
+
+Umgesetzt in `storageUpload({mode})` (`src/main/toolchain.js`, IPC
+`storage:upload`/`storage:pickFile`), UI im Seriell-Tab (`index.html`/`app.js`).
+
+### Seriell → SD-Karte (Firmware `ser2sd`)
+
+Die Firmware **„Seriell → SD-Karte"** (`fwSer2Sd` in `soc.js`, SoC = generisches
+`soc_top` mit SD) empfängt Dateien vom PC und legt sie per FAT auf der SD-Karte
+ab: Bereit-Byte 0x06 → Rahmen (Sync + Name + 4-Byte-Länge + Daten, max. 16 KiB)
+→ `fat_create`/`fat_write` → Status 0x06/0x15. Läuft in einer Schleife (mehrere
+Dateien nacheinander). Dafür hat der generische SoC jetzt einen **UART-Empfänger**
+(`uart_rx.v`, memory-mapped 0x02000014, Status-Bit1 = Byte da; Pin 70). RAM auf
+≥ 12288 Wörter (48 KiB) stellen. **Verifiziert:** SoC+UART-RX synthetisiert+P&R
+(3834 LUT4, 24 BSRAM, 117 MHz); serieller Empfangspfad end-to-end im SoC-Sim
+(Rahmen TEST.BIN → Firmware echot `Empfangen: TEST.BIN len=0004 d0=DE`); der
+FAT-Schreibpfad ist bereits host-verifiziert (gegen echte mkfs.vfat-Images).
+
+---
+
+## PS/2-Tastatur / -Maus (`src/cores/ps2_rx.v` / `ps2_host.v`)
 
 Eingabe über **PS/2** (als realistischer Ersatz für USB – der Tang Nano 20K hat
 keinen USB-Host). `ps2_rx.v` empfängt den PS/2-Rahmen (Start, 8 Datenbits
@@ -69,9 +123,91 @@ und liefert das Byte + `valid`. Für Tastatur UND Maus (beide senden PS/2-Frames
   (Bit8 = Scancode vorhanden, [7:0] = Scancode; Lesen leert).
 - Verifiziert: Scancode-Dekodierung (0x1C/0xF0-Break), End-to-End im SoC
   (Taste 'H' erscheint auf dem Bildschirm), **auf dem Board geflasht**.
-- **Maus:** `ps2_rx.v` empfängt auch Maus-Pakete (3 Byte). Die Maus braucht
-  zusätzlich eine **bidirektionale Initialisierung** (Host→Gerät: Reset 0xFF,
-  Enable 0xF4) – dafür ist noch ein PS/2-Sender (`ps2_tx`) nötig.
+- **Maus (fertig):** über den bidirektionalen `ps2_host.v` (Senden + Empfangen).
+  Im Grafik-SoC `soc_gfx` integriert: memory-mapped Maus-RX 0x02000018 (bit8=da,
+  [7:0]=Byte) + Maus-TX 0x0200001C (schreiben=senden, bit0=busy). Die Firmware
+  **„PS/2-Maus → HDMI-Grafik"** (`fwMaus` in `soc.js`) initialisiert die Maus
+  (Reset 0xFF → 0xFA/0xAA/0x00, Enable 0xF4 → 0xFA), dekodiert die 3-Byte-
+  Bewegungspakete (Vorzeichen-Bits, dx/dy) und steuert einen **Hardware-Mauszeiger**.
+- **Hardware-Mauszeiger** in `gfx_gen.v`: weißer 8×8-Pfeil (eigene Form), per
+  `cur_en`/`cur_x`/`cur_y` eingeblendet, memory-mapped 0x02000030/34/38. Linke
+  Maustaste stempelt einen gelben Block in den Framebuffer; Tasten liegen auf den
+  LEDs. Verdrahtung wie Tastatur (CLK→71, DATA→72, 3,3 V, GND).
+- **Verifiziert:** Mauszeiger-Overlay isoliert (cur_en=1 → 140 weiße Pixel =
+  8×8-Pfeil 2× skaliert, cur_en=0 → 0, Gegenprobe); PS/2-Maus end-to-end im
+  SoC-Sim mit Gerätemodell (Init-Handshake + Bewegungspakete → Zeiger bewegt sich);
+  `soc_gfx` mit Maus synthetisiert+P&R (3960 LUT4, 32 BSRAM, ~88 MHz).
+
+### Maus UND Tastatur gleichzeitig (`fwMausTastatur`)
+
+Der Grafik-SoC hat **beide** PS/2-Geräte gleichzeitig: die **Maus** am
+bidirektionalen `ps2_host` (Pins 71/72), die **Tastatur** an einem eigenen
+`ps2_rx` (Pins **73/74**, memory-mapped 0x02000040). Die Firmware
+**„PS/2-Maus + Tastatur → HDMI-Grafik"** bewegt mit der Maus den Hardware-Zeiger
+und schreibt getippte Zeichen über einen **eigenen 8×8-Font** direkt in den
+Framebuffer (byteausgerichtet, ohne Read-Modify-Write) plus UART-Echo; die linke
+Maustaste stempelt weiter einen Block. **Verifiziert:** simultan im SoC-Sim
+(Maus bewegt den Zeiger *und* Taste 'A' wird empfangen+angezeigt); `soc_gfx` mit
+Maus+Tastatur synthetisiert+P&R (4016 LUT4, 32 BSRAM, ~93 MHz).
+
+> Sim-Hinweis: `fb_fill` (16000 Framebuffer-Schreibzugriffe beim Start) dauert in
+> der Simulation ~288k Takte; eine Testbench muss darauf warten (z. B. bis sich
+> der Zeiger bewegt), bevor sie Tastatur-/Maus-Ereignisse einspeist.
+
+---
+
+## Tastatureingabe IN die Emulatoren (ZX80 / C64 / CPC / Apple II)
+
+Die PS/2-Tastatur geht nicht nur an die Firmware, sondern **in die emulierte
+CPU**: jeder Rechner liest sie über die **authentische Tastatur-Hardware seiner
+Originalmaschine**, damit später eingespielte Original-ROMs ohne Patch
+funktionieren. Zusätzlich gibt es einen **Komfort-ASCII-Port** für die
+eingebauten Tipp-Demos. Dafür laufen die Emulatoren jetzt **durchgehend**
+(Tastatur abfragen → CPU-Scheibe ausführen → Bild aktualisieren) statt einmalig
+durchzulaufen und einzufrieren.
+
+Gemeinsame Schicht `kbdLayer(addr)` in `soc.js`: liest den PS/2-Scancode-Port
+der SoC-Variante (`soc_hdmi` 0x02000018, `soc_gfx` 0x02000040), erzeugt
+Make-/Break-Ereignisse (behandelt die Präfixe `F0` Break und `E0` Extended) und
+führt eine Scancode→ASCII-Tabelle (Satz 2, Großbuchstaben). Der Z80-Kern
+(`Z80_C`) ruft echte `z80_in`/`z80_out` auf (`IN A,(n)` mit A auf A8..A15,
+`ED`-`IN/OUT r,(C)`); der 6502-Kern (`M6502_C`) hat IO-Hooks `mach_rd`/`mach_wr`.
+
+| Rechner | Authentische Tastatur-Schnittstelle | Komfort-Port (Demo) |
+|---------|-------------------------------------|---------------------|
+| **ZX80** (Z80) | ZX80/ZX81-Matrix: `IN A,(0xFE)`, Halbzeilen-Auswahl über A8..A15, Bit=0 gedrückt | `IN A,(0x1F)` → ASCII |
+| **C64** (6502) | CIA1-Matrix: `$DC00` Zeilenauswahl (aktiv-low) / `$DC01` Spalten lesen (0=gedrückt) | `$DF00` → ASCII |
+| **CPC** (Z80) | PSG-Register 14 über PPI-Port-C (Zeilenauswahl Bits 0–3, PSG-Steuerung Bits 6/7) | `IN A,(0x1F)` → ASCII |
+| **Apple II** (6502) | `$C000` (Bit7 = Taste bereit + 7-Bit-ASCII), `$C010` (Strobe löschen) | – (`$C000` ist schon ASCII) |
+
+Die eingebauten Demos sind kleine CPU-Programme, die den Komfort-Port lesen und
+die getippten Zeichen in den Bildspeicher schreiben – auf den Text-SoCs (ZX80,
+C64) direkt, auf den Grafik-SoCs (CPC, Apple II) über den gemeinsamen 8×8-Font
+(`GFXFONT_C`, `draw_char`). So erscheint Getipptes sofort auf dem Bild. Nur
+Großbuchstaben, Ziffern, Leertaste, Enter und Punkt sind gemappt (Shift,
+Cursor- und Sondertasten sind bewusst minimal gehalten).
+
+**Build (zwei wichtige Korrekturen, von der RTL-Sim aufgedeckt):**
+- `start.S` **nullt jetzt den `.bss`** vor `main()` (`_sbss`/`_ebss` aus dem
+  Linker-Script). `firmware.hex` deckt nur die geladenen Abschnitte ab – ohne
+  dieses Nullen wären uninitialisierte C-Globals (hier der Tastaturzustand
+  `kb_brk`/`ascii_last`) undefiniert; ein Make-Code wurde dann fälschlich als
+  Break gewertet. (Die Firmwares nullen ihre Arrays weiterhin explizit, wo ein
+  anderer Startwert als 0 gebraucht wird, z. B. Matrix = 0xFF.)
+- Übersetzung mit `-ffunction-sections -fdata-sections -Wl,--gc-sections`
+  (ungenutzte Laufzeithelfer wie `__udivsi3` fallen weg); zusätzlich nutzt der
+  C64 nur **8 KiB** Arbeitsspeicher (Makro `M6502_RAM`), damit auf dem 32-KiB-
+  `soc_hdmi` neben Code+Daten genügend **Stack** bleibt – sonst lief der
+  Emulator-Aufrufkeller in den Tastaturzustand. Der Apple II auf dem 48-KiB-
+  `soc_gfx` behält 16 KiB.
+
+**Verifiziert:** Host-Unit-Tests aller vier Tastaturpfade (Echo-Demo tippt
+sichtbar `HI 42` / `APPLE` / `VATER` / `CPC`, und die authentische Matrix-/
+Port-Semantik ist geprüft – z. B. C64 „H" auf Zeile 3/Spalte 5, Apple-II-Strobe
+nach `$C010`); RISC-V-Build aller 14 Firmwares passt in den jeweiligen SoC-RAM.
+C64 zusätzlich auf **RTL-Ebene** (SoC-Sim `soc_hdmi` mit `ps2_rx`): ein per
+PS/2 getipptes 'X' erscheint über CPU-Emulator im Zeichen-RAM. Noch keine
+PS/2-Tastatur-Hardware beim Nutzer → nur Sim/Host, nicht auf dem Board getestet.
 
 ---
 

@@ -100,7 +100,7 @@
             </ul>
 
             <h3>4. RISC-V-Prozessor (Tab „RISC-V“)</h3>
-            <p>Baut einen kompletten RV32I-SoC (PicoRV32) mit Firmware in C. Peripherie (memory-mapped): <code>0x02000000</code> GPIO-Out, <code>…04</code> GPIO-In, <code>…08/…0C</code> UART TX/Status, <code>…10</code> Timer, <code>0x02000020–2C</code> SD-Karte (SD_CTRL/SD_BLK/SD_DATA/SD_IDX). Firmware wählen oder C frei schreiben, bauen, flashen.</p>
+            <p>Baut einen kompletten RV32I-SoC (PicoRV32) mit Firmware in C. Peripherie (memory-mapped): <code>0x02000000</code> GPIO-Out, <code>…04</code> GPIO-In, <code>…08/…0C</code> UART TX/Status, <code>…10</code> Timer, <code>0x02000020–2C</code> SD-Karte (SD_CTRL/SD_BLK/SD_DATA/SD_IDX). Firmware wählen oder C frei schreiben, bauen, flashen. Der <b>SoC-Typ</b> wird automatisch aus der Firmware bestimmt: <i>Generisch</i> (LED/UART/SD), <i>HDMI-Text</i> (Terminal/ZX80/C64) oder <i>HDMI-Grafik</i> (CPC/Apple&nbsp;II/Maus) – „SoC bauen“ bündelt dann die passenden Module, Pins und Init-Daten.</p>
 
             <h3>5. Mikrocontroller PIC8 / PIC16</h3>
             <p>Eigene MCU-Kerne mit <b>eingebautem Assembler</b> – kein externes Werkzeug nötig. Der <b>PIC16</b> (Tab „MCU16“) hat umfangreiche Peripherie:</p>
@@ -169,6 +169,7 @@
               <label>RAM-Wörter <input id="soc-words" type="number" value="4096" style="width:80px" /></label>
               <button id="btn-fw-build">Firmware compilieren</button>
               <button id="btn-soc-build" class="accent">⚙ SoC bauen</button>
+              <span id="soc-variant" class="hint" title="wird automatisch aus der gewählten Firmware bestimmt"></span>
               <label>Sim-Zyklen <input id="soc-sim-cycles" type="number" value="20000" style="width:80px" /></label>
               <button id="btn-soc-sim">▶ SoC simulieren</button>
               <button id="btn-soc-show">Verilog zeigen</button>
@@ -268,6 +269,36 @@
               <button id="serial-clear">Leeren</button>
             </div>
             <pre id="serial-out"></pre>
+
+            <h4 style="margin:14px 0 4px">Datenspeicher (seriell)</h4>
+            <p class="hint">Überträgt ein Programm/ROM/Datei über die serielle Schnittstelle.
+              <b>Ziel „Emulator-RAM“:</b> direkt in den virtuellen Speicher des emulierten
+              Rechners (CPC, Apple&nbsp;II …). <b>Ziel „SD-Karte“:</b> als Datei auf die
+              SD-Karte (Firmware „Seriell → SD-Karte“ flashen). Ablauf: Ziel + Datei
+              wählen, Firmware/Emulator starten, „Senden“. Das Board meldet sich mit dem
+              Bereit-Byte&nbsp;0x06, dann überträgt die IDE den Rahmen.</p>
+            <div class="row">
+              <label>Ziel
+                <select id="storage-target">
+                  <option value="emu">Emulator-RAM (CPC/Apple II)</option>
+                  <option value="sd">SD-Karte (Datei)</option>
+                </select>
+              </label>
+              <label id="storage-namewrap" style="display:none">Dateiname
+                <input id="storage-sdname" type="text" value="PROG.BIN" maxlength="12" style="width:110px" />
+              </label>
+            </div>
+            <div class="row">
+              <button id="storage-file">📄 Datei wählen …</button>
+              <span id="storage-filename" class="muted">keine Datei</span>
+            </div>
+            <div class="row">
+              <label title="erst auf das Bereit-Byte 0x06 warten (empfohlen)">
+                <input id="storage-wait" type="checkbox" checked /> auf Bereit-Byte warten
+              </label>
+              <button id="storage-send" class="accent">▶ Senden</button>
+              <span id="storage-status" class="muted"></span>
+            </div>
           </div>
         </div>
       </div>
@@ -303,7 +334,8 @@
         <tr><td class="k">Pfeiltasten</td><td>Auswahl verschieben (Umschalt = 1&nbsp;px)</td></tr>
         <tr><td class="k">Umschalt&nbsp;+&nbsp;Klick</td><td>Mehrfachauswahl</td></tr>
         <tr><td class="k">Ziehen (leer)</td><td>Auswahl-Rahmen aufziehen</td></tr>
-        <tr><td class="k">Strg&nbsp;+&nbsp;Mausrad</td><td>Zeichenfläche zoomen</td></tr>
+        <tr><td class="k">Mausrad</td><td>Auf den Mauszeiger zoomen (Zoommittelpunkt = Cursor)</td></tr>
+        <tr><td class="k">Umschalt&nbsp;+&nbsp;Mausrad</td><td>Zeichenfläche scrollen (nicht zoomen)</td></tr>
         <tr><td class="k">Mittlere Maustaste</td><td>Zeichenfläche schwenken</td></tr>
         <tr><td class="k">Rechtsklick</td><td>Kontextmenü</td></tr>
         <tr><td class="k">Ausgang → Eingang ziehen</td><td>Draht verbinden</td></tr>

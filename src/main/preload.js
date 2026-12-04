@@ -28,6 +28,8 @@ contextBridge.exposeInMainWorld('api', {
   startSerial: (payload) => ipcRenderer.invoke('serial:start', payload),
   stopSerial: () => ipcRenderer.invoke('serial:stop'),
   uploadMcu: (payload) => ipcRenderer.invoke('mcu:upload', payload),
+  pickStorageFile: () => ipcRenderer.invoke('storage:pickFile'),
+  storageUpload: (payload) => ipcRenderer.invoke('storage:upload', payload),
   onLog: (cb) => ipcRenderer.on('log', (_e, line) => cb(line)),
   onSerial: (cb) => ipcRenderer.on('serial', (_e, data) => cb(data)),
   onSerialEnd: (cb) => ipcRenderer.on('serial:end', () => cb()),

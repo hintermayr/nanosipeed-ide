@@ -139,24 +139,64 @@ ipcMain.handle('firmware:build', async (_e, { cSource, startS, linker }) => {
   }
 });
 
-ipcMain.handle('soc:build', async (_e, { socVerilog, cst, firmwareHex }) => {
+// Liest eine Core-Datei aus src/cores.
+function coreFile(name) {
+  return { name, content: fs.readFileSync(path.join(__dirname, '..', 'cores', name), 'utf8') };
+}
+// Dateibündel, Top-Modul, CST und Init-Hex je SoC-Variante.
+function socBundle(variant, firmwareHex) {
+  if (variant === 'hdmi') {
+    const core = ['picorv32.v', 'soc_hdmi.v', 'soc_hdmi_core.v', 'text_gen.v',
+      'tmds_encoder.v', 'oser10x.v', 'uart_tx.v', 'uart_rx.v', 'ps2_rx.v'].map(coreFile);
+    const font = fs.readFileSync(path.join(__dirname, '..', 'cores', 'font.hex'), 'utf8');
+    const screen = fs.readFileSync(path.join(__dirname, '..', 'cores', 'screen.hex'), 'utf8');
+    return {
+      files: core, top: 'soc_hdmi',
+      cst: fs.readFileSync(path.join(__dirname, '..', 'cores', 'soc_hdmi.cst'), 'utf8'),
+      extra: [
+        { name: 'firmware.hex', content: firmwareHex || '' },
+        { name: 'font.hex', content: font },
+        { name: 'screen.hex', content: screen },
+      ],
+    };
+  }
+  if (variant === 'gfx') {
+    const core = ['picorv32.v', 'soc_gfx.v', 'soc_gfx_core.v', 'gfx_gen.v', 'sd_spi.v',
+      'ps2_host.v', 'ps2_rx.v', 'uart_tx.v', 'uart_rx.v', 'tmds_encoder.v', 'oser10x.v'].map(coreFile);
+    // leerer Framebuffer (16384 Byte als $readmemh-Hex)
+    const fb = Array(16384).fill('00').join('\n') + '\n';
+    return {
+      files: core, top: 'soc_gfx',
+      cst: fs.readFileSync(path.join(__dirname, '..', 'cores', 'soc_gfx.cst'), 'utf8'),
+      extra: [
+        { name: 'firmware.hex', content: firmwareHex || '' },
+        { name: 'fb.hex', content: fb },
+      ],
+    };
+  }
+  return null; // generic wird separat behandelt
+}
+
+ipcMain.handle('soc:build', async (_e, { variant, socVerilog, cst, firmwareHex }) => {
   try {
-    const corePath = path.join(__dirname, '..', 'cores', 'picorv32.v');
-    const core = fs.readFileSync(corePath, 'utf8');
-    const sdSoc = fs.readFileSync(path.join(__dirname, '..', 'cores', 'sd_spi.v'), 'utf8');
-    const fsFile = await toolchain.build(
-      {
-        dir: buildDir(),
+    let bundle;
+    if (variant === 'hdmi' || variant === 'gfx') {
+      bundle = socBundle(variant, firmwareHex);
+    } else {
+      bundle = {
         files: [
-          { name: 'picorv32.v', content: core },
+          coreFile('picorv32.v'),
           { name: 'soc.v', content: socVerilog },
-          { name: 'sd_spi.v', content: sdSoc },
+          coreFile('sd_spi.v'),
+          coreFile('uart_rx.v'),
         ],
-        extra: [{ name: 'firmware.hex', content: firmwareHex || '' }],
         top: 'soc_top',
         cst,
-        toolchainPath: config.toolchainPath,
-      },
+        extra: [{ name: 'firmware.hex', content: firmwareHex || '' }],
+      };
+    }
+    const fsFile = await toolchain.build(
+      { dir: buildDir(), ...bundle, toolchainPath: config.toolchainPath },
       log
     );
     return { ok: true, fsFile };
@@ -342,6 +382,7 @@ ipcMain.handle('soc:sim', async (_e, { socVerilog, testbench, firmwareHex }) => 
     const core = fs.readFileSync(corePath, 'utf8');
     const sdSoc = fs.readFileSync(path.join(__dirname, '..', 'cores', 'sd_spi.v'), 'utf8');
     const sdmSoc = fs.readFileSync(path.join(__dirname, '..', 'cores', 'sd_model.v'), 'utf8');
+    const urxSoc = fs.readFileSync(path.join(__dirname, '..', 'cores', 'uart_rx.v'), 'utf8');
     const vcd = await toolchain.simulateFiles(
       {
         dir: buildDir(),
@@ -350,6 +391,7 @@ ipcMain.handle('soc:sim', async (_e, { socVerilog, testbench, firmwareHex }) => 
           { name: 'soc.v', content: socVerilog },
           { name: 'sd_spi.v', content: sdSoc },
           { name: 'sd_model.v', content: sdmSoc },
+          { name: 'uart_rx.v', content: urxSoc },
           { name: 'tb.v', content: testbench },
         ],
         extra: [{ name: 'firmware.hex', content: firmwareHex || '' }],
@@ -399,6 +441,33 @@ ipcMain.handle('mcu:upload', async (_e, { device, programHex }) => {
     return { ok: true };
   } catch (err) {
     log(`\n✗ Upload-Fehler: ${err.message}\n`);
+    return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.handle('storage:pickFile', async () => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: 'Programm für den Emulator-Speicher wählen',
+    properties: ['openFile'],
+    filters: [
+      { name: 'Emulator-Programme', extensions: ['bin', 'rom', 'prg', 'z80', 'com', 'dat'] },
+      { name: 'Alle Dateien', extensions: ['*'] },
+    ],
+  });
+  if (res.canceled || !res.filePaths[0]) return { ok: false };
+  const p = res.filePaths[0];
+  let size = 0;
+  try { size = fs.statSync(p).size; } catch (_) {}
+  return { ok: true, path: p, name: path.basename(p), size };
+});
+
+ipcMain.handle('storage:upload', async (_e, payload) => {
+  try {
+    const r = await toolchain.storageUpload(payload, log);
+    log(`\n✓ Emulator-Speicher: ${r.bytes} Byte übertragen.\n`);
+    return { ok: true, bytes: r.bytes };
+  } catch (err) {
+    log(`\n✗ Speicher-Upload-Fehler: ${err.message}\n`);
     return { ok: false, error: err.message };
   }
 });

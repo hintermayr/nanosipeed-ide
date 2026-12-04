@@ -17,6 +17,10 @@ module gfx_gen (
     input  wire        we,
     input  wire [13:0] waddr,
     input  wire [7:0]  wdata,
+    // Hardware-Mauszeiger (8x8-Pfeil, in der Pixel-Domäne eingeblendet)
+    input  wire        cur_en,
+    input  wire [8:0]  cur_x,
+    input  wire [7:0]  cur_y,
     output reg  [7:0]  red,
     output reg  [7:0]  green,
     output reg  [7:0]  blue,
@@ -38,11 +42,31 @@ module gfx_gen (
 
     always @(posedge wclk) if (we) fb[waddr] <= wdata;
 
+    // --- Mauszeiger: 8x8-Pfeil (eigene Form), Hotspot oben links ---
+    wire       hitx = cur_en && (cx >= cur_x) && (cx < cur_x + 9'd8);
+    wire       hity = (cy >= cur_y) && (cy < cur_y + 8'd8);
+    wire [2:0] cdx  = cx[2:0] - cur_x[2:0];
+    wire [2:0] cdy  = cy[2:0] - cur_y[2:0];
+    reg  [7:0] crow;
+    always @(*) case (cdy)             // 1 = Zeiger-Pixel (von links, Bit7)
+        3'd0: crow = 8'b11000000;
+        3'd1: crow = 8'b11100000;
+        3'd2: crow = 8'b11110000;
+        3'd3: crow = 8'b11111000;
+        3'd4: crow = 8'b11111100;
+        3'd5: crow = 8'b11111110;
+        3'd6: crow = 8'b11111000;
+        default: crow = 8'b10011000;
+    endcase
+    wire cur_px = hitx && hity && crow[3'd7 - cdx];
+
+    reg cur1;
     always @(posedge pclk) begin
         fbb <= fb[fbaddr];
         cx1 <= cx[1:0];
         a1  <= active;
         de1 <= de; hs1 <= hs; vs1 <= vs;
+        cur1 <= cur_px;
     end
 
     wire [1:0] pix = (fbb >> ((3 - cx1) << 1)) & 2'b11;
@@ -56,8 +80,9 @@ module gfx_gen (
     endcase
 
     always @(*) begin
-        if (!de1)      begin red=8'd0;  green=8'd0;  blue=8'd0;  end
-        else if (!a1)  begin red=8'h10; green=8'h10; blue=8'h30; end  // Rand
+        if (!de1)         begin red=8'd0;  green=8'd0;  blue=8'd0;  end
+        else if (cur1 && a1) begin red=8'hFF; green=8'hFF; blue=8'hFF; end  // Mauszeiger
+        else if (!a1)     begin red=8'h10; green=8'h10; blue=8'h30; end  // Rand
         else begin red=rgb[23:16]; green=rgb[15:8]; blue=rgb[7:0]; end
     end
     assign de_o = de1;

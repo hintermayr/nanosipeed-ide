@@ -59,10 +59,13 @@ const FW_HEADER = `#define GPIO_OUT  (*(volatile unsigned int*)0x02000000)
 #define SD_BLK    (*(volatile unsigned int*)0x02000024)   // Blocknummer (LBA)
 #define SD_DATA   (*(volatile unsigned int*)0x02000028)   // Pufferbyte (Zeiger auto-inkrement)
 #define SD_IDX    (*(volatile unsigned int*)0x0200002C)   // Pufferzeiger setzen
+#define UART_RX   (*(volatile unsigned int*)0x02000014)   // empfangenes Byte (RX)
 
 static void uart_putc(char c) { while (UART_STAT & 1) { } UART_DATA = (unsigned char)c; }
 static void uart_puts(const char *s) { while (*s) uart_putc(*s++); }
 static void delay(volatile unsigned int n) { while (n--) { } }
+static int uart_getc(void) { while (!((UART_STAT >> 1) & 1)) { } return UART_RX & 0xff; }
+static int uart_getc_to(unsigned long to) { while (to--) { if ((UART_STAT >> 1) & 1) return UART_RX & 0xff; } return -1; }
 
 // --- SD-Karten-Blocktreiber (nutzt den sd_spi-Controller) ---
 static int sd_init(void) {              // 0 = Karte bereit, -1 = Fehler
@@ -101,30 +104,30 @@ static unsigned f_part, f_fatbeg, f_clusbeg, f_rootbeg, f_rootclus;
 static unsigned f_spc, f_nfats, f_fatsz, f_rootent;
 static int f_type;              /* 16 oder 32 */
 
-static unsigned rd16(const unsigned char *p){ return p[0] | (p[1]<<8); }
-static unsigned rd32(const unsigned char *p){ return p[0] | (p[1]<<8) | (p[2]<<16) | ((unsigned)p[3]<<24); }
-static void wr16(unsigned char *p, unsigned v){ p[0]=v; p[1]=v>>8; }
-static void wr32(unsigned char *p, unsigned v){ p[0]=v; p[1]=v>>8; p[2]=v>>16; p[3]=v>>24; }
+static unsigned frd16(const unsigned char *p){ return p[0] | (p[1]<<8); }
+static unsigned frd32(const unsigned char *p){ return p[0] | (p[1]<<8) | (p[2]<<16) | ((unsigned)p[3]<<24); }
+static void fwr16(unsigned char *p, unsigned v){ p[0]=v; p[1]=v>>8; }
+static void fwr32(unsigned char *p, unsigned v){ p[0]=v; p[1]=v>>8; p[2]=v>>16; p[3]=v>>24; }
 
 typedef struct { unsigned clus, size, dir_lba, dir_off; } FFILE;
 
 int fat_mount(void){
     if (disk_read(0, fat_buf)) return -1;
     f_part = 0;
-    if (rd16(fat_buf+11) != 512){                 /* kein VBR -> MBR */
-        f_part = rd32(fat_buf + 0x1BE + 8);
+    if (frd16(fat_buf+11) != 512){                 /* kein VBR -> MBR */
+        f_part = frd32(fat_buf + 0x1BE + 8);
         if (disk_read(f_part, fat_buf)) return -1;
     }
-    if (rd16(fat_buf+11) != 512) return -2;        /* keine 512-Byte-Sektoren */
+    if (frd16(fat_buf+11) != 512) return -2;        /* keine 512-Byte-Sektoren */
     f_spc    = fat_buf[13];
-    unsigned rsvd = rd16(fat_buf+14);
+    unsigned rsvd = frd16(fat_buf+14);
     f_nfats  = fat_buf[16];
-    f_rootent= rd16(fat_buf+17);
-    unsigned tot16 = rd16(fat_buf+19);
-    unsigned fsz16 = rd16(fat_buf+22);
-    unsigned tot32 = rd32(fat_buf+32);
-    unsigned fsz32 = rd32(fat_buf+36);
-    f_rootclus = rd32(fat_buf+44);
+    f_rootent= frd16(fat_buf+17);
+    unsigned tot16 = frd16(fat_buf+19);
+    unsigned fsz16 = frd16(fat_buf+22);
+    unsigned tot32 = frd32(fat_buf+32);
+    unsigned fsz32 = frd32(fat_buf+36);
+    f_rootclus = frd32(fat_buf+44);
     f_fatsz = fsz16 ? fsz16 : fsz32;
     unsigned tot = tot16 ? tot16 : tot32;
     f_fatbeg = f_part + rsvd;
@@ -144,11 +147,11 @@ static unsigned fat_get(unsigned c){
     if (f_type == 16){
         unsigned off = c*2;
         if (disk_read(f_fatbeg + off/512, fat_buf)) return 0x0FFFFFFF;
-        return rd16(fat_buf + (off%512));
+        return frd16(fat_buf + (off%512));
     } else {
         unsigned off = c*4;
         if (disk_read(f_fatbeg + off/512, fat_buf)) return 0x0FFFFFFF;
-        return rd32(fat_buf + (off%512)) & 0x0FFFFFFF;
+        return frd32(fat_buf + (off%512)) & 0x0FFFFFFF;
     }
 }
 static int fat_set(unsigned c, unsigned v){
@@ -156,7 +159,7 @@ static int fat_set(unsigned c, unsigned v){
     unsigned sec = off/512, o = off%512;
     for (i=0; i<f_nfats; i++){
         if (disk_read(f_fatbeg + i*f_fatsz + sec, fat_buf)) return -1;
-        if (f_type==16) wr16(fat_buf+o, v & 0xFFFF); else wr32(fat_buf+o, v & 0x0FFFFFFF);
+        if (f_type==16) fwr16(fat_buf+o, v & 0xFFFF); else fwr32(fat_buf+o, v & 0x0FFFFFFF);
         if (disk_write(f_fatbeg + i*f_fatsz + sec, fat_buf)) return -1;
     }
     return 0;
@@ -195,8 +198,8 @@ static int root_scan(const unsigned char *want, FFILE *fp, int want_free){
                     int k, ok=1;
                     for (k=0;k<11;k++) if (d[k]!=want[k]) { ok=0; break; }
                     if (ok){
-                        fp->clus = (rd16(d+0x14)<<16) | rd16(d+0x1A);
-                        fp->size = rd32(d+0x1C);
+                        fp->clus = (frd16(d+0x14)<<16) | frd16(d+0x1A);
+                        fp->size = frd32(d+0x1C);
                         fp->dir_lba = lba+s; fp->dir_off = e;
                         return 0;
                     }
@@ -239,9 +242,9 @@ static int write_dir(FFILE *fp, const unsigned char *name11){
     unsigned char *d = fat_buf + fp->dir_off;
     int k; if (name11) for (k=0;k<11;k++) d[k]=name11[k];
     d[0x0B] = 0x20;                                 /* Archiv */
-    wr16(d+0x14, (fp->clus>>16)&0xFFFF);
-    wr16(d+0x1A, fp->clus&0xFFFF);
-    wr32(d+0x1C, fp->size);
+    fwr16(d+0x14, (fp->clus>>16)&0xFFFF);
+    fwr16(d+0x1A, fp->clus&0xFFFF);
+    fwr32(d+0x1C, fp->size);
     return disk_write(fp->dir_lba, fat_buf);
 }
 
@@ -449,16 +452,20 @@ function fwTerminal() { return RT_C + TERM_C; }
 // nur teilweise. Das ZX80-ROM ist urheberrechtlich geschützt und NICHT enthalten
 // – hier läuft ein eigenes Testprogramm; ersetze z80rom[] durch deinen Dump.
 const Z80_C = `
-/* Z80-Speicher: ROM (4K, gespiegelt bis 0x3FFF) + RAM (16K ab 0x4000).
-   z80rom[]/z80rom_len definiert jede Firmware selbst (eigenes Testprogramm bzw.
-   später der eigene ROM-Dump). */
+/* Z80-Speicher: ROM-Bereich (4K beschreibbar, gespiegelt bis 0x3FFF) + RAM
+   (16K ab 0x4000). z80rombuf füllt die Firmware – aus dem eingebauten Test-
+   programm ODER aus dem virtuellen Datenspeicher (seriell/SD). */
 static unsigned char z80ram[16384];
-extern const unsigned char z80rom[];
-extern const int z80rom_len;
+unsigned char z80rombuf[4096];
+
+/* Port-IO (Tastatur usw.): von der jeweiligen Maschinen-Firmware definiert.
+   z80_in/z80_out bekommen die volle 16-Bit-Portadresse (A auf A8..A15). */
+unsigned z80_in(unsigned port);
+void z80_out(unsigned port, unsigned v);
 
 static unsigned char rd8(unsigned a){
     a &= 0xFFFF;
-    if (a < 0x4000){ unsigned o = a & 0x0FFF; return (o < (unsigned)z80rom_len) ? z80rom[o] : 0xFF; }
+    if (a < 0x4000) return z80rombuf[a & 0x0FFF];
     return z80ram[(a - 0x4000) & 0x3FFF];
 }
 static void wr8(unsigned a, unsigned v){
@@ -608,7 +615,8 @@ static void z80_step(void){
     case 0xF3: Ziff=0; break; case 0xFB: Ziff=1; break;         /* DI/EI */
     case 0xF9: RSP=HL(); break;                                 /* LD SP,HL */
     case 0xCB: cb(); break;                                     /* CB-Präfix */
-    case 0xD3: RPC++; break; case 0xDB: RA=0xFF; RPC++; break;  /* OUT/IN (Stub) */
+    case 0xD3: { unsigned n=rd8(RPC++); z80_out((RA<<8)|n, RA); break; }    /* OUT (n),A */
+    case 0xDB: { unsigned n=rd8(RPC++); RA=z80_in((RA<<8)|n)&0xFF; break; } /* IN A,(n) */
     case 0xED: { unsigned e=rd8(RPC++);                         /* ED (teilweise) */
         if(e==0x43){ wr16(rd16(RPC),BC()); RPC+=2; }
         else if(e==0x53){ wr16(rd16(RPC),DE()); RPC+=2; }
@@ -616,6 +624,8 @@ static void z80_step(void){
         else if(e==0x5B){ sDE(rd16(rd16(RPC))); RPC+=2; }
         else if(e==0x44){ t=0-RA; RF=FN|((t&0xFF)?0:FZ)|(t&FS)|(RA?FC:0); RA=t&0xFF; } /* NEG */
         else if(e==0xB0){ do{ wr8(DE(),rd8(HL())); sHL(HL()+1); sDE(DE()+1); sBC(BC()-1);}while(BC()); } /* LDIR */
+        else if((e&0xC7)==0x40){ int r=(e>>3)&7; unsigned val=z80_in(BC())&0xFF; szp(val); if(r!=6) rwr(r,val); } /* IN r,(C) */
+        else if((e&0xC7)==0x41){ int r=(e>>3)&7; z80_out(BC(), (r==6)?0:rrd(r)); }                        /* OUT (C),r */
         else if(e==0x56||e==0x5E||e==0x46){ } /* IM x */
         break; }
     case 0xDD: case 0xFD: {                                     /* IX/IY (teilweise) */
@@ -640,21 +650,30 @@ static void z80_run(long n){ while(n-- > 0 && !Zhalt) z80_step(); }
 // und die Reset-Vektor-Behandlung durch deine KERNAL/BASIC-Dumps. Der
 // C64-Bildspeicher (0x0400, Screen-Codes) wird in den HDMI-Video-RAM umgesetzt.
 const M6502_C = `
-static unsigned char c64ram[16384];     /* 0x0000-0x3FFF (enthält Bildspeicher) */
-/* Programm (ab 0xE000) definiert jede Firmware selbst; ersetzbar durch den
-   eigenen ROM-Dump. Reset-Vektor 0xFFFC/FD -> 0xE000. */
-extern const unsigned char m6502rom[];
-extern const int m6502rom_len;
+#ifndef M6502_RAM
+#define M6502_RAM 16384                 /* Arbeitsspeicher 0x0000.. (konfigurierbar) */
+#endif
+static unsigned char c64ram[M6502_RAM]; /* 0x0000.. (enthält Bildspeicher 0x0400) */
+/* Programm/ROM ab 0xE000 (8 KiB, beschreibbar – für den virtuellen Datenspeicher
+   ladbar). Die Firmware füllt m6502rombuf (aus eigenem Programm oder von Seriell/
+   SD). Reset-Vektor 0xFFFC/FD -> 0xE000. */
+unsigned char m6502rombuf[8192];
+
+/* Maschinenspezifische IO (Tastatur usw.): von der jeweiligen Firmware definiert.
+   mach_rd liefert 1 und *out, wenn die Adresse behandelt wird. */
+int mach_rd(unsigned a, unsigned *out);
+void mach_wr(unsigned a, unsigned v);
 
 static unsigned m_rd(unsigned a){
     a&=0xFFFF;
-    if(a<0x4000) return c64ram[a];
+    if(a<M6502_RAM) return c64ram[a];
+    { unsigned o; if(mach_rd(a,&o)) return o&0xFF; }   /* IO (z. B. Tastatur) */
     if(a==0xFFFC) return 0x00;              /* Reset-Vektor -> 0xE000 */
     if(a==0xFFFD) return 0xE0;
-    if(a>=0xE000){ unsigned o=a-0xE000; return (o<(unsigned)m6502rom_len)?m6502rom[o]:0x00; }
+    if(a>=0xE000) return m6502rombuf[a-0xE000];
     return 0x00;
 }
-static void m_wr(unsigned a, unsigned v){ a&=0xFFFF; if(a<0x4000) c64ram[a]=v&0xFF; }
+static void m_wr(unsigned a, unsigned v){ a&=0xFFFF; if(a<M6502_RAM){ c64ram[a]=v&0xFF; return; } mach_wr(a,v); }
 static unsigned m_rd16(unsigned a){ return m_rd(a)|(m_rd((a&0xFF00)|((a+1)&0xFF))<<8); }
 
 static unsigned mA,mX,mY,mSP,mPC,mP;
@@ -811,26 +830,70 @@ static void m6502_step(void){
 static void m6502_run(long n){ while(n-- > 0) m6502_step(); }
 `;
 
-function fwC64() {
-  return RT_C + M6502_C + `
-/* Eigenes 6502-Testprogramm (ab 0xE000): schreibt C64-Screen-Codes nach 0x0400.
-   Ersetze m6502rom[] durch deinen KERNAL/BASIC-Dump. */
-const unsigned char m6502rom[] = {
-  0xA2,0x00,        /* LDX #0 */
-  0xBD,0x10,0xE0,   /* LDA msg,X */
-  0xF0,0x06,        /* BEQ done */
-  0x9D,0x00,0x04,   /* STA $0400,X */
-  0xE8,             /* INX */
-  0xD0,0xF5,        /* BNE loop */
-  0x4C,0x0D,0xE0,   /* done: JMP done */
-  0x03,0x36,0x34,0x2D,0x05,0x0D,0x15,0x0C,0x01,0x14,0x0F,0x12,0x20,
-  0x01,0x15,0x06,0x20,0x08,0x04,0x0D,0x09,0x00
+// Gemeinsame PS/2-Tastaturschicht für die Emulatoren. Liest den Scancode-Port
+// der SoC-Variante (soc_hdmi: 0x02000018, soc_gfx: 0x02000040) und liefert
+// Make/Break-Ereignisse. Jede Maschine bildet die Scancodes auf ihre eigene
+// Tastatur-Hardware ab (ZX80-/C64-/CPC-Matrix bzw. Apple-II-$C000).
+function kbdLayer(addr) {
+  return `
+/* --- PS/2-Tastatur: Scancode-Ereignisse (Set 2) ---
+   kb_event(): >0 = Make (Scancode), <0 = Break (-Scancode), 0 = nichts.
+   Behandelt F0 (Break-Präfix) und E0 (Extended -> 0x100|sc). */
+#define KBD_PORT (*(volatile unsigned int*)${addr})
+static int kb_brk=0, kb_ext=0;
+static int kb_event(void){
+    unsigned v = KBD_PORT;
+    if(!(v & 0x100)) return 0;
+    unsigned sc = v & 0xFF;
+    if(sc==0xF0){ kb_brk=1; return 0; }
+    if(sc==0xE0){ kb_ext=1; return 0; }
+    int code = kb_ext ? (0x100|(int)sc) : (int)sc;
+    kb_ext=0;
+    if(kb_brk){ kb_brk=0; return -code; }
+    return code;
+}
+/* Scancode (Set 2) -> ASCII (Großbuchstaben); 0 = keine Zuordnung. Nur Codes
+   < 0x80 belegt (immer mit kb_a() zugreifen). Dient dem Komfort-Port und als
+   ASCII-Quelle. */
+static const unsigned char kb_ascii[128] = {
+  [0x1C]='A',[0x32]='B',[0x21]='C',[0x23]='D',[0x24]='E',[0x2B]='F',[0x34]='G',
+  [0x33]='H',[0x43]='I',[0x3B]='J',[0x42]='K',[0x4B]='L',[0x3A]='M',[0x31]='N',
+  [0x44]='O',[0x4D]='P',[0x15]='Q',[0x2D]='R',[0x1B]='S',[0x2C]='T',[0x3C]='U',
+  [0x2A]='V',[0x1D]='W',[0x22]='X',[0x35]='Y',[0x1A]='Z',
+  [0x16]='1',[0x1E]='2',[0x26]='3',[0x25]='4',[0x2E]='5',[0x36]='6',[0x3D]='7',
+  [0x3E]='8',[0x46]='9',[0x45]='0',[0x29]=' ',[0x5A]=13,[0x66]=8,[0x4E]='-',
+  [0x49]='.',[0x4C]=';',[0x41]=',',[0x4A]='/',[0x54]='[',[0x5B]=']',[0x55]='='
 };
-const int m6502rom_len = (int)sizeof(m6502rom);
+#define kb_a(sc)  ((unsigned)(sc)<0x80 ? kb_ascii[(sc)] : 0)
+`;
+}
 
-/* C64-Emulator: 6502 ausführen, dann Bildspeicher (0x0400, Screen-Codes) in den
-   HDMI-Video-RAM umsetzen. Mit echtem C64-ROM (KERNAL/BASIC/Zeichen) und VIC-II
-   würde hier fortlaufend emuliert; hier läuft das eigene Testprogramm. */
+function fwC64() {
+  // 8-KiB-Arbeitsspeicher (statt 16): soc_hdmi hat nur 32 KiB RAM; mit dem
+  // Tastatur-Code bliebe sonst zu wenig Stack. Bildspeicher 0x0400 liegt drin.
+  return '#define M6502_RAM 8192\n' + RT_C + M6502_C + kbdLayer('0x02000018') + STORAGE_SER_C + `
+/* Eingebautes 6502-Echo-Demo (ab 0xE000): liest den Komfort-Tastaturport $DF00
+   (ASCII des zuletzt gedrückten Zeichens, 0 = keins), wandelt in einen C64-
+   Screen-Code und schreibt ihn fortlaufend in den Bildspeicher ab 0x0400 –
+   getippte Zeichen erscheinen also auf dem Bild. Ersetze dieses Demo durch
+   deinen KERNAL/BASIC-Dump; der liest die Tastatur über die CIA1-Matrix
+   ($DC00/$DC01), die diese Firmware ebenfalls bereitstellt. */
+static const unsigned char c64prog[] = {
+  0xA2,0x00,        /* E000 LDX #0            */
+  0xAD,0x00,0xDF,   /* E002 loop: LDA $DF00   */
+  0xF0,0xFB,        /* E005 BEQ loop          */
+  0xC9,0x41,        /* E007 CMP #$41 ('A')    */
+  0x90,0x02,        /* E009 BCC store         */
+  0xE9,0x40,        /* E00B SBC #$40  ->1..26 */
+  0x9D,0x00,0x04,   /* E00D store: STA $0400,X*/
+  0xE8,             /* E010 INX               */
+  0x4C,0x02,0xE0    /* E011 JMP loop          */
+};
+
+/* C64-Emulator mit Tastatur: CIA1-Matrix ($DC00 Zeilenwahl, $DC01 Spalten,
+   0=gedrückt) plus Komfort-Port $DF00 (letztes Zeichen als ASCII). Der
+   Bildspeicher (0x0400, Screen-Codes) wird fortlaufend in den HDMI-Video-RAM
+   umgesetzt. VIC-II/Farb-RAM/CIA-Timer sind nicht nachgebildet. */
 static volatile unsigned char *const VRAM = (volatile unsigned char*)0x03000000;
 static volatile unsigned char *const CRAM = (volatile unsigned char*)0x03010000;
 #define UART_ST (*(volatile unsigned int*)0x0200000C)
@@ -844,56 +907,343 @@ static unsigned char sc2a(unsigned char c){
     if(c>=0x20 && c<=0x3F) return c;
     return ' ';
 }
+/* Festen Text direkt in den HDMI-Textspeicher schreiben (für Banner/Hinweise). */
+static void vputs(int row, int col, const char*s, unsigned char color){
+    int i=0; while(s[i]){ VRAM[row*80+col+i]=(unsigned char)s[i]; CRAM[row*80+col+i]=color; i++; }
+}
+
+/* PS/2-Scancode -> C64-Matrixposition: 0x40 | (Zeile<<3 | Spalte); 0 = keine.
+   Nur Codes < 0x80 belegt. */
+static const unsigned char c64map[128] = {
+  [0x1C]=0x4A,[0x32]=0x5C,[0x21]=0x54,[0x23]=0x52,[0x24]=0x4E,[0x2B]=0x55,[0x34]=0x5A,
+  [0x33]=0x5D,[0x43]=0x61,[0x3B]=0x62,[0x42]=0x65,[0x4B]=0x6A,[0x3A]=0x64,[0x31]=0x67,
+  [0x44]=0x66,[0x4D]=0x69,[0x15]=0x7E,[0x2D]=0x51,[0x1B]=0x4D,[0x2C]=0x56,[0x3C]=0x5E,
+  [0x2A]=0x5F,[0x1D]=0x49,[0x22]=0x57,[0x35]=0x59,[0x1A]=0x4C,
+  [0x16]=0x78,[0x1E]=0x7B,[0x26]=0x48,[0x25]=0x4B,[0x2E]=0x50,[0x36]=0x53,[0x3D]=0x58,
+  [0x3E]=0x5B,[0x46]=0x60,[0x45]=0x63,
+  [0x29]=0x7C,[0x5A]=0x41,[0x66]=0x40,[0x4E]=0x6B,[0x49]=0x6C
+};
+static unsigned char cia_pra=0xFF;     /* CIA1 Port A: Zeilenauswahl (0=aktiv) */
+static unsigned char kmat[8];          /* je Zeile 8 Spalten, 1=offen, 0=gedrückt */
+static unsigned char ascii_last=0;     /* Komfort-Port $DF00 */
+
+/* IO-Hooks für den 6502-Kern. */
+int mach_rd(unsigned a, unsigned *out){
+    if(a==0xDF00){ *out=ascii_last; ascii_last=0; return 1; }   /* letzter Tastencode (ASCII) */
+    if((a&0xFF00)==0xDC00){
+        unsigned r=a&0x0F;
+        if(r==0x00){ *out=cia_pra; return 1; }
+        if(r==0x01){ unsigned res=0xFF; int row; for(row=0;row<8;row++) if(!((cia_pra>>row)&1)) res&=kmat[row]; *out=res; return 1; }
+        *out=0xFF; return 1;
+    }
+    return 0;
+}
+void mach_wr(unsigned a, unsigned v){ if((a&0xFF00)==0xDC00 && (a&0x0F)==0x00) cia_pra=v&0xFF; }
+
+/* PS/2-Ereignisse einsammeln -> Matrix + Komfort-Port aktualisieren. */
+static void kbd_tick(void){
+    int e;
+    while((e=kb_event())!=0){
+        int make=e>0; int sc=(make?e:-e)&0xFF;
+        unsigned char pos=(sc<0x80)?c64map[sc]:0;
+        if(pos & 0x40){ int row=(pos>>3)&7, col=pos&7;
+            if(make) kmat[row] &= ~(1<<col); else kmat[row] |= (1<<col); }
+        if(make){ unsigned char aa=kb_a(sc); if(aa) ascii_last=aa; }
+    }
+}
+
 int main(void){
-    int i;
+    int i, n, r, c;
     for(i=0;i<80*60;i++) VRAM[i]=' ';
+    for(i=0;i<8;i++) kmat[i]=0xFF;
+    for(i=0;i<8192;i++) m6502rombuf[i]=0;
+    for(i=0;i<M6502_RAM;i++) c64ram[i]=0x20;    /* Bildspeicher mit Space (Screen-Code 0x20) */
+    /* Festes Banner, damit auch ohne Tastatur sofort etwas sichtbar ist. */
+    vputs(0, 0, "C64 6502-EMULATOR", 0x0E);
+    vputs(1, 0, "PS/2-TASTATUR AN PIN 71(CLK) 72(DATA) 5V GND", 0x0D);
+    vputs(2, 0, "EINFACH TIPPEN:", 0x0A);
     uputs("C64-6502-Emulator startet\\r\\n");
+    /* Virtueller Datenspeicher (seriell): 0x06 = bereit, dann 0x7E + Länge + Bytes.
+       Kommt nichts (Timeout), läuft das eingebaute Echo-Demo. */
+    uputc(6);
+    n = stor_load_serial(m6502rombuf, 8192);
+    if(n <= 0){ for(i=0;i<(int)sizeof(c64prog);i++) m6502rombuf[i]=c64prog[i]; uputs("Demo (tippen)\\r\\n"); }
+    else uputs("geladen\\r\\n");
     m6502_reset();
-    { long g=200000; unsigned p; while(g-- > 0){ p=mPC; m6502_step(); if(mPC==p) break; } } /* bis JMP-Selbstschleife */
-    for(i=0;i<40;i++){ VRAM[80*3+i] = sc2a(c64ram[0x0400+i]); CRAM[80*3+i] = 0x0E; } /* Screen + Farbe (hellblau) -> HDMI */
-    uputs("Emulation fertig.\\r\\n");
-    LEDR = 0x2a;
-    for(;;){}
+    /* Dauerbetrieb: Tastatur pollen, CPU-Scheibe, getippten Text (ab Zeile 4) zeigen. */
+    for(;;){
+        kbd_tick();
+        m6502_run(4000);
+        for(r=0;r<6;r++) for(c=0;c<40;c++){
+            VRAM[(r+4)*80+c] = sc2a(c64ram[0x0400 + r*40 + c]);
+            CRAM[(r+4)*80+c] = 0x0E;
+        }
+        LEDR = ascii_last ? 0x3f : 0x01;
+    }
     return 0;
 }
 `;
 }
 
-function fwZx80() {
-  return RT_C + Z80_C + `
-/* Eigenes Z80-Testprogramm statt ZX80-ROM: schreibt eine Meldung nach 0x4000.
-   Ersetze z80rom[] durch deinen ZX80-ROM-Dump. */
-const unsigned char z80rom[] = {
-  0x21,0x10,0x00, 0x11,0x00,0x40, 0x7E, 0xB7, 0x28,0x05, 0x12, 0x23, 0x13, 0x18,0xF7, 0x76,
-  'Z','8','0','-','E','M','U','L','A','T','O','R',' ','A','U','F',' ','H','D','M','I',0x00
-};
-const int z80rom_len = (int)sizeof(z80rom);
+// --- Virtueller Datenspeicher: seriell + SD-Karte ---
+// Seriell (Protokoll: Sync 0x7E, 2-Byte-Länge LE, dann die Bytes).
+const STORAGE_SER_C = `
+static void stor_sput(unsigned char c){ volatile unsigned int*s=(volatile unsigned int*)0x0200000C,*t=(volatile unsigned int*)0x02000008; while(*s&1){} *t=c; }
+static int stor_sget(void){ volatile unsigned int*s=(volatile unsigned int*)0x0200000C,*r=(volatile unsigned int*)0x02000014; while(!((*s>>1)&1)){} return *r&0xff; }
+static int stor_sget_to(unsigned long to){ volatile unsigned int*s=(volatile unsigned int*)0x0200000C,*r=(volatile unsigned int*)0x02000014; while(to--){ if((*s>>1)&1) return *r&0xff; } return -1; }
+static int stor_load_serial(unsigned char *buf, int maxlen){
+    if(stor_sget_to(40000000)!=0x7E) return -1;            /* kurz auf Angebot warten */
+    int lo=stor_sget(), hi=stor_sget(); int n=lo|(hi<<8), i;
+    if(n>maxlen) n=maxlen;
+    for(i=0;i<n;i++) buf[i]=stor_sget();
+    return n;
+}
+static void stor_save_serial(const unsigned char *buf, int n){
+    int i; stor_sput(0x7E); stor_sput(n&0xff); stor_sput((n>>8)&0xff);
+    for(i=0;i<n;i++) stor_sput(buf[i]);
+}
+`;
+// SD-Blocktreiber (für die SD-Karten-Speicherung; dazu FAT_C).
+const SD_DRV_C = `
+static int sd_init(void){ volatile unsigned int*c=(volatile unsigned int*)0x02000020; *c=1; while(*c&1){} return (*c&2)?0:-1; }
+static int sd_read_block(unsigned int blk, unsigned char*buf){ volatile unsigned int*c=(volatile unsigned int*)0x02000020,*b=(volatile unsigned int*)0x02000024,*d=(volatile unsigned int*)0x02000028,*ix=(volatile unsigned int*)0x0200002C; int i; *b=blk; *c=2; while(*c&1){} if(*c&4)return -1; *ix=0; for(i=0;i<512;i++) buf[i]=(unsigned char)*d; return 0; }
+static int sd_write_block(unsigned int blk, const unsigned char*buf){ volatile unsigned int*c=(volatile unsigned int*)0x02000020,*b=(volatile unsigned int*)0x02000024,*d=(volatile unsigned int*)0x02000028,*ix=(volatile unsigned int*)0x0200002C; int i; *ix=0; for(i=0;i<512;i++) *d=buf[i]; *b=blk; *c=4; while(*c&1){} return (*c&4)?-1:0; }
+int disk_read(unsigned int lba, unsigned char*buf){ return sd_read_block(lba,buf); }
+int disk_write(unsigned int lba, const unsigned char*buf){ return sd_write_block(lba,buf); }
+`;
+// SD-Datei laden/speichern (benötigt SD_DRV_C + FAT_C).
+const STORAGE_SD_C = `
+static int stor_load_sd(const char*name, unsigned char*buf, int maxlen){
+    FFILE f; if(sd_init()) return -1; if(fat_mount()) return -1; if(fat_open(name,&f)) return -1;
+    return fat_read(&f,buf,maxlen);
+}
+static int stor_save_sd(const char*name, const unsigned char*buf, int n){
+    FFILE f; if(sd_init()||fat_mount()) return -1; if(fat_create(name,&f)) return -1;
+    return fat_write(&f,buf,n);
+}
+`;
 
-/* ZX80-Emulator: Z80 ausführen, dann den Bildspeicher (0x4000) in den
-   HDMI-Video-RAM kopieren. Mit echtem ZX80-ROM würde hier fortlaufend emuliert
-   und das D_FILE (mit 0x76-Zeilenmarken) umgesetzt. */
+function fwZx80() {
+  return RT_C + Z80_C + kbdLayer('0x02000018') + STORAGE_SER_C + `
+/* Eingebautes Z80-Tipp-Demo (ab 0x0000): liest den Komfort-Tastaturport
+   IN A,(0x1F) (ASCII, 0 = keins) und schreibt die getippten Zeichen fortlaufend
+   in den Bildspeicher ab 0x4000 – so erscheinen sie auf dem HDMI-Bild. Ein
+   echtes ZX80/ZX81-ROM liest stattdessen die Tastaturmatrix über IN A,(0xFE)
+   mit Zeilenauswahl auf A8..A15, die diese Firmware ebenfalls bereitstellt. */
+static const unsigned char zx80prog[] = {
+  0x21,0x00,0x40,   /* 0000 LD HL,0x4000     */
+  0xDB,0x1F,        /* 0003 loop: IN A,(0x1F)*/
+  0xB7,             /* 0005 OR A             */
+  0x28,0xFB,        /* 0006 JR Z,loop        */
+  0x77,             /* 0008 LD (HL),A        */
+  0x23,             /* 0009 INC HL           */
+  0x18,0xF7         /* 000A JR loop          */
+};
+
+/* ZX80-Emulator mit Tastatur: ZX80/ZX81-Matrix über z80_in (IN A,(0xFE),
+   Zeilenauswahl A8..A15, Bit=0 gedrückt) plus Komfort-Port IN A,(0x1F) (letztes
+   Zeichen als ASCII). Der Bildspeicher (0x4000) wird fortlaufend in den
+   HDMI-Video-RAM kopiert. */
 static volatile unsigned char *const VRAM = (volatile unsigned char*)0x03000000;
+static volatile unsigned char *const CRAM = (volatile unsigned char*)0x03010000;
 #define UART_ST (*(volatile unsigned int*)0x0200000C)
 #define UART_TX (*(volatile unsigned int*)0x02000008)
 #define LEDR    (*(volatile unsigned int*)0x02000000)
 static void uputc(char c){ while(UART_ST&1){} UART_TX=(unsigned char)c; }
 static void uputs(const char*s){ while(*s) uputc(*s++); }
+/* Festen Text in den HDMI-Textspeicher schreiben (Banner/Prompt). */
+static void vputs(int row, int col, const char*s, unsigned char color){
+    int i=0; while(s[i]){ VRAM[row*80+col+i]=(unsigned char)s[i]; CRAM[row*80+col+i]=color; i++; }
+}
+
+/* PS/2-Scancode -> ZX80-Matrix: 0x40 | (Halbzeile<<3 | Spalte 0..4); 0 = keine.
+   Nur Codes < 0x80 belegt. */
+static const unsigned char zxmap[128] = {
+  [0x1C]=0x48,[0x32]=0x7C,[0x21]=0x43,[0x23]=0x4A,[0x24]=0x52,[0x2B]=0x4B,[0x34]=0x4C,
+  [0x33]=0x74,[0x43]=0x6A,[0x3B]=0x73,[0x42]=0x72,[0x4B]=0x71,[0x3A]=0x7A,[0x31]=0x7B,
+  [0x44]=0x69,[0x4D]=0x68,[0x15]=0x50,[0x2D]=0x53,[0x1B]=0x49,[0x2C]=0x54,[0x3C]=0x6B,
+  [0x2A]=0x44,[0x1D]=0x51,[0x22]=0x42,[0x35]=0x6C,[0x1A]=0x41,
+  [0x16]=0x58,[0x1E]=0x59,[0x26]=0x5A,[0x25]=0x5B,[0x2E]=0x5C,[0x36]=0x64,[0x3D]=0x63,
+  [0x3E]=0x62,[0x46]=0x61,[0x45]=0x60,
+  [0x29]=0x78,[0x5A]=0x70,[0x49]=0x79
+};
+static unsigned char zxrow[8];        /* 5 Bit je Halbzeile, 1=offen, 0=gedrückt */
+static unsigned char ascii_last=0;    /* Komfort-Port IN A,(0x1F) */
+
+/* Port-IO-Hooks für den Z80-Kern. */
+unsigned z80_in(unsigned port){
+    if((port&0xFF)==0x1F){ unsigned a=ascii_last; ascii_last=0; return a; }  /* Komfort-ASCII */
+    if((port&0x01)==0){                      /* Tastaturmatrix: IN A,(0xFE) & Co. */
+        unsigned hi=(port>>8)&0xFF, res=0x1F; int row;
+        for(row=0;row<8;row++) if(!((hi>>row)&1)) res&=zxrow[row];
+        return 0xE0|res;                     /* Bits 5..7 = 1 (unbenutzt/Cassette) */
+    }
+    return 0xFF;
+}
+void z80_out(unsigned port, unsigned v){ (void)port; (void)v; }
+
+static void kbd_tick(void){
+    int e;
+    while((e=kb_event())!=0){
+        int make=e>0; int sc=(make?e:-e)&0xFF;
+        unsigned char pos=(sc<0x80)?zxmap[sc]:0;
+        if(pos & 0x40){ int row=(pos>>3)&7, col=pos&7;
+            if(make) zxrow[row] &= ~(1<<col); else zxrow[row] |= (1<<col); }
+        if(make){ unsigned char aa=kb_a(sc); if(aa) ascii_last=aa; }
+    }
+}
 
 int main(void){
-    int i;
+    int i, n;
     for(i=0;i<80*60;i++) VRAM[i]=' ';
+    for(i=0;i<8;i++) zxrow[i]=0x1F;
+    for(i=0;i<4096;i++) z80rombuf[i]=0;
+    for(i=0;i<16384;i++) z80ram[i]=0;
+    /* Start-Banner/Prompt – auch ohne Tastatur sofort sichtbar. */
+    vputs(0, 0, "ZX80  Z80-EMULATOR", 0x0E);
+    vputs(1, 0, "PS/2-TASTATUR: PIN 71 CLK  72 DATA", 0x0D);
+    vputs(2, 0, "BEREIT - PROGRAMM PER DATENSPEICHER", 0x0B);
+    vputs(3, 0, "ODER TIPPEN:", 0x0A);
     uputs("ZX80-Z80-Emulator startet\\r\\n");
+    /* Virtueller Datenspeicher (seriell): 0x06 = bereit, dann 0x7E + Länge + Bytes.
+       Kommt nichts (Timeout), läuft das eingebaute Tipp-Demo. */
+    uputc(6);
+    n = stor_load_serial(z80rombuf, 4096);
+    if(n <= 0){ for(i=0;i<(int)sizeof(zx80prog);i++) z80rombuf[i]=zx80prog[i]; uputs("Demo (tippen)\\r\\n"); }
+    else uputs("geladen\\r\\n");
     z80_reset();
-    z80_run(200000);                 /* Programm laufen lassen (bis HALT) */
-    /* Bildspeicher 0x4000.. -> HDMI (eine Zeile des Testprogramms) */
-    for(i=0;i<64;i++){ unsigned char c=z80ram[i]; VRAM[80*2+i] = (c>=32&&c<127)?c:' '; }
-    uputs("Emulation fertig.\\r\\n");
-    LEDR = 0x2a;
-    for(;;){}
+    /* Dauerbetrieb: Tastatur pollen, CPU-Scheibe, getippten Text (ab Zeile 5) -> HDMI. */
+    for(;;){
+        kbd_tick();
+        z80_run(4000);
+        for(i=0;i<64;i++){ unsigned char c=z80ram[i]; VRAM[80*5+i] = (c>=32&&c<127)?c:' '; CRAM[80*5+i]=0x0E; }
+        LEDR = ascii_last ? 0x3f : 0x01;
+    }
     return 0;
 }
 `;
 }
+
+// Gemeinsames 8x8-Font- und Zeichen-Rendering für die Grafik-SoC-Emulatoren
+// (Apple II, CPC). Erwartet, dass die Firmware FB (Framebuffer 0x03000000,
+// 320x200 2bpp) bereits definiert hat. Eigener Font (nur 0x20-0x5A belegt).
+const GFXFONT_C = `
+static const unsigned char font8[95][8] = {
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x20 */
+  {0x20,0x20,0x20,0x20,0x20,0x00,0x20,0x00}, /* 0x21 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x22 */
+  {0x50,0xf8,0x50,0x50,0xf8,0x50,0x00,0x00}, /* 0x23 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x24 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x25 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x26 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x27 */
+  {0x10,0x20,0x40,0x40,0x40,0x20,0x10,0x00}, /* 0x28 */
+  {0x40,0x20,0x10,0x10,0x10,0x20,0x40,0x00}, /* 0x29 */
+  {0x00,0x88,0x50,0xf8,0x50,0x88,0x00,0x00}, /* 0x2a */
+  {0x00,0x20,0x20,0x70,0x20,0x20,0x00,0x00}, /* 0x2b */
+  {0x00,0x00,0x00,0x00,0x30,0x30,0x10,0x40}, /* 0x2c */
+  {0x00,0x00,0x00,0x78,0x00,0x00,0x00,0x00}, /* 0x2d */
+  {0x00,0x00,0x00,0x00,0x00,0x30,0x30,0x00}, /* 0x2e */
+  {0x08,0x08,0x10,0x20,0x40,0x80,0x80,0x00}, /* 0x2f */
+  {0x70,0x88,0x98,0xa8,0xc8,0x88,0x70,0x00}, /* 0x30 */
+  {0x20,0x60,0x20,0x20,0x20,0x20,0x70,0x00}, /* 0x31 */
+  {0x70,0x88,0x08,0x10,0x20,0x40,0xf8,0x00}, /* 0x32 */
+  {0xf8,0x08,0x10,0x30,0x08,0x88,0x70,0x00}, /* 0x33 */
+  {0x10,0x30,0x50,0x90,0xf8,0x10,0x10,0x00}, /* 0x34 */
+  {0xf8,0x80,0xf0,0x08,0x08,0x88,0x70,0x00}, /* 0x35 */
+  {0x30,0x40,0x80,0xf0,0x88,0x88,0x70,0x00}, /* 0x36 */
+  {0xf8,0x08,0x10,0x20,0x40,0x40,0x40,0x00}, /* 0x37 */
+  {0x70,0x88,0x88,0x70,0x88,0x88,0x70,0x00}, /* 0x38 */
+  {0x70,0x88,0x88,0x78,0x08,0x10,0x60,0x00}, /* 0x39 */
+  {0x00,0x30,0x30,0x00,0x30,0x30,0x00,0x00}, /* 0x3a */
+  {0x00,0x30,0x30,0x00,0x30,0x30,0x10,0x40}, /* 0x3b */
+  {0x10,0x20,0x40,0x80,0x40,0x20,0x10,0x00}, /* 0x3c */
+  {0x00,0x00,0x78,0x00,0x78,0x00,0x00,0x00}, /* 0x3d */
+  {0x40,0x20,0x10,0x08,0x10,0x20,0x40,0x00}, /* 0x3e */
+  {0x70,0x88,0x08,0x10,0x20,0x00,0x20,0x00}, /* 0x3f */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x40 */
+  {0x70,0x88,0x88,0xf8,0x88,0x88,0x88,0x00}, /* 0x41 */
+  {0xf0,0x88,0x88,0xf0,0x88,0x88,0xf0,0x00}, /* 0x42 */
+  {0x70,0x88,0x80,0x80,0x80,0x88,0x70,0x00}, /* 0x43 */
+  {0xe0,0x90,0x88,0x88,0x88,0x90,0xe0,0x00}, /* 0x44 */
+  {0xf8,0x80,0x80,0xf0,0x80,0x80,0xf8,0x00}, /* 0x45 */
+  {0xf8,0x80,0x80,0xf0,0x80,0x80,0x80,0x00}, /* 0x46 */
+  {0x70,0x88,0x80,0xb8,0x88,0x88,0x78,0x00}, /* 0x47 */
+  {0x88,0x88,0x88,0xf8,0x88,0x88,0x88,0x00}, /* 0x48 */
+  {0x70,0x20,0x20,0x20,0x20,0x20,0x70,0x00}, /* 0x49 */
+  {0x38,0x10,0x10,0x10,0x90,0x90,0x60,0x00}, /* 0x4a */
+  {0x88,0x90,0xa0,0xc0,0xa0,0x90,0x88,0x00}, /* 0x4b */
+  {0x80,0x80,0x80,0x80,0x80,0x80,0xf8,0x00}, /* 0x4c */
+  {0x88,0xd8,0xa8,0x88,0x88,0x88,0x88,0x00}, /* 0x4d */
+  {0x88,0xc8,0xa8,0x98,0x88,0x88,0x88,0x00}, /* 0x4e */
+  {0x70,0x88,0x88,0x88,0x88,0x88,0x70,0x00}, /* 0x4f */
+  {0xf0,0x88,0x88,0xf0,0x80,0x80,0x80,0x00}, /* 0x50 */
+  {0x70,0x88,0x88,0x88,0xa8,0x90,0x68,0x00}, /* 0x51 */
+  {0xf0,0x88,0x88,0xf0,0xa0,0x90,0x88,0x00}, /* 0x52 */
+  {0x78,0x80,0x80,0x70,0x08,0x08,0xf0,0x00}, /* 0x53 */
+  {0xf8,0x20,0x20,0x20,0x20,0x20,0x20,0x00}, /* 0x54 */
+  {0x88,0x88,0x88,0x88,0x88,0x88,0x70,0x00}, /* 0x55 */
+  {0x88,0x88,0x88,0x88,0x88,0x50,0x20,0x00}, /* 0x56 */
+  {0x88,0x88,0x88,0x88,0xa8,0xd8,0x88,0x00}, /* 0x57 */
+  {0x88,0x88,0x50,0x20,0x50,0x88,0x88,0x00}, /* 0x58 */
+  {0x88,0x88,0x50,0x20,0x20,0x20,0x20,0x00}, /* 0x59 */
+  {0xf8,0x08,0x10,0x20,0x40,0x80,0xf8,0x00}, /* 0x5a */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x5b */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x5c */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x5d */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x5e */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x5f */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x60 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x61 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x62 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x63 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x64 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x65 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x66 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x67 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x68 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x69 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x6a */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x6b */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x6c */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x6d */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x6e */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x6f */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x70 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x71 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x72 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x73 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x74 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x75 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x76 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x77 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x78 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x79 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x7a */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x7b */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x7c */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x7d */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x7e */
+};
+/* draw_char: 8x8-Glyph byteausgerichtet (Spalte col*8 Pixel, 4 Pixel/Byte) in
+   den 2bpp-Framebuffer. col 0..39, row 0..24. */
+static void draw_char(int col, int row, int ch){
+    int r,p,idx,by; const unsigned char *g;
+    if(ch<0x20 || ch>0x7E) ch=' ';
+    g = font8[ch-0x20]; by = col*2;
+    for(r=0;r<8;r++){
+        unsigned char bits=g[r], left=0, right=0;
+        for(p=0;p<4;p++) if(bits & (0x80>>p)) left  |= (3 << ((3-p)*2));
+        for(p=0;p<4;p++) if(bits & (0x08>>p)) right |= (3 << ((3-p)*2));
+        idx = (row*8+r)*80 + by;
+        FB[idx]=left; FB[idx+1]=right;
+    }
+}
+/* Zeichenkette ab (col,row) in den Framebuffer (für Banner/Prompt). col 0..39. */
+static void gputs(int col, int row, const char*s){
+    int i=0; while(s[i]){ draw_char(col+i, row, (unsigned char)s[i]); i++; }
+}
+`;
 
 // Amstrad/Schneider CPC 6128: Z80-Emulator -> HDMI-GRAFIK (Mode-1-Framebuffer).
 // Eigenes Z80-Programm zeichnet ein Muster nach 0x4000; die Firmware kopiert es
@@ -901,78 +1251,456 @@ int main(void){
 // enthalten – ersetze z80rom[] durch deinen Dump; volle CPC-Treue (CRTC/Gate-
 // Array/Banking) ist weiterer Aufwand.
 function fwCpc() {
-  return RT_C + Z80_C + `
-/* Eigenes Z80-Grafik-Testprogramm: füllt 0x4000.. mit Mode-1-Pixelbytes (0xE4 =
-   Pixelfolge 3,2,1,0 = weiß,gelb,blau,schwarz). */
-const unsigned char z80rom[] = {
-  0x21,0x00,0x40,  /* LD HL,0x4000 */
-  0x01,0x00,0x02,  /* LD BC,0x0200 (512) */
-  0x36,0xE4,       /* LD (HL),0xE4  <- loop */
-  0x23,            /* INC HL */
-  0x0B,            /* DEC BC */
-  0x78,            /* LD A,B */
-  0xB1,            /* OR C */
-  0x20,0xF8,       /* JR NZ,loop */
-  0x76             /* HALT */
-};
-const int z80rom_len = (int)sizeof(z80rom);
-
+  return RT_C + Z80_C + kbdLayer('0x02000040') + SD_DRV_C + FAT_C + STORAGE_SER_C + STORAGE_SD_C + `
 static volatile unsigned char *const FB = (volatile unsigned char*)0x03000000;
-#define UART_ST (*(volatile unsigned int*)0x0200000C)
-#define UART_TX (*(volatile unsigned int*)0x02000008)
-#define LEDR    (*(volatile unsigned int*)0x02000000)
-static void uputc(char c){ while(UART_ST&1){} UART_TX=(unsigned char)c; }
-static void uputs(const char*s){ while(*s) uputc(*s++); }
+` + GFXFONT_C + `
+/* Eingebautes Z80-Tipp-Demo (ab 0x0000): liest den Komfort-Tastaturport
+   IN A,(0x1F) (ASCII, 0 = keins) und schreibt die getippten Zeichen fortlaufend
+   in den Textpuffer ab 0x4000 – die Firmware rendert ihn über den 8x8-Font in
+   den Grafik-Framebuffer. Ein echtes CPC-OS liest die Tastatur über den
+   PSG-Register-14-/PPI-Port-C-Weg, den diese Firmware ebenfalls bereitstellt. */
+static const unsigned char cpcdemo[] = {
+  0x21,0x00,0x40,   /* 0000 LD HL,0x4000     */
+  0xDB,0x1F,        /* 0003 loop: IN A,(0x1F)*/
+  0xB7,             /* 0005 OR A             */
+  0x28,0xFB,        /* 0006 JR Z,loop        */
+  0x77,             /* 0008 LD (HL),A        */
+  0x23,             /* 0009 INC HL           */
+  0x18,0xF7         /* 000A JR loop          */
+};
+
+static void uputc2(char c){ volatile unsigned int*s=(volatile unsigned int*)0x0200000C,*t=(volatile unsigned int*)0x02000008; while(*s&1){} *t=(unsigned char)c; }
+static void uputs2(const char*s){ while(*s) uputc2(*s++); }
+#define LEDR (*(volatile unsigned int*)0x02000000)
+
+/* PS/2-Scancode -> CPC-Matrix: 0x80 | (Zeile<<3 | Bit 0..7); 0 = keine.
+   Nur Codes < 0x80 belegt. */
+static const unsigned char cpcmap[128] = {
+  [0x1C]=0xC5,[0x32]=0xB6,[0x21]=0xBE,[0x23]=0xBD,[0x24]=0xBA,[0x2B]=0xB5,[0x34]=0xB4,
+  [0x33]=0xAC,[0x43]=0xA3,[0x3B]=0xAD,[0x42]=0xA5,[0x4B]=0xA4,[0x3A]=0xA6,[0x31]=0xAE,
+  [0x44]=0xA2,[0x4D]=0x9B,[0x15]=0xC3,[0x2D]=0xB2,[0x1B]=0xBC,[0x2C]=0xB3,[0x3C]=0xAA,
+  [0x2A]=0xB7,[0x1D]=0xBB,[0x22]=0xBF,[0x35]=0xAB,[0x1A]=0xC7,
+  [0x16]=0xC0,[0x1E]=0xC1,[0x26]=0xB9,[0x25]=0xB8,[0x2E]=0xB1,[0x36]=0xB0,[0x3D]=0xA9,
+  [0x3E]=0xA8,[0x46]=0xA1,[0x45]=0xA0,
+  [0x29]=0xAF,[0x5A]=0x92,[0x66]=0xCF,[0x49]=0x9F
+};
+static unsigned char cpcrow[16];      /* 10 Zeilen genutzt, 0=gedrückt */
+static unsigned char ppi_a=0, ppi_c=0, psg_addr=0;
+static unsigned char ascii_last=0;    /* Komfort-Port IN A,(0x1F) */
+
+/* Port-IO: PPI 8255 (A11=0): A9,A8 -> Port A/B/C/Ctrl. Tastatur = PSG-Register
+   14, Zeilenauswahl über Port C Bits 0..3, PSG-Steuerung über Bits 7,6. */
+unsigned z80_in(unsigned port){
+    if((port&0xFF)==0x1F){ unsigned a=ascii_last; ascii_last=0; return a; }   /* Komfort */
+    if((port&0x0800)==0){
+        unsigned sel=(port>>8)&3;
+        if(sel==0){                                   /* Port A (PSG-Daten) */
+            if(((ppi_c>>6)&3)==1 && psg_addr==14) return cpcrow[ppi_c & 0x0F];
+            return 0xFF;
+        }
+        if(sel==2) return ppi_c;                      /* Port C */
+        return 0xFF;
+    }
+    return 0xFF;
+}
+void z80_out(unsigned port, unsigned v){
+    if((port&0x0800)==0){
+        unsigned sel=(port>>8)&3; v&=0xFF;
+        if(sel==0){ ppi_a=v; if(((ppi_c>>6)&3)==3) psg_addr=v; }   /* Port A */
+        else if(sel==2){ ppi_c=v; if(((v>>6)&3)==3) psg_addr=ppi_a; } /* Port C */
+    }
+}
+
+static void kbd_tick(void){
+    int e;
+    while((e=kb_event())!=0){
+        int make=e>0; int sc=(make?e:-e)&0xFF;
+        unsigned char pos=(sc<0x80)?cpcmap[sc]:0;
+        if(pos & 0x80){ int line=(pos>>3)&0x0F, bit=pos&7;
+            if(make) cpcrow[line] &= ~(1<<bit); else cpcrow[line] |= (1<<bit); }
+        if(make){ unsigned char aa=kb_a(sc); if(aa) ascii_last=aa; }
+    }
+}
 
 int main(void){
-    int i;
-    for(i=0;i<16000;i++) FB[i]=0;                 /* Framebuffer löschen */
-    uputs("CPC-6128 (Z80) Grafik-Emulator\\r\\n");
+    int i, n, col, row;
+    for(i=0;i<16;i++) cpcrow[i]=0xFF;
+    for(i=0;i<4096;i++) z80rombuf[i]=0;
+    for(i=0;i<16384;i++) z80ram[i]=0;
+    for(i=0;i<16000;i++) FB[i]=0;
+    /* Start-Banner/Prompt – auch ohne Tastatur sofort sichtbar. */
+    gputs(0, 0, "CPC 6128  Z80-EMULATOR");
+    gputs(0, 1, "PS/2-TASTATUR: PIN 73 CLK  74 DATA");
+    gputs(0, 2, "BEREIT - PROGRAMM PER DATENSPEICHER/SD");
+    gputs(0, 3, "ODER TIPPEN:");
+    uputs2("CPC6128\\r\\n");
+    /* Virtueller Datenspeicher: Z80-Programm laden – erst seriell, dann SD, sonst Demo.
+       0x06 signalisiert dem Host „bereit zum Empfang" (danach 0x7E + Länge + Bytes). */
+    uputc2(6);
+    n = stor_load_serial(z80rombuf, 4096);
+    if(n <= 0) n = stor_load_sd("CPC.ROM", z80rombuf, 4096);
+    if(n <= 0){
+        for(i=0;i<(int)sizeof(cpcdemo);i++) z80rombuf[i]=cpcdemo[i];
+        uputs2("Demo (tippen)\\r\\n");
+    } else uputs2("geladen\\r\\n");
     z80_reset();
-    z80_run(20000);                               /* bis HALT */
-    for(i=0;i<512;i++) FB[i] = z80ram[i];         /* Z80-Bild -> Framebuffer */
-    uputs("Emulation fertig.\\r\\n");
-    LEDR = 0x2a;
-    for(;;){}
+    /* Dauerbetrieb: Tastatur pollen, CPU-Scheibe, getippten Text (ab Zeile 5) rendern. */
+    for(;;){
+        kbd_tick();
+        z80_run(4000);
+        for(row=0;row<6;row++) for(col=0;col<40;col++){
+            unsigned char ch=z80ram[row*40 + col];
+            draw_char(col,row+5, (ch>=0x20 && ch<0x7F)?ch:' ');
+        }
+        LEDR = ascii_last ? 0x3f : 0x01;
+    }
     return 0;
 }
 `;
 }
 
-// Apple II: 6502-Emulator -> HDMI-GRAFIK (Framebuffer). Eigenes 6502-Programm
-// zeichnet ein Muster nach 0x2000 (Apple-II-HiRes-Basis); die Firmware kopiert
-// es ins Framebuffer. Das Apple-II-ROM (Monitor/Applesoft) ist geschützt und
-// nicht enthalten – ersetze m6502rom[] durch deinen Dump.
+// Apple II: 6502-Emulator -> HDMI-GRAFIK (Framebuffer). Lädt das 6502-Programm/ROM
+// aus dem virtuellen Datenspeicher (erst seriell, dann SD „APPLE2.ROM"), sonst
+// das eingebaute Demo (zeichnet ein Muster nach 0x2000). Das Apple-II-ROM
+// (Monitor/Applesoft) ist geschützt und nicht enthalten – spiele deinen Dump ein.
 function fwApple2() {
-  return RT_C + M6502_C + `
-const unsigned char m6502rom[] = {
-  0xA9,0xB4,        /* LDA #$B4 (Mode-1-Pixelbyte: 2,3,1,0) */
-  0xA2,0x00,        /* LDX #0 */
-  0x9D,0x00,0x20,   /* STA $2000,X  <- loop */
-  0x9D,0x00,0x21,   /* STA $2100,X */
-  0xE8,             /* INX */
-  0xD0,0xF7,        /* BNE loop (256x -> 512 Byte) */
-  0x4C,0x0D,0xE0    /* done: JMP done */
+  return RT_C + M6502_C + kbdLayer('0x02000040') + SD_DRV_C + FAT_C + STORAGE_SER_C + STORAGE_SD_C + `
+static volatile unsigned char *const FB = (volatile unsigned char*)0x03000000;
+` + GFXFONT_C + `
+/* Eingebautes 6502-Tipp-Demo (ab 0xE000): liest die Apple-II-Tastatur
+   ($C000: Bit7=Taste bereit + 7-Bit-ASCII; $C010: Strobe löschen) und schreibt
+   die getippten Zeichen fortlaufend in den Textpuffer ab $0400 – die Firmware
+   rendert ihn über den 8x8-Font in den Grafik-Framebuffer. Ein echtes
+   Monitor-/Applesoft-ROM liest dieselben Adressen $C000/$C010. */
+static const unsigned char apple2demo[] = {
+  0xA2,0x00,        /* E000 LDX #0           */
+  0xAD,0x00,0xC0,   /* E002 loop: LDA $C000  */
+  0x10,0xFB,        /* E005 BPL loop         */
+  0x2C,0x10,0xC0,   /* E007 BIT $C010 (Strobe löschen) */
+  0x29,0x7F,        /* E00A AND #$7F         */
+  0x9D,0x00,0x04,   /* E00C STA $0400,X      */
+  0xE8,             /* E00F INX              */
+  0x4C,0x02,0xE0    /* E010 JMP loop         */
 };
-const int m6502rom_len = (int)sizeof(m6502rom);
 
+static void uputc2(char c){ volatile unsigned int*s=(volatile unsigned int*)0x0200000C,*t=(volatile unsigned int*)0x02000008; while(*s&1){} *t=(unsigned char)c; }
+static void uputs2(const char*s){ while(*s) uputc2(*s++); }
+#define LEDR (*(volatile unsigned int*)0x02000000)
+
+/* Apple-II-Tastaturregister: a2key Bit7 = Strobe, [6:0] = ASCII. */
+static unsigned char a2key=0;
+int mach_rd(unsigned a, unsigned *out){
+    if(a==0xC000){ *out=a2key; return 1; }          /* Tastaturdaten + Strobe */
+    if(a==0xC010){ a2key&=0x7F; *out=0; return 1; } /* Strobe löschen */
+    return 0;
+}
+void mach_wr(unsigned a, unsigned v){ if(a==0xC010) a2key&=0x7F; }
+static void kbd_tick(void){
+    int e;
+    while((e=kb_event())!=0){
+        if(e>0){ unsigned char aa=kb_a(e&0xFF); if(aa) a2key=0x80|(aa&0x7F); }
+    }
+}
+
+int main(void){
+    int i, n, col, row;
+    for(i=0;i<8192;i++) m6502rombuf[i]=0;
+    for(i=0;i<16384;i++) c64ram[i]=0;      /* Textpuffer leeren */
+    for(i=0;i<16000;i++) FB[i]=0;
+    /* Start-Banner/Prompt – auch ohne Tastatur sofort sichtbar. */
+    gputs(0, 0, "APPLE II  6502-EMULATOR");
+    gputs(0, 1, "PS/2-TASTATUR: PIN 73 CLK  74 DATA");
+    gputs(0, 2, "BEREIT - PROGRAMM PER DATENSPEICHER/SD");
+    gputs(0, 3, "ODER TIPPEN:");
+    uputs2("Apple II (6502)\\r\\n");
+    /* Virtueller Datenspeicher: 6502-Programm laden – erst seriell, dann SD, sonst Demo.
+       0x06 signalisiert dem Host „bereit zum Empfang" (danach 0x7E + Länge + Bytes). */
+    uputc2(6);
+    n = stor_load_serial(m6502rombuf, 8192);
+    if(n <= 0) n = stor_load_sd("APPLE2.ROM", m6502rombuf, 8192);
+    if(n <= 0){
+        for(i=0;i<(int)sizeof(apple2demo);i++) m6502rombuf[i]=apple2demo[i];
+        uputs2("Demo (tippen)\\r\\n");
+    } else uputs2("geladen\\r\\n");
+    m6502_reset();
+    /* Dauerbetrieb: Tastatur pollen, CPU-Scheibe, getippten Text (ab Zeile 5) rendern. */
+    for(;;){
+        kbd_tick();
+        m6502_run(3000);
+        for(row=0;row<6;row++) for(col=0;col<40;col++){
+            unsigned char ch=c64ram[0x0400 + row*40 + col];
+            draw_char(col,row+5, (ch>=0x20 && ch<0x7F)?ch:' ');
+        }
+        LEDR = a2key ? 0x3f : 0x01;
+    }
+    return 0;
+}
+`;
+}
+
+// PS/2-Maus auf dem Grafik-SoC (soc_gfx): initialisiert eine PS/2-Maus
+// (Reset 0xFF, Enable 0xF4) über den bidirektionalen ps2_host, dekodiert die
+// 3-Byte-Bewegungspakete und steuert den Hardware-Mauszeiger (weißer 8x8-Pfeil,
+// in gfx_gen eingeblendet). Linke Taste stempelt einen gelben Block in den
+// Framebuffer. Eigene Implementierung. Läuft auf dem soc_gfx-Bitstream.
+function fwMaus() {
+  return `
 static volatile unsigned char *const FB = (volatile unsigned char*)0x03000000;
 #define UART_ST (*(volatile unsigned int*)0x0200000C)
 #define UART_TX (*(volatile unsigned int*)0x02000008)
 #define LEDR    (*(volatile unsigned int*)0x02000000)
+#define PS2M    (*(volatile unsigned int*)0x02000018)   /* Maus RX: bit8=da,[7:0]=Byte */
+#define PS2MT   (*(volatile unsigned int*)0x0200001C)   /* Maus TX: schreiben=senden, bit0=busy */
+#define CURX    (*(volatile unsigned int*)0x02000030)
+#define CURY    (*(volatile unsigned int*)0x02000034)
+#define CUREN   (*(volatile unsigned int*)0x02000038)
 static void uputc(char c){ while(UART_ST&1){} UART_TX=(unsigned char)c; }
 static void uputs(const char*s){ while(*s) uputc(*s++); }
+static void put_hex(unsigned v){ const char*h="0123456789ABCDEF"; uputc(h[(v>>4)&0xf]); uputc(h[v&0xf]); }
+
+static void ms_send(int b){
+    while(PS2MT&1){}                 /* falls noch beschäftigt */
+    PS2MT=b;
+    while(!(PS2MT&1)){}              /* warten bis Sendung beginnt */
+    while(PS2MT&1){}                 /* warten bis fertig */
+}
+static int ms_get_to(long to){ while(to-->0){ unsigned v=PS2M; if(v&0x100) return v&0xff; } return -1; }
+
+static void fb_fill(unsigned char b){ int i; for(i=0;i<16000;i++) FB[i]=b; }
+static void stamp(int x,int y){          /* 4x4-Block (byteausgerichtet), Farbe 2 = 0xAA */
+    int bx=x>>2, dy, yy, a;
+    if(bx<0||bx>=80) return;
+    for(dy=0;dy<4;dy++){ yy=y+dy; if(yy<0||yy>199) continue; a=yy*80+bx; FB[a]=0xAA; }
+}
 
 int main(void){
-    int i;
-    for(i=0;i<16000;i++) FB[i]=0;
-    uputs("Apple II (6502) Grafik-Emulator\\r\\n");
-    m6502_reset();
-    { long g=200000; unsigned p; while(g-- > 0){ p=mPC; m6502_step(); if(mPC==p) break; } }
-    for(i=0;i<512;i++) FB[i] = c64ram[0x2000+i];  /* 6502-Bild (0x2000) -> Framebuffer */
-    uputs("Emulation fertig.\\r\\n");
-    LEDR = 0x2a;
-    for(;;){}
+    int b0,b1,b2,dx,dy; int mx=160,my=100; unsigned frame;
+    fb_fill(0x00);                        /* dunkler Hintergrund */
+    CURX=mx; CURY=my; CUREN=1;            /* Mauszeiger an */
+    uputs("PS/2-Maus startet\\r\\n");
+    ms_send(0xFF);                        /* Reset */
+    ms_get_to(4000000); ms_get_to(4000000); ms_get_to(4000000);  /* 0xFA,0xAA,0x00 */
+    ms_send(0xF4);                        /* Datenmeldung ein */
+    ms_get_to(4000000);                   /* 0xFA */
+    uputs("Maus bereit\\r\\n");
+
+    for(;;){
+        b0 = ms_get_to(20000000);
+        if(b0<0) continue;
+        if(!(b0&0x08)) continue;          /* Sync: Bit3 muss 1 sein */
+        b1 = ms_get_to(2000000);
+        b2 = ms_get_to(2000000);
+        if(b1<0||b2<0) continue;
+        dx = (b0&0x10)? (b1-256) : b1;    /* vorzeichenbehaftet */
+        dy = (b0&0x20)? (b2-256) : b2;
+        mx += dx; my -= dy;               /* Bildschirm-Y nach unten */
+        if(mx<0)mx=0; if(mx>311)mx=311;
+        if(my<0)my=0; if(my>191)my=191;
+        CURX=mx; CURY=my;
+        LEDR = b0&7;                      /* Tasten auf LEDs */
+        if(b0&1) stamp(mx,my);            /* linke Taste: Block zeichnen */
+        frame=((b0&0xff)<<16)|((b1&0xff)<<8)|(b2&0xff); (void)frame;
+    }
+    return 0;
+}
+`;
+}
+
+
+// PS/2-Maus UND -Tastatur gleichzeitig auf dem Grafik-SoC (soc_gfx): Maus ueber
+// ps2_host (Zeiger), Tastatur ueber ps2_rx (eigenes Pin-Paar 73/74). Getippte
+// Zeichen landen per eigenem 8x8-Font im Framebuffer + UART-Echo; die Maus
+// bewegt den Hardware-Zeiger. Eigene Implementierung.
+function fwMausTastatur() {
+  return `
+static volatile unsigned char *const FB = (volatile unsigned char*)0x03000000;
+#define UART_ST (*(volatile unsigned int*)0x0200000C)
+#define UART_TX (*(volatile unsigned int*)0x02000008)
+#define LEDR    (*(volatile unsigned int*)0x02000000)
+#define PS2M    (*(volatile unsigned int*)0x02000018)
+#define PS2MT   (*(volatile unsigned int*)0x0200001C)
+#define KBD     (*(volatile unsigned int*)0x02000040)
+#define CURX    (*(volatile unsigned int*)0x02000030)
+#define CURY    (*(volatile unsigned int*)0x02000034)
+#define CUREN   (*(volatile unsigned int*)0x02000038)
+static void uputc(char c){ while(UART_ST&1){} UART_TX=(unsigned char)c; }
+static void uputs(const char*s){ while(*s) uputc(*s++); }
+static void unl(void){ uputc(13); uputc(10); }
+
+static const unsigned char font8[95][8] = {
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x20 */
+  {0x20,0x20,0x20,0x20,0x20,0x00,0x20,0x00}, /* 0x21 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x22 */
+  {0x50,0xf8,0x50,0x50,0xf8,0x50,0x00,0x00}, /* 0x23 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x24 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x25 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x26 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x27 */
+  {0x10,0x20,0x40,0x40,0x40,0x20,0x10,0x00}, /* 0x28 */
+  {0x40,0x20,0x10,0x10,0x10,0x20,0x40,0x00}, /* 0x29 */
+  {0x00,0x88,0x50,0xf8,0x50,0x88,0x00,0x00}, /* 0x2a */
+  {0x00,0x20,0x20,0x70,0x20,0x20,0x00,0x00}, /* 0x2b */
+  {0x00,0x00,0x00,0x00,0x30,0x30,0x10,0x40}, /* 0x2c */
+  {0x00,0x00,0x00,0x78,0x00,0x00,0x00,0x00}, /* 0x2d */
+  {0x00,0x00,0x00,0x00,0x00,0x30,0x30,0x00}, /* 0x2e */
+  {0x08,0x08,0x10,0x20,0x40,0x80,0x80,0x00}, /* 0x2f */
+  {0x70,0x88,0x98,0xa8,0xc8,0x88,0x70,0x00}, /* 0x30 */
+  {0x20,0x60,0x20,0x20,0x20,0x20,0x70,0x00}, /* 0x31 */
+  {0x70,0x88,0x08,0x10,0x20,0x40,0xf8,0x00}, /* 0x32 */
+  {0xf8,0x08,0x10,0x30,0x08,0x88,0x70,0x00}, /* 0x33 */
+  {0x10,0x30,0x50,0x90,0xf8,0x10,0x10,0x00}, /* 0x34 */
+  {0xf8,0x80,0xf0,0x08,0x08,0x88,0x70,0x00}, /* 0x35 */
+  {0x30,0x40,0x80,0xf0,0x88,0x88,0x70,0x00}, /* 0x36 */
+  {0xf8,0x08,0x10,0x20,0x40,0x40,0x40,0x00}, /* 0x37 */
+  {0x70,0x88,0x88,0x70,0x88,0x88,0x70,0x00}, /* 0x38 */
+  {0x70,0x88,0x88,0x78,0x08,0x10,0x60,0x00}, /* 0x39 */
+  {0x00,0x30,0x30,0x00,0x30,0x30,0x00,0x00}, /* 0x3a */
+  {0x00,0x30,0x30,0x00,0x30,0x30,0x10,0x40}, /* 0x3b */
+  {0x10,0x20,0x40,0x80,0x40,0x20,0x10,0x00}, /* 0x3c */
+  {0x00,0x00,0x78,0x00,0x78,0x00,0x00,0x00}, /* 0x3d */
+  {0x40,0x20,0x10,0x08,0x10,0x20,0x40,0x00}, /* 0x3e */
+  {0x70,0x88,0x08,0x10,0x20,0x00,0x20,0x00}, /* 0x3f */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x40 */
+  {0x70,0x88,0x88,0xf8,0x88,0x88,0x88,0x00}, /* 0x41 */
+  {0xf0,0x88,0x88,0xf0,0x88,0x88,0xf0,0x00}, /* 0x42 */
+  {0x70,0x88,0x80,0x80,0x80,0x88,0x70,0x00}, /* 0x43 */
+  {0xe0,0x90,0x88,0x88,0x88,0x90,0xe0,0x00}, /* 0x44 */
+  {0xf8,0x80,0x80,0xf0,0x80,0x80,0xf8,0x00}, /* 0x45 */
+  {0xf8,0x80,0x80,0xf0,0x80,0x80,0x80,0x00}, /* 0x46 */
+  {0x70,0x88,0x80,0xb8,0x88,0x88,0x78,0x00}, /* 0x47 */
+  {0x88,0x88,0x88,0xf8,0x88,0x88,0x88,0x00}, /* 0x48 */
+  {0x70,0x20,0x20,0x20,0x20,0x20,0x70,0x00}, /* 0x49 */
+  {0x38,0x10,0x10,0x10,0x90,0x90,0x60,0x00}, /* 0x4a */
+  {0x88,0x90,0xa0,0xc0,0xa0,0x90,0x88,0x00}, /* 0x4b */
+  {0x80,0x80,0x80,0x80,0x80,0x80,0xf8,0x00}, /* 0x4c */
+  {0x88,0xd8,0xa8,0x88,0x88,0x88,0x88,0x00}, /* 0x4d */
+  {0x88,0xc8,0xa8,0x98,0x88,0x88,0x88,0x00}, /* 0x4e */
+  {0x70,0x88,0x88,0x88,0x88,0x88,0x70,0x00}, /* 0x4f */
+  {0xf0,0x88,0x88,0xf0,0x80,0x80,0x80,0x00}, /* 0x50 */
+  {0x70,0x88,0x88,0x88,0xa8,0x90,0x68,0x00}, /* 0x51 */
+  {0xf0,0x88,0x88,0xf0,0xa0,0x90,0x88,0x00}, /* 0x52 */
+  {0x78,0x80,0x80,0x70,0x08,0x08,0xf0,0x00}, /* 0x53 */
+  {0xf8,0x20,0x20,0x20,0x20,0x20,0x20,0x00}, /* 0x54 */
+  {0x88,0x88,0x88,0x88,0x88,0x88,0x70,0x00}, /* 0x55 */
+  {0x88,0x88,0x88,0x88,0x88,0x50,0x20,0x00}, /* 0x56 */
+  {0x88,0x88,0x88,0x88,0xa8,0xd8,0x88,0x00}, /* 0x57 */
+  {0x88,0x88,0x50,0x20,0x50,0x88,0x88,0x00}, /* 0x58 */
+  {0x88,0x88,0x50,0x20,0x20,0x20,0x20,0x00}, /* 0x59 */
+  {0xf8,0x08,0x10,0x20,0x40,0x80,0xf8,0x00}, /* 0x5a */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x5b */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x5c */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x5d */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x5e */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x5f */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x60 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x61 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x62 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x63 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x64 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x65 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x66 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x67 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x68 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x69 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x6a */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x6b */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x6c */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x6d */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x6e */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x6f */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x70 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x71 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x72 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x73 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x74 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x75 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x76 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x77 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x78 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x79 */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x7a */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x7b */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x7c */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x7d */
+  {0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00}, /* 0x7e */
+};
+
+static const unsigned char sctab[256] = {
+  [0x1C]='A',[0x32]='B',[0x21]='C',[0x23]='D',[0x24]='E',[0x2B]='F',[0x34]='G',
+  [0x33]='H',[0x43]='I',[0x3B]='J',[0x42]='K',[0x4B]='L',[0x3A]='M',[0x31]='N',
+  [0x44]='O',[0x4D]='P',[0x15]='Q',[0x2D]='R',[0x1B]='S',[0x2C]='T',[0x3C]='U',
+  [0x2A]='V',[0x1D]='W',[0x22]='X',[0x35]='Y',[0x1A]='Z',
+  [0x16]='1',[0x1E]='2',[0x26]='3',[0x25]='4',[0x2E]='5',[0x36]='6',[0x3D]='7',
+  [0x3E]='8',[0x46]='9',[0x45]='0',[0x29]=' ',[0x5A]=13,[0x66]=8,[0x4E]='-',[0x49]='.'
+};
+static int kb_brk = 0;
+static int kb_getc(void){
+    unsigned v = KBD;
+    if(!(v & 0x100)) return -1;
+    unsigned sc = v & 0xFF;
+    if(sc==0xF0){ kb_brk=1; return -1; }
+    if(kb_brk){ kb_brk=0; return -1; }
+    return sctab[sc] ? sctab[sc] : -1;
+}
+
+static void draw_char(int col, int row, int ch){
+    int r,p,idx,by; const unsigned char *g;
+    if(ch<0x20 || ch>0x7E) ch=' ';
+    g = font8[ch-0x20]; by = col*2;
+    for(r=0;r<8;r++){
+        unsigned char bits=g[r], left=0, right=0;
+        for(p=0;p<4;p++) if(bits & (0x80>>p)) left  |= (3 << ((3-p)*2));
+        for(p=0;p<4;p++) if(bits & (0x08>>p)) right |= (3 << ((3-p)*2));
+        idx = (row*8+r)*80 + by;
+        FB[idx]=left; FB[idx+1]=right;
+    }
+}
+
+/* ms_send mit Timeout: liefert 1, wenn das Gerät getaktet hat (busy fiel),
+   sonst 0 (keine Maus angeschlossen) – so hängt die Firmware ohne Maus nicht. */
+static int ms_send(int b){ long t;
+    for(t=0;t<100000 && (PS2MT&1);t++){}
+    PS2MT=b;
+    for(t=0;t<100000 && !(PS2MT&1);t++){}
+    for(t=0;t<3000000 && (PS2MT&1);t++){}
+    return (PS2MT&1)?0:1; }
+static int  ms_get_to(long to){ while(to-->0){ unsigned v=PS2M; if(v&0x100) return v&0xff; } return -1; }
+static void fb_fill(unsigned char b){ int i; for(i=0;i<16000;i++) FB[i]=b; }
+static void stamp(int x,int y){ int bx=x>>2,dy,yy,a; if(bx<0||bx>=80) return;
+    for(dy=0;dy<4;dy++){ yy=y+dy; if(yy<0||yy>199) continue; a=yy*80+bx; FB[a]=0xAA; } }
+
+int main(void){
+    int b0,b1,b2,dx,dy,c; int mx=160,my=100; int tc=0,tr=0; int mouse;
+    fb_fill(0x00);
+    CURX=mx; CURY=my; CUREN=1;
+    uputs("Maus + Tastatur"); unl();
+    mouse = ms_send(0xFF);                       /* Maus zuruecksetzen (mit Timeout) */
+    if(mouse){ ms_get_to(4000000); ms_get_to(4000000); ms_get_to(4000000);
+               ms_send(0xF4); ms_get_to(4000000); uputs("Maus + Tastatur bereit"); }
+    else       uputs("Nur Tastatur (keine Maus erkannt)");
+    unl();
+    for(;;){
+        c = kb_getc();
+        if(c > 0){
+            uputc((char)c);
+            if(c==13){ tc=0; if(++tr>=24) tr=0; }
+            else if(c==8){ if(tc>0){ tc--; draw_char(tc,tr,' '); } }
+            else { draw_char(tc,tr,c); if(++tc>=40){ tc=0; if(++tr>=24) tr=0; } }
+        }
+        b0 = mouse ? ms_get_to(2000) : -1;
+        if(b0>=0 && (b0&0x08)){
+            b1 = ms_get_to(2000000); b2 = ms_get_to(2000000);
+            if(b1>=0 && b2>=0){
+                dx = (b0&0x10)? (b1-256) : b1;
+                dy = (b0&0x20)? (b2-256) : b2;
+                mx += dx; my -= dy;
+                if(mx<0)mx=0; if(mx>311)mx=311;
+                if(my<0)my=0; if(my>191)my=191;
+                CURX=mx; CURY=my; LEDR=b0&7;
+                if(b0&1) stamp(mx,my);
+            }
+        }
+    }
     return 0;
 }
 `;
@@ -1007,28 +1735,204 @@ int main(void){
 `;
 }
 
+// Seriell -> SD-Karte: empfängt über UART Dateien und legt sie per FAT auf der
+// SD-Karte ab. Protokoll (Host -> Board): das Board sendet das Bereit-Byte 0x06,
+// dann sendet der Host  0x7E (Sync) + 1 Byte Namenslänge + Name (8.3, z. B.
+// "PROG.BIN") + 4-Byte-Länge (LE) + Daten. Das Board schreibt die Datei und
+// antwortet mit 0x06 (ok) bzw. 0x15 (Fehler). Läuft in einer Schleife – es
+// lassen sich mehrere Dateien nacheinander übertragen. Passend zum IDE-Plugin
+// „Datei auf SD-Karte (seriell)". RAM auf >= 12288 Wörter stellen (16-KiB-Puffer).
+function fwSer2Sd() {
+  return FW_HEADER + RT_C + FAT_C + `
+// Blockgerät für FAT = SD-Karte
+int disk_read(unsigned int lba, unsigned char *buf){ return sd_read_block(lba, buf); }
+int disk_write(unsigned int lba, const unsigned char *buf){ return sd_write_block(lba, buf); }
+
+#define MAXF (16*1024)                 /* max. Dateigröße pro Übertragung */
+static unsigned char fbuf[MAXF];
+static char fname[16];
+
+static void put_hex(unsigned v){ const char*h="0123456789ABCDEF"; uart_putc(h[(v>>4)&0xf]); uart_putc(h[v&0xf]); }
+
+int main(void){
+    FFILE f; int i, c, nl; unsigned len;
+    uart_puts("Seriell->SD bereit\\r\\n");
+    if (sd_init())   { uart_puts("SD-Init fehlgeschlagen\\r\\n"); GPIO_OUT=0x20; }
+    else if (fat_mount()){ uart_puts("Mount fehlgeschlagen\\r\\n"); GPIO_OUT=0x21; }
+    else uart_puts("SD gemountet - sende Datei vom PC\\r\\n");
+
+    for(;;){
+        uart_putc(0x06);                              /* Bereit-Byte */
+        c = uart_getc_to(8000000);                    /* auf Sync warten */
+        if (c != 0x7E) continue;                      /* nichts -> erneut 0x06 */
+
+        nl = uart_getc();                             /* Namenslänge */
+        if (nl < 1) nl = 1; if (nl > 12) nl = 12;
+        for (i=0;i<nl;i++) fname[i] = (char)uart_getc();
+        fname[nl] = 0;
+
+        { int l0=uart_getc(), l1=uart_getc(), l2=uart_getc(), l3=uart_getc();
+          len = (unsigned)l0 | ((unsigned)l1<<8) | ((unsigned)l2<<16) | ((unsigned)l3<<24); }
+
+        for (i=0;i<(int)len;i++){ int b=uart_getc(); if (i<MAXF) fbuf[i]=(unsigned char)b; }
+        if (len > MAXF) len = MAXF;                   /* Rest verworfen */
+
+        GPIO_OUT = 0x04;
+        if (fat_create(fname, &f) || fat_write(&f, fbuf, len)){
+            uart_putc(0x15);                          /* NAK = Fehler */
+            uart_puts("\\r\\nFehler beim Schreiben von "); uart_puts(fname); uart_puts("\\r\\n");
+            GPIO_OUT = 0x22;
+        } else {
+            uart_putc(0x06);                          /* ACK = ok */
+            uart_puts("\\r\\nGeschrieben: "); uart_puts(fname);
+            uart_puts(" ("); put_hex((len>>8)&0xff); put_hex(len&0xff); uart_puts(" Byte)\\r\\n");
+            GPIO_OUT = 0x0A;
+        }
+    }
+    return 0;
+}
+`;
+}
+
+// Mini-Kernel: winziges kooperatives Multitasking auf dem generischen SoC.
+// Einstieg main() (startS() ruft main); ctx_switch als top-level asm-Block.
+// Auf echtem PicoRV32 (iverilog-SoC-Sim) verifiziert. Siehe linux-baukasten/.
+function fwMiniKernel() {
+  return `/* NanoSipeed Mini-Kernel – kooperatives Multitasking auf PicoRV32 (RV32I).
+   Drei Tasks laufen unabhaengig: A=LED-Blinken, B=Lauflicht, C=UART-Zaehler.
+   Kontextwechsel in ctx_switch (unten als asm). Kein Linux – ein eigener,
+   kleiner Kernel, der in die BRAM passt. Details: linux-baukasten/01-minikernel. */
+${FW_HEADER}
+
+/* --- Kontextwechsel (RV32I): sichert ra+s0..s11, tauscht sp --- */
+asm(
+".global ctx_switch\\n"
+"ctx_switch:\\n"
+"  addi sp,sp,-52\\n"
+"  sw ra,0(sp)\\n  sw s0,4(sp)\\n  sw s1,8(sp)\\n  sw s2,12(sp)\\n"
+"  sw s3,16(sp)\\n sw s4,20(sp)\\n sw s5,24(sp)\\n sw s6,28(sp)\\n"
+"  sw s7,32(sp)\\n sw s8,36(sp)\\n sw s9,40(sp)\\n sw s10,44(sp)\\n sw s11,48(sp)\\n"
+"  sw sp,0(a0)\\n"
+"  mv sp,a1\\n"
+"  lw ra,0(sp)\\n  lw s0,4(sp)\\n  lw s1,8(sp)\\n  lw s2,12(sp)\\n"
+"  lw s3,16(sp)\\n lw s4,20(sp)\\n lw s5,24(sp)\\n lw s6,28(sp)\\n"
+"  lw s7,32(sp)\\n lw s8,36(sp)\\n lw s9,40(sp)\\n lw s10,44(sp)\\n lw s11,48(sp)\\n"
+"  addi sp,sp,52\\n"
+"  ret\\n"
+);
+extern void ctx_switch(unsigned **old_sp, unsigned *new_sp);
+
+#define CLK_HZ   27000000u
+#ifndef MS_TICKS
+#define MS_TICKS (CLK_HZ / 1000u)
+#endif
+
+static void uart_dec(unsigned v) {
+    static const unsigned pow10[10] = {
+        1000000000u,100000000u,10000000u,1000000u,100000u,10000u,1000u,100u,10u,1u };
+    int started = 0;
+    for (int i = 0; i < 10; i++) {
+        unsigned d = 0;
+        while (v >= pow10[i]) { v -= pow10[i]; d++; }
+        if (d || started || i == 9) { uart_putc('0' + d); started = 1; }
+    }
+}
+
+#define MAXTASKS 4
+#define STACKW   256
+typedef void (*taskfn)(void);
+static unsigned task_stack[MAXTASKS][STACKW];
+static unsigned *task_sp[MAXTASKS];
+static int ntasks = 0;
+static int cur = 0;
+static unsigned *boot_sp;
+
+static void task_create(taskfn entry) {
+    int i = ntasks++;
+    unsigned *sp = &task_stack[i][STACKW];
+    sp -= 13;
+    sp[0] = (unsigned)entry;
+    for (int k = 1; k < 13; k++) sp[k] = 0;
+    task_sp[i] = sp;
+}
+void yield(void) {
+    int prev = cur;
+    cur = cur + 1;
+    if (cur >= ntasks) cur = 0;
+    if (cur == prev) return;
+    ctx_switch(&task_sp[prev], task_sp[cur]);
+}
+void k_sleep_ms(unsigned ms) {
+    while (ms--) { unsigned t0 = TIMER; while ((TIMER - t0) < MS_TICKS) yield(); }
+}
+static void sched_start(void) { cur = 0; ctx_switch(&boot_sp, task_sp[0]); }
+
+static volatile unsigned leds = 0;
+static void set_led(int bit, int on) {
+    if (on) leds |= (1u << bit); else leds &= ~(1u << bit);
+    GPIO_OUT = leds & 0x3f;
+}
+static void task_a(void) { int on=0; for(;;){ on=!on; set_led(0,on); uart_puts("[A] blink\\n"); k_sleep_ms(200);} }
+static void task_b(void) { int p=1; for(;;){ set_led(1,p==1); set_led(2,p==2); set_led(3,p==3); p=(p==3)?1:p+1; uart_puts("[B] run\\n"); k_sleep_ms(120);} }
+static void task_c(void) { unsigned n=0; for(;;){ uart_puts("[C] tick "); uart_dec(n++); uart_putc('\\n'); k_sleep_ms(300);} }
+
+void main(void) {
+    uart_puts("\\nNanoSipeed Mini-Kernel (kooperativ) auf PicoRV32\\n");
+    uart_puts("Tasks: A=blink B=lauflicht C=zaehler\\n\\n");
+    task_create(task_a);
+    task_create(task_b);
+    task_create(task_c);
+    sched_start();
+    for (;;) { }
+}
+`;
+}
+
+// SoC-Varianten: generic (nur Logik, UI-RAM) / hdmi (Textbildschirm) / gfx (Grafik).
+// Die HDMI-/Grafik-Tops sind feste Core-Dateien mit fester RAM-Größe (WORDS).
+const SOC_VARIANTS = {
+  generic: { top: 'soc_top',  words: null, cst: 'generic',
+    label: 'Generisch (LED/UART/SD, RAM einstellbar)' },
+  hdmi:    { top: 'soc_hdmi', words: 8192, cst: 'soc_hdmi.cst',
+    label: 'HDMI-Text (Terminal/ZX80/C64)' },
+  gfx:     { top: 'soc_gfx',  words: 12288, cst: 'soc_gfx.cst',
+    label: 'HDMI-Grafik (CPC/Apple II/Maus)' },
+};
+
 const FIRMWARES = [
-  { id: 'blink', name: 'Lauflicht + UART „Hello“', code: exampleC() },
-  { id: 'ledcount', name: 'LED-Binärzähler', code: fwLedCount() },
-  { id: 'buttons', name: 'Taster → LEDs', code: fwButtons() },
-  { id: 'uartcount', name: 'UART-Zähler (0–9)', code: fwUartCount() },
-  { id: 'sdblock', name: 'SD-Karte: Block schreiben + lesen', code: fwSdBlock() },
-  { id: 'fat', name: 'SD-Karte: FAT – Datei schreiben + lesen', code: fwFat() },
-  { id: 'terminal', name: 'HDMI-Terminal (UART → Bildschirm)', code: fwTerminal() },
-  { id: 'zx80', name: 'ZX80-Z80-Emulator → HDMI', code: fwZx80() },
-  { id: 'c64', name: 'C64-6502-Emulator → HDMI', code: fwC64() },
-  { id: 'cpc', name: 'CPC 6128 (Z80) → HDMI-Grafik', code: fwCpc() },
-  { id: 'apple2', name: 'Apple II (6502) → HDMI-Grafik', code: fwApple2() },
+  { id: 'blink', name: 'Lauflicht + UART „Hello“', soc: 'generic', code: exampleC() },
+  { id: 'ledcount', name: 'LED-Binärzähler', soc: 'generic', code: fwLedCount() },
+  { id: 'buttons', name: 'Taster → LEDs', soc: 'generic', code: fwButtons() },
+  { id: 'uartcount', name: 'UART-Zähler (0–9)', soc: 'generic', code: fwUartCount() },
+  { id: 'sdblock', name: 'SD-Karte: Block schreiben + lesen', soc: 'generic', code: fwSdBlock() },
+  { id: 'fat', name: 'SD-Karte: FAT – Datei schreiben + lesen', soc: 'generic', code: fwFat() },
+  { id: 'ser2sd', name: 'Seriell → SD-Karte (Datei vom PC empfangen)', soc: 'generic', code: fwSer2Sd() },
+  { id: 'minikernel', name: 'Mini-Kernel (Multitasking, kooperativ)', soc: 'generic', code: fwMiniKernel() },
+  { id: 'terminal', name: 'HDMI-Terminal (UART → Bildschirm)', soc: 'hdmi', code: fwTerminal() },
+  { id: 'zx80', name: 'ZX80-Z80-Emulator → HDMI', soc: 'hdmi', code: fwZx80() },
+  { id: 'c64', name: 'C64-6502-Emulator → HDMI', soc: 'hdmi', code: fwC64() },
+  { id: 'cpc', name: 'CPC 6128 (Z80) → HDMI-Grafik', soc: 'gfx', code: fwCpc() },
+  { id: 'apple2', name: 'Apple II (6502) → HDMI-Grafik', soc: 'gfx', code: fwApple2() },
+  { id: 'maus', name: 'PS/2-Maus → HDMI-Grafik (Mauszeiger)', soc: 'gfx', code: fwMaus() },
+  { id: 'maustast', name: 'PS/2-Maus + Tastatur → HDMI-Grafik', soc: 'gfx', code: fwMausTastatur() },
 ];
 
 function startS() {
-  return `/* Startup für PicoRV32: Stackpointer setzen, main() aufrufen */
+  return `/* Startup für PicoRV32: Stackpointer setzen, .bss nullen, main() aufrufen.
+   Das Nullen ist nötig, weil firmware.hex nur die geladenen Abschnitte abdeckt –
+   uninitialisierte C-Globals (z. B. Tastaturzustand) wären sonst undefiniert. */
     .section .text.init
     .global _start
 _start:
     la   sp, _stack_top
-    call main
-1:  j    1b
+    la   t0, _sbss
+    la   t1, _ebss
+1:  bgeu t0, t1, 2f
+    sw   zero, 0(t0)
+    addi t0, t0, 4
+    j    1b
+2:  call main
+3:  j    3b
 `;
 }
 
@@ -1044,8 +1948,13 @@ SECTIONS {
     .text   : { *(.text.init) *(.text*) } > RAM
     .rodata : { *(.rodata*) *(.srodata*) } > RAM
     .data   : { *(.data*) *(.sdata*) } > RAM
-    .bss    : { *(.bss*) *(.sbss*) *(COMMON) } > RAM
-    . = ALIGN(4);
+    .bss (NOLOAD) : {
+        . = ALIGN(4);
+        _sbss = .;
+        *(.bss*) *(.sbss*) *(COMMON)
+        . = ALIGN(4);
+        _ebss = .;
+    } > RAM
     _stack_top = ORIGIN(RAM) + LENGTH(RAM);
 }
 `;
@@ -1069,6 +1978,7 @@ module soc_top (
     output wire [5:0]  led,
     input  wire [1:0]  btn,
     output wire        uart_tx,
+    input  wire        uart_rx,
     output wire        sd_sck,
     output wire        sd_mosi,
     input  wire        sd_miso,
@@ -1117,6 +2027,7 @@ module soc_top (
     localparam [31:0] ADDR_UART_TX  = 32'h0200_0008;
     localparam [31:0] ADDR_UART_ST  = 32'h0200_000C;
     localparam [31:0] ADDR_CYCLES   = 32'h0200_0010;
+    localparam [31:0] ADDR_UART_RX  = 32'h0200_0014;  // gelesenes Byte (RX)
     localparam [31:0] ADDR_SD_CTRL  = 32'h0200_0020;  // bit0=init bit1=read bit2=write / busy,ready,error
     localparam [31:0] ADDR_SD_BLK   = 32'h0200_0024;  // Blocknummer (LBA)
     localparam [31:0] ADDR_SD_DATA  = 32'h0200_0028;  // Pufferbyte, Zeiger auto-inkrement
@@ -1127,6 +2038,7 @@ module soc_top (
     wire is_gin  = (mem_addr == ADDR_GPIO_IN);
     wire is_utx  = (mem_addr == ADDR_UART_TX);
     wire is_ust  = (mem_addr == ADDR_UART_ST);
+    wire is_urx  = (mem_addr == ADDR_UART_RX);
     wire is_cyc  = (mem_addr == ADDR_CYCLES);
     wire is_sdctrl = (mem_addr == ADDR_SD_CTRL);
     wire is_sdblk  = (mem_addr == ADDR_SD_BLK);
@@ -1152,6 +2064,13 @@ module soc_top (
         .clk(clk27), .start(uart_start), .data(uart_byte),
         .tx(uart_tx), .busy(uart_busy)
     );
+
+    // ---- UART-Empfänger (für Seriell -> SD-Karte usw.) ----
+    wire [7:0] urx_data; wire urx_ready;
+    uart_rx #(.DIVISOR(${divisor})) urx (
+        .clk(clk27), .rx(uart_rx), .data(urx_data), .ready(urx_ready)
+    );
+    reg [7:0] rx_byte = 8'd0; reg rx_have = 1'b0;
 
     // ---- SD-Karte (SPI-Blockcontroller) ----
     reg         sd_init = 0, sd_read = 0, sd_write = 0;
@@ -1180,6 +2099,7 @@ module soc_top (
         sd_read    <= 1'b0;
         sd_write   <= 1'b0;
         sd_we      <= 1'b0;
+        if (urx_ready) begin rx_byte <= urx_data; rx_have <= 1'b1; end
         if (mem_valid && !ready) begin
             ready    <= 1'b1;
             mem_rdata <= 32'h0000_0000;
@@ -1200,7 +2120,9 @@ module soc_top (
                     uart_start <= 1'b1;
                 end
             end else if (is_ust) begin
-                mem_rdata <= {31'b0, uart_busy};
+                mem_rdata <= {30'b0, rx_have, uart_busy};
+            end else if (is_urx) begin
+                mem_rdata <= {24'b0, rx_byte}; rx_have <= 1'b0;
             end else if (is_cyc) begin
                 mem_rdata <= cycles;
             end else if (is_sdctrl) begin
@@ -1284,6 +2206,8 @@ function socCst() {
   C.push('IO_PORT "btn[1]" IO_TYPE=LVCMOS33;');
   C.push('IO_LOC  "uart_tx" 69;');
   C.push('IO_PORT "uart_tx" IO_TYPE=LVCMOS33;');
+  C.push('IO_LOC  "uart_rx" 70;');
+  C.push('IO_PORT "uart_rx" IO_TYPE=LVCMOS33 PULL_MODE=UP;');
   // microSD-Slot (SPI-Modus)
   C.push('IO_LOC  "sd_sck" 83;\nIO_PORT "sd_sck" IO_TYPE=LVCMOS33;');
   C.push('IO_LOC  "sd_mosi" 82;\nIO_PORT "sd_mosi" IO_TYPE=LVCMOS33;');
@@ -1303,8 +2227,9 @@ function socTestbench(cycles) {
     "  reg [1:0] btn = 2'b11;   // Taster losgelassen (aktiv LOW)",
     '  wire [5:0] led;',
     '  wire uart_tx;',
+    "  reg  uart_rx = 1'b1;   // Ruhepegel high (kein Empfang in dieser Testbench)",
     '  wire sd_sck, sd_mosi, sd_cs; wire sd_miso;',
-    '  soc_top dut (.clk27(clk27), .led(led), .btn(btn), .uart_tx(uart_tx),',
+    '  soc_top dut (.clk27(clk27), .led(led), .btn(btn), .uart_tx(uart_tx), .uart_rx(uart_rx),',
     '    .sd_sck(sd_sck), .sd_mosi(sd_mosi), .sd_miso(sd_miso), .sd_cs(sd_cs));',
     '  sd_model sdcard (.clk(clk27), .cs(sd_cs), .sck(sd_sck), .mosi(sd_mosi), .miso(sd_miso));',
     '  always #18.5 clk27 = ~clk27;   // ~27 MHz',
@@ -1322,5 +2247,5 @@ function socTestbench(cycles) {
 
 window.Soc = {
   DEFAULT_WORDS, CLK_FREQ, BAUD,
-  exampleC, startS, linker, socVerilog, socCst, socTestbench, FIRMWARES, FAT_C,
+  exampleC, startS, linker, socVerilog, socCst, socTestbench, FIRMWARES, SOC_VARIANTS, FAT_C,
 };

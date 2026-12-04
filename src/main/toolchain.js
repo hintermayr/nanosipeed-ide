@@ -334,7 +334,8 @@ async function buildFirmware({ dir, cSource, startS, linker, toolchainPath }, lo
   let code = await run(
     gcc,
     ['-march=rv32i', '-mabi=ilp32', '-Os', '-ffreestanding', '-nostdlib',
-     '-nostartfiles', '-Wl,-T,sections.ld', '-o', 'firmware.elf', 'start.S', 'firmware.c'],
+     '-nostartfiles', '-ffunction-sections', '-fdata-sections', '-Wl,--gc-sections',
+     '-Wl,-T,sections.ld', '-o', 'firmware.elf', 'start.S', 'firmware.c'],
     opts, log
   );
   if (code !== 0) throw new Error(`gcc endete mit Code ${code}`);
@@ -463,8 +464,125 @@ function uploadProgram({ device, programHex }, log) {
   });
 }
 
+// ---- Serieller Datenspeicher-Upload (Emulator-RAM ODER SD-Karte) -----------
+// Beide Protokolle starten mit dem Bereit-Byte 0x06 vom Board. Danach sendet
+// der Host je nach Ziel:
+//   mode 'emu' (STORAGE_SER_C): 0x7E + 2-Byte-Länge(LE) + Daten. Keine Antwort.
+//   mode 'sd'  (fwSer2Sd):      0x7E + 1-Byte-Namenslänge + Name(8.3) +
+//                               4-Byte-Länge(LE) + Daten. Antwort: 0x06 ok / 0x15 Fehler.
+// Liest die Datei im Hauptprozess, wartet (optional) auf 0x06 und schreibt den
+// Rahmen. Hält den laufenden Monitor nicht selbst an – der Renderer trennt ihn.
+function storageUpload({ device, baud, filePath, data, waitReady, timeoutMs, mode, sdName }, log) {
+  return new Promise((resolve, reject) => {
+    if (!device) return reject(new Error('Keine serielle Schnittstelle gewählt.'));
+    baud = baud || 115200;
+    mode = mode === 'sd' ? 'sd' : 'emu';
+    let payload;
+    try {
+      payload = filePath ? fs.readFileSync(filePath)
+                         : Buffer.from(data || []);
+    } catch (e) {
+      return reject(new Error('Datei konnte nicht gelesen werden: ' + e.message));
+    }
+    if (payload.length === 0) return reject(new Error('Datei ist leer.'));
+
+    let header, maxBytes;
+    if (mode === 'sd') {
+      maxBytes = 16 * 1024;                        // MAXF in fwSer2Sd
+      let name = String(sdName || 'DATEI.BIN').trim().toUpperCase();
+      if (!/^[A-Z0-9_.\-]{1,12}$/.test(name)) {
+        return reject(new Error(`Ungültiger SD-Dateiname „${name}" (nur 8.3, z. B. PROG.BIN).`));
+      }
+      if (payload.length > maxBytes) {
+        return reject(new Error(`Datei zu groß für SD-Übertragung (${payload.length} Byte, max. ${maxBytes}). RAM der Firmware erhöhen.`));
+      }
+      const nameBuf = Buffer.from(name, 'ascii');
+      const len = payload.length;
+      header = Buffer.concat([
+        Buffer.from([0x7e, nameBuf.length]),
+        nameBuf,
+        Buffer.from([len & 0xff, (len >> 8) & 0xff, (len >> 16) & 0xff, (len >> 24) & 0xff]),
+      ]);
+      log && log(`SD-Upload: ${name}, ${len} Byte an ${device} (${baud} Baud)\n`);
+    } else {
+      maxBytes = 0xffff;
+      if (payload.length > maxBytes) {
+        return reject(new Error(`Datei zu groß (${payload.length} Byte, max. 65535).`));
+      }
+      const len = payload.length;
+      header = Buffer.from([0x7e, len & 0xff, (len >> 8) & 0xff]);
+      log && log(`Emulator-Speicher: ${len} Byte an ${device} (${baud} Baud)\n`);
+    }
+    const len = payload.length;
+    const frame = Buffer.concat([header, payload]);
+
+    // 8N1 roh, keine Flusskontrolle.
+    const stty = spawn('bash', ['-c',
+      `stty -F ${device} ${baud} cs8 -cstopb -parenb -crtscts raw -echo -ixon -ixoff`]);
+    let sttyErr = '';
+    stty.stderr.on('data', (d) => { sttyErr += d.toString(); });
+    stty.on('error', (e) => reject(e));
+    stty.on('close', (code) => {
+      if (code !== 0) return reject(new Error(sttyErr.trim() || 'stty fehlgeschlagen.'));
+
+      const rs = fs.createReadStream(device);
+      let done = false;
+      let sent = false;        // Rahmen schon gesendet? (Status-Phase)
+      const fail = (msg) => { if (done) return; done = true; try { rs.destroy(); } catch (_) {} reject(msg instanceof Error ? msg : new Error(msg)); };
+      const ok = () => { if (done) return; done = true; try { rs.destroy(); } catch (_) {} resolve({ ok: true, bytes: len }); };
+
+      const sendFrame = () => {
+        const ws = fs.createWriteStream(device);
+        ws.on('error', (e) => fail(e));
+        ws.write(frame, (err) => {
+          if (err) return fail(err);
+          sent = true;
+          log && log(`Rahmen gesendet (${frame.length} Byte).\n`);
+          ws.end();
+          if (mode === 'sd') {
+            // Auf Status-Byte des Boards warten (0x06 ok / 0x15 Fehler).
+            log && log('Warte auf Bestätigung der SD-Karte …\n');
+            setTimeout(() => fail('Timeout: keine Bestätigung der SD-Karte. Läuft die Firmware „Seriell → SD"?'),
+                       timeoutMs || 20000);
+          } else {
+            setTimeout(() => {
+              log && log('Übertragung abgeschlossen.\n');
+              ok();
+            }, 400);
+          }
+        });
+      };
+
+      rs.on('error', (e) => fail(e));
+      rs.on('data', (chunk) => {
+        if (done) return;
+        if (!sent) {
+          // Phase 1: auf Bereit-Byte 0x06 warten.
+          if (chunk.includes(0x06)) {
+            log && log('Bereit-Byte 0x06 empfangen – sende Rahmen.\n');
+            sendFrame();
+          }
+        } else if (mode === 'sd') {
+          // Phase 2: Status-Byte.
+          if (chunk.includes(0x06)) { log && log('SD-Karte: OK (0x06).\n'); ok(); }
+          else if (chunk.includes(0x15)) { fail('SD-Karte meldet Fehler (0x15) beim Schreiben.'); }
+        }
+      });
+
+      if (!waitReady) {
+        log && log('Sende sofort (ohne auf Bereit-Byte zu warten).\n');
+        setTimeout(() => { if (!sent && !done) sendFrame(); }, 150);
+        return;
+      }
+      log && log('Warte auf Bereit-Byte 0x06 vom Board …\n');
+      setTimeout(() => { if (!sent) fail('Timeout: kein Bereit-Byte (0x06) empfangen. Firmware/Emulator neu starten und erneut senden.'); },
+                 timeoutMs || 15000);
+    });
+  });
+}
+
 module.exports = {
   detect, detectRiscv, build, buildFirmware, flash, simulate, simulateFiles, detectBoard,
-  listSerial, startSerial, stopSerial, uploadProgram, analyze,
+  listSerial, startSerial, stopSerial, uploadProgram, storageUpload, analyze,
   DEVICE, FAMILY, BOARD, TOOLS, SIM_TOOLS,
 };

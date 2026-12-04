@@ -1,50 +1,44 @@
-// spi_master – 8-Bit-SPI-Master (Mode 0) für die NanoSipeed IDE
-// CPOL=0, CPHA=0: SCK ruht auf 0, MOSI wechselt mit fallender SCK-Flanke,
-// MISO wird mit steigender SCK-Flanke übernommen. MSB zuerst.
-// 'start' (1 Takt) überträgt ein Byte, wenn !busy. SCK-Periode = 2*DIV Takte.
+// spi_master.v – generischer SPI-Master (Mode 0, MSB zuerst) fuer die NanoSipeed IDE.
+// Ein Byte pro Transfer: start pulst -> 8 Bit raus (MOSI) / 8 Bit rein (MISO), busy
+// faellt am Ende. SCK-Halbperiode = DIV Takte. CS wird AUSSERHALB gesteuert (die
+// Software baut die Rahmen, z.B. fuer den WIZnet W5500). Original-Implementierung.
 `default_nettype none
 
-module spi_master #(parameter DIV = 8) (
+module spi_master #(parameter DIV = 4) (
     input  wire       clk,
-    input  wire       start,
+    input  wire       resetn,
+    input  wire       start,      // 1 Takt: Byte 'tx' senden (wenn !busy)
     input  wire [7:0] tx,
-    output reg  [7:0] rx,            // zuletzt empfangenes Byte
+    output reg  [7:0] rx,         // empfangenes Byte (gueltig wenn busy faellt)
     output reg        busy,
     output reg        sck,
     output reg        mosi,
     input  wire       miso
 );
-    reg [15:0] dc = 0;              // halbe SCK-Periode
-    reg [3:0]  bits = 0;           // verbleibende Bits
-    reg [7:0]  shreg = 0;
-    reg        run = 1'b0;
-
-    initial begin rx = 8'h0; busy = 1'b0; sck = 1'b0; mosi = 1'b0; end
+    reg [7:0]  txsh, rxsh;
+    reg [4:0]  half;              // 0..15 Halbbit-Schritte (= 8 Bit)
+    reg [15:0] cnt;
+    initial begin busy=0; sck=0; mosi=0; rx=0; end
 
     always @(posedge clk) begin
-        if (!run) begin
-            sck <= 1'b0;
-            if (start) begin
-                shreg <= tx; mosi <= tx[7];
-                bits <= 4'd8; dc <= DIV - 1; sck <= 1'b0;
-                run <= 1'b1; busy <= 1'b1;
-            end
-        end else if (dc != 0) begin
-            dc <= dc - 16'd1;
-        end else begin
-            dc <= DIV - 1;
-            if (!sck) begin
-                sck <= 1'b1;                       // steigende Flanke: MISO abtasten
-                shreg <= {shreg[6:0], miso};
-            end else begin
-                sck <= 1'b0;                       // fallende Flanke: nächstes Bit ausgeben
-                if (bits == 4'd1) begin
-                    run <= 1'b0; busy <= 1'b0; mosi <= 1'b0;
-                    rx <= shreg;                   // komplettes Byte (MISO eingeschoben)
+        if (!resetn) begin busy<=0; sck<=0; half<=0; cnt<=0; mosi<=0; end
+        else if (start && !busy) begin
+            txsh <= tx; mosi <= tx[7]; rxsh <= 8'd0;
+            busy <= 1'b1; sck <= 1'b0; half <= 5'd0; cnt <= 16'd0;
+        end else if (busy) begin
+            if (cnt != DIV-1) cnt <= cnt + 16'd1;
+            else begin
+                cnt <= 16'd0;
+                if (half[0] == 1'b0) begin
+                    sck  <= 1'b1;                       // steigende Flanke: MISO abtasten
+                    rxsh <= {rxsh[6:0], miso};
                 end else begin
-                    bits <= bits - 4'd1;
-                    mosi <= shreg[7];
+                    sck  <= 1'b0;                       // fallende Flanke: naechstes MOSI-Bit
+                    txsh <= {txsh[6:0], 1'b0};
+                    mosi <= txsh[6];
                 end
+                if (half == 5'd15) begin busy <= 1'b0; sck <= 1'b0; rx <= rxsh; end
+                half <= half + 5'd1;
             end
         end
     end

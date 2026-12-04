@@ -347,10 +347,33 @@ Soc.FIRMWARES.forEach((fw) => {
   o.textContent = fw.name;
   fwSel.appendChild(o);
 });
+// Liefert die SoC-Variante der aktuell gewählten Firmware (generic/hdmi/gfx).
+function currentVariant() {
+  const fw = Soc.FIRMWARES.find((f) => f.id === fwSel.value);
+  const key = (fw && fw.soc) || 'generic';
+  return { key, info: Soc.SOC_VARIANTS[key] };
+}
+// Effektive RAM-Wörter: feste Größe bei hdmi/gfx, sonst UI-Feld.
+function effectiveWords() {
+  const v = currentVariant();
+  return v.info.words || (Number($('#soc-words').value) || Soc.DEFAULT_WORDS);
+}
+function updateVariantUI() {
+  const v = currentVariant();
+  const el = $('#soc-variant');
+  if (el) el.textContent = 'SoC: ' + v.info.label;
+  const wordsInput = $('#soc-words');
+  if (wordsInput) {
+    if (v.info.words) { wordsInput.value = v.info.words; wordsInput.disabled = true; }
+    else { wordsInput.disabled = false; }
+  }
+}
 fwSel.onchange = () => {
   const fw = Soc.FIRMWARES.find((f) => f.id === fwSel.value);
   if (fw) $('#soc-c').value = fw.code;
+  updateVariantUI();
 };
+updateVariantUI();
 
 // firmware.hex auf die RAM-Größe auffüllen (vermeidet die $readmemh-Warnung)
 function padHex(hex, words) {
@@ -367,7 +390,7 @@ $('#btn-soc-show').onclick = () => {
 };
 
 $('#btn-fw-build').onclick = async () => {
-  const words = Number($('#soc-words').value) || Soc.DEFAULT_WORDS;
+  const words = effectiveWords();
   showTab('console');
   logLine('\n──────── Firmware-Build gestartet ────────\n');
   const res = await api.buildFirmware({
@@ -391,7 +414,12 @@ $('#btn-soc-sim').onclick = async () => {
     alert('Kein firmware.hex vorhanden. Erst „Firmware compilieren“ klicken oder Hex einfügen.');
     return;
   }
-  const words = Number($('#soc-words').value) || Soc.DEFAULT_WORDS;
+  if (currentVariant().key !== 'generic') {
+    showTab('riscv');
+    alert('Die SoC-Simulation ist nur für den generischen SoC vorgesehen. HDMI-/Grafik-Firmwares baust du direkt („SoC bauen“) und flashst sie aufs Board.');
+    return;
+  }
+  const words = effectiveWords();
   const cycles = Number($('#soc-sim-cycles').value) || 20000;
   showTab('console');
   logLine('\n──────── SoC-Simulation gestartet ────────\n');
@@ -411,7 +439,8 @@ $('#btn-soc-sim').onclick = async () => {
 };
 
 $('#btn-soc-build').onclick = async () => {
-  const words = Number($('#soc-words').value) || Soc.DEFAULT_WORDS;
+  const v = currentVariant();
+  const words = effectiveWords();
   const hex = $('#soc-hex').value.trim();
   if (!hex) {
     showTab('riscv');
@@ -419,12 +448,16 @@ $('#btn-soc-build').onclick = async () => {
     return;
   }
   showTab('console');
-  logLine('\n──────── SoC-Build gestartet ────────\n');
-  const res = await api.buildSoc({
-    socVerilog: Soc.socVerilog(words),
-    cst: Soc.socCst(),
+  logLine(`\n──────── SoC-Build (${v.info.label}) gestartet ────────\n`);
+  const payload = {
+    variant: v.key,
     firmwareHex: padHex(hex, words),
-  });
+  };
+  if (v.key === 'generic') {
+    payload.socVerilog = Soc.socVerilog(words);
+    payload.cst = Soc.socCst();
+  }
+  const res = await api.buildSoc(payload);
   if (res.ok) logLine('\nBitstream fertig. Jetzt „Flash (SRAM)“ oder „In Flash“ klicken.\n');
   else logLine(`\nSoC-Build fehlgeschlagen: ${res.error}\n`);
 };
@@ -671,6 +704,40 @@ $('#serial-connect').onclick = async () => {
 api.onSerial((d) => { serialOut.textContent += d; serialOut.scrollTop = serialOut.scrollHeight; });
 api.onSerialEnd(() => { serialConnected = false; $('#serial-connect').textContent = 'Verbinden'; });
 
+// ----------------------------------------------- Emulator-Datenspeicher (seriell)
+let storageFile = null; // { path, name, size }
+const storageStatus = $('#storage-status');
+if ($('#storage-file')) {
+  $('#storage-file').onclick = async () => {
+    const r = await api.pickStorageFile();
+    if (!r || !r.ok) return;
+    storageFile = r;
+    $('#storage-filename').textContent = `${r.name} (${r.size} Byte)`;
+    $('#storage-filename').className = '';
+  };
+  const storageTarget = $('#storage-target');
+  storageTarget.onchange = () => {
+    $('#storage-namewrap').style.display = storageTarget.value === 'sd' ? '' : 'none';
+  };
+  $('#storage-send').onclick = async () => {
+    if (!storageFile) { storageStatus.textContent = 'Erst eine Datei wählen.'; return; }
+    const device = $('#serial-dev').value;
+    if (!device) { storageStatus.textContent = 'Keine serielle Schnittstelle gewählt.'; return; }
+    const baud = Number($('#serial-baud').value) || 115200;
+    const waitReady = $('#storage-wait').checked;
+    const mode = storageTarget.value;
+    const sdName = $('#storage-sdname').value;
+    // Monitor belegt den Port – vor dem Upload trennen.
+    if (serialConnected) { await api.stopSerial(); }
+    storageStatus.textContent = 'Sende …';
+    showTab('console');
+    const res = await api.storageUpload({ device, baud, filePath: storageFile.path, waitReady, mode, sdName });
+    storageStatus.textContent = res.ok
+      ? `✓ ${res.bytes} Byte ${mode === 'sd' ? 'auf SD-Karte' : 'übertragen'}.`
+      : `✗ ${res.error}`;
+  };
+}
+
 // ---------------------------------------------------------------- Toolchain-Status
 async function detectToolchain() {
   const info = await api.detectToolchain();
@@ -801,21 +868,30 @@ Pinout.renderPinout($('#pinout'));
 // ---------------------------------------------------------------- Canvas-Zoom & Schwenken
 const canvasWrap = $('#canvas-wrap');
 function updateZoomLabel() { $('#cz-label').textContent = Math.round(editor.getZoom() * 100) + ' %'; updateStatus(); saveUI(); }
-$('#cz-in').onclick = () => { editor.zoomBy(1.2); updateZoomLabel(); };
-$('#cz-out').onclick = () => { editor.zoomBy(1 / 1.2); updateZoomLabel(); };
+// Zoom um einen festen Punkt (px,py = Pixel relativ zum Canvas-Fenster): der
+// Punkt unter dem Cursor bleibt an Ort und Stelle (Zoommittelpunkt = Cursor).
+function zoomAtPoint(factor, px, py) {
+  const old = editor.getZoom();
+  const cx = canvasWrap.scrollLeft + px, cy = canvasWrap.scrollTop + py;
+  const nz = editor.zoomBy(factor);
+  const k = nz / old;
+  if (k !== 1) {
+    canvasWrap.scrollLeft = cx * k - px;
+    canvasWrap.scrollTop = cy * k - py;
+  }
+  updateZoomLabel();
+}
+function zoomAtCenter(factor) { zoomAtPoint(factor, canvasWrap.clientWidth / 2, canvasWrap.clientHeight / 2); }
+$('#cz-in').onclick = () => zoomAtCenter(1.2);
+$('#cz-out').onclick = () => zoomAtCenter(1 / 1.2);
 $('#cz-fit').onclick = () => { editor.setZoom(1); updateZoomLabel(); canvasWrap.scrollTo(0, 0); };
+// Mausrad über der Zeichenfläche zoomt auf den Mauszeiger.
+// Umschalt (Shift) + Mausrad bzw. die Scrollleisten/mittlere Maustaste zum Schwenken.
 canvasWrap.addEventListener('wheel', (e) => {
-  if (!e.ctrlKey) return;              // nur mit Strg zoomen, sonst normal scrollen
+  if (e.shiftKey) return;              // Shift+Rad = normal scrollen
   e.preventDefault();
   const rect = canvasWrap.getBoundingClientRect();
-  const px = e.clientX - rect.left, py = e.clientY - rect.top;
-  const cx = canvasWrap.scrollLeft + px, cy = canvasWrap.scrollTop + py;
-  const old = editor.getZoom();
-  const nz = editor.zoomBy(e.deltaY < 0 ? 1.1 : 1 / 1.1);
-  const k = nz / old;
-  canvasWrap.scrollLeft = cx * k - px;
-  canvasWrap.scrollTop = cy * k - py;
-  updateZoomLabel();
+  zoomAtPoint(e.deltaY < 0 ? 1.1 : 1 / 1.1, e.clientX - rect.left, e.clientY - rect.top);
 }, { passive: false });
 // Schwenken mit mittlerer Maustaste
 let panning = null;
