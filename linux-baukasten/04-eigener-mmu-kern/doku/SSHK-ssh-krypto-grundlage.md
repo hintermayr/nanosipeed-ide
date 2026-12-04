@@ -363,12 +363,11 @@ ALLE 10/10 Tests bestanden
 ```
 
 Damit ist die **kryptografische Transportschicht vollständig und in sich bewiesen**.
-Was zum fertigen SSH-Login noch fehlt, ist kein Krypto mehr, sondern **Verdrahtung mit
-der Außenwelt**: der eigentliche Nachrichtenaustausch über echte TCP-Sockets
-(`SSH_MSG_KEXINIT`, `NEWKEYS`, `SERVICE_REQUEST`, Auth- und Kanal-Nachrichten), die
-Benutzer-Authentifizierung und das Anhängen einer Shell – und, als Letztes, die
-Interoperabilität mit echtem OpenSSH. Das ist erst mit dem W5500-Netz am Board real
-prüfbar.
+Der eigentliche Nachrichtenaustausch (`SSH_MSG_KEXINIT`, `NEWKEYS`, `SERVICE_REQUEST`,
+Auth- und Kanal-Nachrichten), die Benutzer-Authentifizierung und das Anhängen einer Shell
+folgen in den nächsten Abschnitten – bis hin zur **bewiesenen Interoperabilität mit echtem
+OpenSSH** (SSHK.13). Was danach zum Board-Login bleibt, ist kein Krypto mehr, sondern allein
+die **Verdrahtung mit der Außenwelt** (UART/W5500).
 
 ## SSHK.10 Die Entropiequelle: ein Hardware-TRNG (und ein ehrlicher Befund)
 
@@ -528,13 +527,66 @@ Zeile für Zeile dieselbe. Die Negativfälle zeigen, dass die Sicherheit trägt:
 Nutzerschlüssel wird abgewiesen, und ein nicht erwarteter Hostschlüssel (known-hosts-
 Mismatch) lässt den Client sofort abbrechen.
 
-Was zum fertigen Login damit noch bleibt, ist reine **Transport-Anbindung ohne Krypto**:
-diese zwei Callbacks am Board mit echten UART- bzw. W5500-Bytes füllen – und zuletzt der
-Interop-Test gegen echtes OpenSSH (dafür braucht es die strikte RFC-4253-Klartext-
-Polsterung inklusive Längenfeld; hier teilen der eigene Client und Server dieselbe
-AEAD-Polsterkonvention, was für die eigene Gegenstelle genügt). Das ist am Board dran.
+Dass die eigene Gegenstelle sich versteht, ist das eine – ob ein **echter, fremder
+SSH-Client** mit dem Server redet, das andere. Genau das ist der nächste Abschnitt.
 
-## SSHK.13 Der ehrliche Fahrplan zum SSH-Login
+## SSHK.13 Der Härtetest: Interoperabilität mit echtem OpenSSH
+
+Bis hierher sprachen immer *zwei Stücke desselben Codes* miteinander. Der eigentliche
+Beweis, dass hier wirklich **SSH** gebaut wurde und nicht nur ein selbstkonsistentes
+Protokoll-Double, ist der Dialog mit einem fremden, ausgereiften Gegenüber: dem
+installierten **OpenSSH-Client**. Dafür bekommt `ssh_server_run()` statt des `socketpair`
+einen echten **TCP-Socket** ([`ssh_tcpd.c`](../linux/ssh_tcpd.c): bindet `127.0.0.1:<port>`,
+nimmt eine Verbindung an, fährt den Server darüber), und dann verbindet sich der echte
+`ssh` dagegen:
+
+```
+$ ssh-keygen -t ed25519 -f userkey -N ""
+$ ./ssh_tcpd 2222 userkey.pub &
+$ ssh -p 2222 -i userkey -o StrictHostKeyChecking=no \
+      -o UserKnownHostsFile=/dev/null testuser@127.0.0.1 'hallo'
+nanosipeed ssh bereit
+```
+
+Damit der echte Client zufrieden ist, mussten drei Dinge **auf das Bit genau** stimmen,
+die der eigene Client großzügiger gehandhabt hatte:
+
+- **Klartext-Polsterung der KEX-Pakete** (RFC 4253 §6): vor `NEWKEYS` – also noch
+  unverschlüsselt – verlangt OpenSSH, dass `(4 + 1 + Nutzlast + Polster)` ein Vielfaches
+  von 8 ist, das **Längenfeld mitgezählt**. (Erst die AEAD-Chiffre
+  `chacha20-poly1305@openssh.com` lässt das Längenfeld außen vor, weil sie es separat
+  verschlüsselt.) Dieser Unterschied war der eine echte Fehler, den der Interop-Test
+  aufdeckte.
+- **Der Userauth-Ablauf**: OpenSSH probiert zuerst `none` (→ `USERAUTH_FAILURE` mit der
+  Methodenliste `publickey`), schickt dann eine **Schlüssel-Probe** ohne Signatur
+  (→ `USERAUTH_PK_OK`) und erst danach die **signierte** Anfrage (→ `USERAUTH_SUCCESS`).
+  Der Server muss diesen Dreischritt mitspielen.
+- **Die Kanal-Phase**: `pty-req`/`env` höflich beantworten, `shell` **und** `exec`
+  akzeptieren, am Ende `exit-status`, `CHANNEL_EOF` und `CHANNEL_CLOSE` senden; ein
+  zwischendurch eintreffender `GLOBAL_REQUEST` wird übersprungen.
+
+Dass Chiffre, Exchange-Hash, KDF und die Ed25519-Signaturen stimmten, bestätigte sich dabei
+*implizit und streng*: liefe auch nur ein Bit davon anders, käme die Authentifizierung nie
+zustande. Der Interop-Test [`test-ssh-interop.sh`](../linux/test-ssh-interop.sh) prüft
+dreierlei gegen den echten Client und besteht alle sechs Prüfungen:
+
+```
+== SSH-Interop mit echtem OpenSSH (OpenSSH_10.2p1 …) ==
+  [OK]     autorisiert: ssh-Client Exit 0
+  [OK]     autorisiert: Server rc 0
+  [OK]     autorisiert: Server-Begruessung empfangen
+  [OK]     fremder Schluessel: ssh-Client scheitert
+  [OK]     fremder Schluessel: Server weist ab
+  [OK]     interaktive Shell: Server-Echo empfangen
+```
+
+Damit ist der Kreis geschlossen: der komplett aus Eigencode gebaute SSH-Server – von
+SHA-256 bis zur Kanal-Shell – **spricht mit einem echten OpenSSH-Client eine vollständige,
+verschlüsselte, authentifizierte Sitzung**. Was zum Board-Login jetzt noch bleibt, ist
+keine Krypto und kein Protokoll mehr, sondern allein, die zwei `ssh_io`-Callbacks dort mit
+echten UART- bzw. W5500-Bytes zu füllen.
+
+## SSHK.14 Der ehrliche Fahrplan zum SSH-Login
 
 Was jetzt steht, ist das Fundament; was noch fehlt, ist viel – und wird erst gebaut,
 wenn das Netz am Board (W5500, [Kapitel WIZL](#chap-WIZL-w5500-unter-linux)) real
@@ -555,8 +607,8 @@ läuft, damit jeder Schritt prüfbar ist:
 | Public-Key-Authentifizierung | ✅ fertig, getestet | USERAUTH publickey, ssh-ed25519, session-gebunden (SSHK.11) |
 | Kanal + Shell (Rahmen) | ✅ fertig, getestet | `SSH_MSG_CHANNEL_*`: open/confirm/shell/data, In-Memory Ende-zu-Ende (SSHK.11) |
 | Zusammengesetzter Server + Client | ✅ fertig, getestet | ganze Sitzung über `ssh_io`-Byte-Kanal, Ende-zu-Ende über `socketpair` (SSHK.12) |
+| **OpenSSH-Interoperabilität** | ✅ **fertig, host-verifiziert** | echter `ssh`-Client (OpenSSH 10.2) fährt volle Sitzung gegen den Eigencode-Server über TCP (SSHK.13) |
 | SSH über echte Leitung (UART/W5500) | offen | die zwei `ssh_io`-Callbacks am Board mit UART-/W5500-Bytes füllen |
-| OpenSSH-Interoperabilität | offen | Interop-Test gegen echten `ssh`-Client/-Server (am Board) |
 
 Der Zwischenschritt dahin ist bereits da: [`telnetd`](#chap-WIZL-w5500-unter-linux)
 bietet die Fern-Shell **unverschlüsselt** über TCP. SSH ist im Kern „dasselbe, aber
@@ -564,9 +616,9 @@ mit einer verschlüsselten und integritätsgesicherten Transportschicht darunter
 deren kryptografische Schichten sind ab jetzt alle gebaut und bewiesen – die einzelnen
 Primitive gegen offizielle Vektoren, die Transportschicht (Pakete, Schlüsselaustausch,
 Sitzungsschlüssel) gegen eine Referenz und als vollständiger In-Process-Handschlag.
-Offen ist nun kein Krypto-Baustein mehr, sondern allein die Verdrahtung mit der
-Außenwelt: eine Hardware-Entropiequelle für die privaten Skalare und das Füllen der zwei
-`ssh_io`-Callbacks mit echten Bytes (UART oder W5500) am Board. Die komplette Sitzung – von
-der Begrüßung über Auth bis Shell – läuft als eine Zustandsmaschine (SSHK.12) schon über
-einen echten Byte-Strom; offen bleibt nur deren Anbindung an die Hardware-Leitung und die
-Interoperabilität mit echtem OpenSSH.
+Offen ist nun kein Krypto-Baustein und kein Protokollschritt mehr: die komplette Sitzung –
+von der Begrüßung über Auth bis zur Kanal-Shell – läuft als eine Zustandsmaschine über
+einen echten Byte-Strom (SSHK.12) und **versteht sich mit einem echten OpenSSH-Client**
+(SSHK.13). Es bleibt allein die Verdrahtung mit der Außenwelt: eine Hardware-Entropiequelle
+für die privaten Skalare und das Füllen der zwei `ssh_io`-Callbacks mit echten UART- bzw.
+W5500-Bytes am Board.

@@ -11,6 +11,7 @@
 #   - ssh_proto.c         SSH-Transport (openssh-Chiffre + KEX-Hash + KDF + Handshake)
 #   - ssh_msg.c           SSH-Nachrichtenschicht (KEXINIT/ECDH, Auth, Kanal/Shell - voller In-Memory-Handschlag)
 #   - ssh_server.c        zusammengesetzter SSH-Server+Client, komplette Sitzung ueber socketpair
+#   - ssh_tcpd.c          Interop-Harness: eigener Server gegen ECHTEN OpenSSH-Client (falls ssh da)
 set -euo pipefail
 cd "$(dirname "$0")"
 CC="${CC:-cc}"
@@ -57,6 +58,10 @@ echo
 echo "== SSH-Server (komplette Sitzung ueber socketpair, Ende-zu-Ende) =="
 "$CC" -O2 -Wall -Wextra -Wno-unused-function -o "$TMP/sshsrv" ssh_server_test.c
 "$TMP/sshsrv" || rc=1
+
+echo
+# OpenSSH-Interop: eigener Server gegen den echten ssh-Client (self-skip ohne ssh)
+CC="$CC" ./test-ssh-interop.sh || rc=1
 
 echo
 if [ "$rc" -eq 0 ]; then echo "SSH-KRYPTO: alle Selbsttests bestanden."

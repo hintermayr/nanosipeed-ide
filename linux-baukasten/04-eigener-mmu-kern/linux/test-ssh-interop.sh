@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# test-ssh-interop.sh - Interoperabilitaet des Eigencode-SSH-Servers mit ECHTEM OpenSSH.
+#
+# Startet ssh_tcpd (ssh_server_run ueber einen TCP-Socket) und laesst den installierten
+# openssh-Client eine komplette Sitzung fahren: curve25519-sha256-KEX, Ed25519-Host-
+# signatur, Public-Key-Authentifizierung, Kanal + exec/shell. Pruefung:
+#   (1) autorisierter Schluessel  -> Login klappt, Server-Begruessung kommt an, Exit 0
+#   (2) fremder Schluessel        -> Login wird abgewiesen (Permission denied)
+#   (3) interaktive Shell (-T)    -> Eingabe wird vom Server beantwortet
+#
+# Reiner Hosttest (kein Board). Wird uebersprungen, wenn ssh/ssh-keygen fehlen.
+set -u
+cd "$(dirname "$0")"
+CC="${CC:-cc}"
+
+if ! command -v ssh >/dev/null 2>&1 || ! command -v ssh-keygen >/dev/null 2>&1; then
+    echo "uebersprungen: ssh/ssh-keygen nicht installiert."
+    exit 0
+fi
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"; [ -n "${TCPD:-}" ] && kill "$TCPD" 2>/dev/null' EXIT
+rc=0
+pass=0; total=0
+chk(){ total=$((total+1)); if [ "$1" = "ok" ]; then pass=$((pass+1)); echo "  [OK]     $2"; else echo "  [FEHLER] $2"; rc=1; fi; }
+
+echo "== SSH-Interop mit echtem OpenSSH ($(ssh -V 2>&1)) =="
+"$CC" -O2 -Wall -Wextra -Wno-unused-function -o "$TMP/ssh_tcpd" ssh_tcpd.c || { echo "Build fehlgeschlagen"; exit 1; }
+
+ssh-keygen -t ed25519 -f "$TMP/uk"  -N "" -q -C interop
+ssh-keygen -t ed25519 -f "$TMP/bad" -N "" -q -C bad
+
+SSHOPT="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+        -o GlobalKnownHostsFile=/dev/null -o PasswordAuthentication=no \
+        -o PreferredAuthentications=publickey -o NumberOfPasswordPrompts=0 \
+        -o ConnectTimeout=5"
+
+run_server(){ # $1=pubkey -> startet Harness auf freiem Port, setzt $PORT/$TCPD
+    PORT=$(( (RANDOM % 20000) + 20000 ))
+    "$TMP/ssh_tcpd" "$PORT" "$1" >"$TMP/tcpd.log" 2>&1 &
+    TCPD=$!
+    for _ in $(seq 1 50); do grep -q "lauscht auf" "$TMP/tcpd.log" 2>/dev/null && break; sleep 0.05; done
+}
+
+# (1) autorisierter Schluessel, exec
+run_server "$TMP/uk.pub"
+out=$(ssh -p "$PORT" -i "$TMP/uk" $SSHOPT testuser@127.0.0.1 'hallo' </dev/null 2>/dev/null)
+sx=$?; wait "$TCPD" 2>/dev/null; srv=$?
+[ "$sx" = 0 ] && chk ok "autorisiert: ssh-Client Exit 0" || chk fail "autorisiert: ssh-Client Exit 0 (war $sx)"
+[ "$srv" = 0 ] && chk ok "autorisiert: Server rc 0" || chk fail "autorisiert: Server rc 0 (war $srv)"
+echo "$out" | grep -q "nanosipeed ssh bereit" && chk ok "autorisiert: Server-Begruessung empfangen" || chk fail "autorisiert: Server-Begruessung empfangen"
+
+# (2) fremder Schluessel -> abgewiesen
+run_server "$TMP/uk.pub"
+ssh -p "$PORT" -i "$TMP/bad" $SSHOPT testuser@127.0.0.1 'hallo' </dev/null >/dev/null 2>"$TMP/bad.err"
+bx=$?; wait "$TCPD" 2>/dev/null; bsrv=$?
+[ "$bx" != 0 ] && chk ok "fremder Schluessel: ssh-Client scheitert" || chk fail "fremder Schluessel: ssh-Client scheitert"
+[ "$bsrv" != 0 ] && chk ok "fremder Schluessel: Server weist ab" || chk fail "fremder Schluessel: Server weist ab"
+
+# (3) interaktive Shell ueber -T
+run_server "$TMP/uk.pub"
+iout=$(printf 'hallo\n' | ssh -T -p "$PORT" -i "$TMP/uk" $SSHOPT testuser@127.0.0.1 2>/dev/null)
+ix=$?; wait "$TCPD" 2>/dev/null
+[ "$ix" = 0 ] && echo "$iout" | grep -q "> hallo" && chk ok "interaktive Shell: Server-Echo empfangen" || chk fail "interaktive Shell: Server-Echo empfangen"
+
+TCPD=""
+echo
+if [ "$rc" -eq 0 ]; then echo "SSH-INTEROP: alle $pass/$total Pruefungen bestanden."
+else echo "SSH-INTEROP: FEHLER ($pass/$total)."; fi
+exit $rc
