@@ -93,7 +93,62 @@ Fundament **bewiesen korrekt** – unabhängig vom Board, unabhängig vom Netz. 
 Quelle baut auch als `rv32ima`-freistehendes Objekt (≈ 800 Byte), läuft also später
 unverändert auf dem eigenen Kern.
 
-## SSHK.5 Der ehrliche Fahrplan zum SSH-Login
+## SSHK.5 Die Record-Chiffre: ChaCha20-Poly1305 (AEAD)
+
+SHA-256 und HMAC sichern *Integrität*; die eigentliche *Vertraulichkeit* braucht eine
+Chiffre. Moderne SSH-Server (OpenSSH) bevorzugen `chacha20-poly1305@openssh.com`, und
+der zugrunde liegende Baustein ist RFC 8439: **ChaCha20** als Stromchiffre plus
+**Poly1305** als Einweg-Authentikator, zusammengefasst zu einem **AEAD** (Authenticated
+Encryption with Associated Data). Genau diese Kombination ist jetzt als freistehender
+C-Baustein [`chacha20poly1305.c`](../linux/chacha20poly1305.c) gebaut und geprüft.
+
+**Warum ChaCha20 und nicht AES?** Ein AES-Core liegt zwar in Hardware vor
+([AESU](#chap-AESU-aes-einheit)), aber ChaCha20 ist reine **ARX-Arithmetik** – nur
+Addition, Rotation und XOR auf 32-Bit-Wörtern. Das läuft ohne Tabellen, ohne
+Spezialbefehle und **seitenkanalarm** direkt auf dem RV32-Kern. Der Zustand ist eine
+4×4-Matrix aus Konstante („expand 32-byte k"), 256-Bit-Schlüssel, Blockzähler und
+96-Bit-Nonce; 20 Runden `quarter_round` erzeugen pro Aufruf 64 Byte Schlüsselstrom,
+der mit dem Klartext ge-XOR-t wird.
+
+```c
+#define QR(a,b,c,d) \
+  a+=b; d^=a; d=rotl(d,16); c+=d; b^=c; b=rotl(b,12); \
+  a+=b; d^=a; d=rotl(d, 8); c+=d; b^=c; b=rotl(b, 7);
+```
+
+**Poly1305** ist der Authentikator: eine Polynom-Auswertung modulo des Primzahlkörpers
+2¹³⁰−5. Weil 130-Bit-Zahlen auf einem 32-Bit-Kern sonst nicht darstellbar sind, nutzt
+die Implementierung die bewährte **5×26-Bit-Limb-Darstellung** (donna32-Stil); die
+Multiplikation `h·r mod p` braucht 64-Bit-Produkte (also `__muldi3` aus libgcc). Der
+Einmal-Schlüssel kommt aus dem ChaCha20-Block 0 mit Zähler 0; der Nutzdatenstrom wird
+ab Zähler 1 chiffriert. Der **AEAD-Tag** deckt `AAD ∥ pad ∥ Ciphertext ∥ pad ∥ len(AAD)
+∥ len(CT)` ab – so sind auch die unverschlüsselten Zusatzdaten mitgesichert.
+
+Der Beweis läuft wie bei SHA-256 gegen **offizielle Vektoren** – RFC 8439 §2.5.2
+(Poly1305) und §2.8.2 (die komplette AEAD-Beispielmeldung „Ladies and Gentlemen…").
+Der Host-Selbsttest [`chacha20poly1305_test.c`](../linux/chacha20poly1305_test.c)
+prüft fünf Dinge: den Poly1305-Tag, Ciphertext und Tag der AEAD-Verschlüsselung, das
+verlustfreie Entschlüsseln bei gültigem Tag und – besonders wichtig – dass ein einziges
+gekipptes Ciphertext-Byte die Prüfung **abweist** (konstantzeitiger Vergleich):
+
+```
+$ cc -O2 -o ccp chacha20poly1305_test.c && ./ccp
+  [OK]     Poly1305 (RFC 8439 2.5.2)
+  [OK]     AEAD verschluesseln: Ciphertext (2.8.2)
+  [OK]     AEAD verschluesseln: Tag (2.8.2)
+  [OK]     AEAD entschluesseln akzeptiert gueltigen Tag
+  [OK]     AEAD entschluesseln weist manipulierten Ciphertext ab
+ALLE 5/5 Tests bestanden
+```
+
+Beide Krypto-Bausteine laufen gebündelt über das Skript
+[`test-ssh-crypto.sh`](../linux/test-ssh-crypto.sh), das am Ende
+„SSH-KRYPTO: alle Selbsttests bestanden." meldet. Damit stehen jetzt **zwei** der drei
+SSH-Krypto-Schichten bewiesen bereit: Integrität (HMAC) *und* Vertraulichkeit
+(ChaCha20-Poly1305). Es fehlt nur noch der Schlüsselaustausch (Curve25519), um sie
+sicher mit frischen Sitzungsschlüsseln zu füttern.
+
+## SSHK.6 Der ehrliche Fahrplan zum SSH-Login
 
 Was jetzt steht, ist das Fundament; was noch fehlt, ist viel – und wird erst gebaut,
 wenn das Netz am Board (W5500, [Kapitel WIZL](#chap-WIZL-w5500-unter-linux)) real
@@ -103,9 +158,10 @@ läuft, damit jeder Schritt prüfbar ist:
 |----------|-------|-----------|
 | SHA-256 | ✅ fertig, getestet | Software + Hardware-Core vorhanden |
 | HMAC-SHA256 | ✅ fertig, getestet | Paket-Integrität |
+| ChaCha20 + Poly1305 (AEAD) | ✅ fertig, getestet | Record-Layer-Chiffre, RFC 8439 (siehe SSHK.5) |
 | Zufallszahlen | offen | echte Entropie nötig (Jitter/Hardware) |
 | Curve25519 / DH | offen | Schlüsselaustausch, Big-Integer-Mathematik |
-| Chiffre (AES-CTR/ChaCha20) | teils | AES-Core vorhanden ([AESU](#chap-AESU-aes-einheit)) |
+| AES-CTR (Alternative) | teils | AES-Core vorhanden ([AESU](#chap-AESU-aes-einheit)) |
 | SSH-Binärpaket-Protokoll | offen | Rahmen, Sequenznummern, KEX-Austausch |
 | Authentifizierung + Kanal | offen | Passwort/Key, dann Shell wie bei `telnetd` |
 
