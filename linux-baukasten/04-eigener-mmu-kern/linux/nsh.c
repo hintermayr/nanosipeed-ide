@@ -622,11 +622,23 @@ static void cmd_telnetd(void){
     SC1(SYS_close,fd);
 }
 
-/* ---- 2. CPU (Co-Prozessor) ueber MMIO-Mailbox @ 0x0200_9000 ----
-   Linux gibt dem zweiten rv32i-Kern einen Auftrag (Summe 1..N) und holt das
-   Ergebnis. ARG schreiben -> START -> auf done pollen -> RESULT lesen. */
+/* ---- 2. CPU (Co-Prozessor) ueber MMIO @ 0x0200_9000 ----
+   Linux gibt dem zweiten rv32i-Kern einen Auftrag und holt das Ergebnis.
+   Mailbox: +0x00 START/{done,busy}, +0x04 ARG, +0x08 RESULT, +0x0C CMD.
+   SH-IN (Eingabe) @ +0x400, SH-OUT (Ausgabe) @ +0x800. Befehle: 0=Summe, 1=SHA-256. */
 #define COPROC_BASE 0x02009000u
-#define COPROC_SHM  0x02009400u   /* Shared-RAM-Fenster: 256 Woerter Puffer */
+#define COPROC_IN   0x02009400u   /* Eingabepuffer: 256 Woerter */
+#define COPROC_OUT  0x02009800u   /* Ausgabepuffer: 64 Woerter (SHA-Digest) */
+
+/* gemeinsamer Ablauf: CMD+ARG setzen, starten, auf done pollen. fd offen, Rueckgabe st. */
+static unsigned coproc_run(long fd, unsigned cmd, unsigned arg){
+    unsigned v, g=0, st=0;
+    v=cmd; mem_seek(fd,COPROC_BASE+0x0C); SC3(SYS_write,fd,(long)&v,4);   /* CMD */
+    v=arg; mem_seek(fd,COPROC_BASE+0x04); SC3(SYS_write,fd,(long)&v,4);   /* ARG */
+    v=1;   mem_seek(fd,COPROC_BASE+0x00); SC3(SYS_write,fd,(long)&v,4);   /* START */
+    do { mem_seek(fd,COPROC_BASE+0); SC3(SYS_read,fd,(long)&st,4); } while(!(st&2u) && ++g<4000000u);
+    return st;
+}
 static void cmd_coproc(const char*ns){
     if(!ns||!*ns){ put("coproc: N fehlt  (coproc N -> Summe von 1..N via shared RAM)\n"); return; }
     unsigned n=(unsigned)atou(ns);
@@ -635,18 +647,39 @@ static void cmd_coproc(const char*ns){
     long fd=SC4(SYS_openat,AT_FDCWD,"/dev/mem",O_RDWR,0);
     if(fd<0){ put("coproc: /dev/mem nicht verfuegbar\n"); return; }
     unsigned v, i;
-    /* Puffer im gemeinsamen Speicher mit 1..N fuellen (der 2. Kern sieht ihn bei
-       0x2000_0000). So wandert ein ganzer Datenblock zum Helfer, nicht nur ein Skalar. */
-    for(i=0;i<n;i++){ v=i+1u; mem_seek(fd,COPROC_SHM+(i<<2)); SC3(SYS_write,fd,(long)&v,4); }
-    v=n; mem_seek(fd,COPROC_BASE+4); SC3(SYS_write,fd,(long)&v,4);   /* ARG = Anzahl Woerter */
-    v=1; mem_seek(fd,COPROC_BASE+0); SC3(SYS_write,fd,(long)&v,4);   /* START-Puls */
-    unsigned g=0, st=0;
-    do { mem_seek(fd,COPROC_BASE+0); SC3(SYS_read,fd,(long)&st,4); } while(!(st&2u) && ++g<4000000u);
+    /* Eingabepuffer mit 1..N fuellen (der 2. Kern sieht ihn bei 0x2000_0000). */
+    for(i=0;i<n;i++){ v=i+1u; mem_seek(fd,COPROC_IN+(i<<2)); SC3(SYS_write,fd,(long)&v,4); }
+    unsigned st=coproc_run(fd,0u,n);
     unsigned res=0; mem_seek(fd,COPROC_BASE+8); SC3(SYS_read,fd,(long)&res,4);
     SC1(SYS_close,fd);
     if(st&2u){ put("2. Kern: Summe Puffer[0..") ; putu(n-1u); put("] = "); putu(res);
                put("  (Daten via shared RAM)\n"); }
     else put("coproc: 2. Kern antwortet nicht (done kam nicht)\n");
+}
+
+/* sha256 TEXT -> SHA-256 von TEXT auf dem 2. Kern (Krypto-Offload via shared RAM). */
+static void cmd_sha256(const char*s){
+    if(!s) s="";
+    unsigned n=slen(s);
+    if(n>1024u){ put("sha256: Eingabe auf 1024 Byte begrenzt\n"); n=1024u; }
+    long fd=SC4(SYS_openat,AT_FDCWD,"/dev/mem",O_RDWR,0);
+    if(fd<0){ put("sha256: /dev/mem nicht verfuegbar\n"); return; }
+    unsigned i,j,w;
+    /* Nachricht wortweise (little-endian gepackt) in den Eingabepuffer schreiben. */
+    for(i=0;i<n;i+=4){
+        w=0; for(j=0;j<4u && i+j<n;j++) w|=((unsigned)(unsigned char)s[i+j])<<(8u*j);
+        mem_seek(fd,COPROC_IN+i); SC3(SYS_write,fd,(long)&w,4);
+    }
+    unsigned st=coproc_run(fd,1u,n);
+    if(st&2u){
+        put("SHA-256: ");
+        for(i=0;i<8u;i++){
+            unsigned h=0; mem_seek(fd,COPROC_OUT+(i<<2)); SC3(SYS_read,fd,(long)&h,4);
+            int b; for(b=28;b>=0;b-=4){ unsigned d=(h>>b)&0xf; putc1(d<10?('0'+d):('a'+d-10)); }
+        }
+        put("  (2. Kern)\n");
+    } else put("sha256: 2. Kern antwortet nicht (done kam nicht)\n");
+    SC1(SYS_close,fd);
 }
 
 static const char* HELP =
@@ -673,6 +706,7 @@ static const char* HELP =
 "  httpd           Mini-Webserver auf Port 80 (eine Verbindung, Taste bricht ab)\n"
 "  telnetd         Fern-Shell ueber TCP Port 23 (unverschluesselt; Taste bricht ab)\n"
 "  coproc N        2. Kern summiert Puffer 1..N via shared RAM (N<=256)\n"
+"  sha256 TEXT     SHA-256 von TEXT auf dem 2. Kern rechnen (Krypto-Offload)\n"
 "  uname           Kernel/Architektur\n"
 "  free            Speicher gesamt/frei\n"
 "  uptime          Laufzeit seit Boot\n"
@@ -824,6 +858,7 @@ static int exec_builtin(int ac, char**argv){
     else if(streq(c,"httpd"))               cmd_httpd();
     else if(streq(c,"telnetd"))             cmd_telnetd();
     else if(streq(c,"coproc"))              cmd_coproc(ac>1?argv[1]:0);
+    else if(streq(c,"sha256"))              cmd_sha256(ac>1?argv[1]:"");
     else if(streq(c,"uname"))               cmd_uname();
     else if(streq(c,"free"))                cmd_sysinfo(0);
     else if(streq(c,"uptime"))              cmd_sysinfo(1);

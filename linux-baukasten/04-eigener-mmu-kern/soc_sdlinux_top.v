@@ -85,6 +85,10 @@ module soc_sdlinux_top #(
     wire is_urx   = (mem_addr == 32'h0200_0014);
     wire is_write = (mem_wstrb != 4'b0);
     wire sc_access = mem_valid && !mem_ready && !is_sdram;
+    // Host-Lesen des Co-Prozessor-Ausgabepuffers (SH-OUT, addr[11:10]=10) trifft
+    // Block-RAM mit 1 Takt Leselatenz -> ein Wartetakt, damit coproc_rdata gueltig ist.
+    wire cop_sh_read = is_coproc && !is_write && mem_addr[11] && !mem_addr[10];
+    reg  cop_wait;
 
     // UART
     reg        utx_start; reg [7:0] utx_byte; wire utx_busy;
@@ -173,12 +177,15 @@ module soc_sdlinux_top #(
     wire do_pop = sc_access && !is_write && is_urx && rx_has;
     always @(posedge clk) begin
         sc_ready <= 1'b0; utx_start <= 1'b0;
-        if (!resetn) begin rxw<=0; rxr<=0; rxcount<=0; end
+        if (!resetn) begin rxw<=0; rxr<=0; rxcount<=0; cop_wait<=1'b0; end
         else begin
             if (urx_ready && !rx_full) begin rxfifo[rxw] <= urx_byte; rxw <= rxw + 8'd1; end
             if (do_pop) rxr <= rxr + 8'd1;
             rxcount <= rxcount + ((urx_ready && !rx_full) ? 9'd1 : 9'd0) - (do_pop ? 9'd1 : 9'd0);
-            if (sc_access) begin
+            if (sc_access && cop_sh_read && !cop_wait) begin
+                cop_wait <= 1'b1;               // einen Takt warten (Block-RAM-Leselatenz)
+            end else if (sc_access) begin
+                cop_wait <= 1'b0;
                 sc_ready <= 1'b1; sel_ram <= is_ram;
                 if (is_write) begin
                     if (is_utx) begin utx_byte <= mem_wdata[7:0]; utx_start <= 1'b1; end
