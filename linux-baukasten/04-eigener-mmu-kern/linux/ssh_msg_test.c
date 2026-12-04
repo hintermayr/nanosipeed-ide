@@ -1,0 +1,132 @@
+/* ssh_msg_test.c - vollstaendiger In-Memory-SSH-Handschlag ueber die Nachrichtenschicht.
+ * Client und Server tauschen echte KEXINIT-/KEX_ECDH_INIT-/KEX_ECDH_REPLY-Nachrichten
+ * aus (als Byte-Puffer, ohne Sockets), leiten die Sitzungsschluessel ab und schicken
+ * sich danach VERSCHLUESSELTE Pakete. Beweist die Nachrichtenschicht Ende-zu-Ende.
+ * Bauen:  cc -O2 ssh_msg_test.c && ./a.out
+ */
+#include <stdio.h>
+#include <string.h>
+#include "ssh_msg.c"
+
+static int pass=0,total=0;
+static void check(const char*n,int ok){ total++; if(ok){pass++;printf("  [OK]     %s\n",n);} else printf("  [FEHLER] %s\n",n); }
+
+int main(void){
+    uint8_t scratch[2048];
+
+    printf("== SSH-Handschlag (In-Memory, Nachrichtenschicht) ==\n");
+
+    /* feste Eingaben fuer Reproduzierbarkeit */
+    uint8_t Vc[] = "SSH-2.0-nano_client", Vs[] = "SSH-2.0-nano_server";
+    uint8_t ck_c[16], ck_s[16], ec[32], es[32], hseed[32];
+    for(int i=0;i<16;i++){ ck_c[i]=(uint8_t)(0x10+i); ck_s[i]=(uint8_t)(0x90+i); }
+    for(int i=0;i<32;i++){ ec[i]=(uint8_t)(0x40+i); es[i]=(uint8_t)(0x80+i); hseed[i]=(uint8_t)(0xA0+i); }
+
+    /* oeffentliche Werte */
+    uint8_t Qc[32], Qs[32], hostpub[32];
+    x25519_base(Qc, ec);
+    x25519_base(Qs, es);
+    ed25519_pubkey(hostpub, hseed);
+
+    /* --- KEXINIT beider Seiten (die Payloads gehen in den Exchange-Hash) --- */
+    uint8_t Ic[256], Is[256];
+    uint32_t Icl = ssh_build_kexinit(Ic, sizeof Ic, ck_c);
+    uint32_t Isl = ssh_build_kexinit(Is, sizeof Is, ck_s);
+    check("KEXINIT gebaut (Client+Server)", Icl>21 && Isl>21 && Ic[0]==SSH_MSG_KEXINIT);
+
+    /* --- Client -> Server: KEX_ECDH_INIT --- */
+    uint8_t m_init[64]; uint32_t m_init_len = ssh_build_ecdh_init(m_init, sizeof m_init, Qc);
+
+    /* === SERVER verarbeitet ECDH_INIT === */
+    uint8_t Qc_srv[32]; int srv_ok;
+    {
+        ssh_rd r = { m_init, m_init_len, 0 };
+        uint8_t t = rd_u8(&r);
+        uint32_t n; const uint8_t *q = rd_string(&r, &n);
+        srv_ok = (t==SSH_MSG_KEX_ECDH_INIT) && (n==32) && q;
+        if(q) memcpy(Qc_srv, q, 32);
+    }
+    check("Server parst KEX_ECDH_INIT (Q_C korrekt)", srv_ok && memcmp(Qc_srv,Qc,32)==0);
+
+    /* Server: K, Hostkey-Blob, H, Signatur, ECDH_REPLY */
+    uint8_t K_srv[32], Hs[32], Ksb[64], sig[64], sigb[128], m_reply[256];
+    uint32_t Ksbl = ssh_build_hostkey(Ksb, sizeof Ksb, hostpub);
+    x25519(K_srv, es, Qc_srv);
+    ssh_kex_hash(Hs, Vc,19, Vs,19, Ic,Icl, Is,Isl, Ksb,Ksbl, Qc_srv,Qs,K_srv, scratch,sizeof scratch);
+    ed25519_sign(sig, Hs, 32, hseed, hostpub);
+    uint32_t sigbl = ssh_build_sigblob(sigb, sizeof sigb, sig);
+    uint32_t m_reply_len = ssh_build_ecdh_reply(m_reply, sizeof m_reply, Ksb,Ksbl, Qs, sigb,sigbl);
+
+    /* === CLIENT verarbeitet ECDH_REPLY === */
+    uint8_t K_cli[32], Hc[32], cli_pub[32], cli_sig[64], Qs_cli[32];
+    int parse_ok=0, verify_ok=0;
+    {
+        ssh_rd r = { m_reply, m_reply_len, 0 };
+        uint8_t t = rd_u8(&r);
+        uint32_t hkl; const uint8_t *hk = rd_string(&r, &hkl);      /* K_S Blob */
+        uint32_t qsl; const uint8_t *qs = rd_string(&r, &qsl);      /* Q_S      */
+        uint32_t sbl; const uint8_t *sb = rd_string(&r, &sbl);      /* sig Blob */
+        if(t==SSH_MSG_KEX_ECDH_REPLY && hk && qs && qsl==32 && sb){
+            /* Hostkey-Blob auspacken: string("ssh-ed25519") || string(pub) */
+            ssh_rd rh = { hk, hkl, 0 };
+            uint32_t nnl; const uint8_t *nn = rd_string(&rh, &nnl);
+            uint32_t pkl; const uint8_t *pk = rd_string(&rh, &pkl);
+            /* Signatur-Blob auspacken */
+            ssh_rd rs = { sb, sbl, 0 };
+            uint32_t snl; const uint8_t *sn = rd_string(&rs, &snl);
+            uint32_t sgl; const uint8_t *sg = rd_string(&rs, &sgl);
+            if(nn && nnl==11 && memcmp(nn,"ssh-ed25519",11)==0 && pk && pkl==32 &&
+               sn && snl==11 && memcmp(sn,"ssh-ed25519",11)==0 && sg && sgl==64){
+                memcpy(cli_pub, pk, 32); memcpy(Qs_cli, qs, 32); memcpy(cli_sig, sg, 64);
+                parse_ok = 1;
+            }
+        }
+    }
+    check("Client parst KEX_ECDH_REPLY (Hostkey/Q_S/Signatur)", parse_ok);
+
+    if(parse_ok){
+        x25519(K_cli, ec, Qs_cli);
+        ssh_kex_hash(Hc, Vc,19, Vs,19, Ic,Icl, Is,Isl, Ksb,Ksbl, Qc,Qs_cli,K_cli, scratch,sizeof scratch);
+        verify_ok = (ed25519_verify(cli_sig, Hc, 32, cli_pub)==0);
+    }
+    check("Client: K stimmt beidseitig", parse_ok && memcmp(K_cli,K_srv,32)==0);
+    check("Client: Exchange-Hash stimmt beidseitig", parse_ok && memcmp(Hc,Hs,32)==0);
+    check("Client verifiziert Hostschluessel-Signatur ueber H", verify_ok);
+
+    /* --- Sitzungsschluessel ableiten (C = c->s, D = s->c) --- */
+    uint8_t cs_cli[64], sc_cli[64], cs_srv[64], sc_srv[64];
+    ssh_kdf(cs_cli,64,K_cli,Hc,Hc,'C',scratch,sizeof scratch);
+    ssh_kdf(sc_cli,64,K_cli,Hc,Hc,'D',scratch,sizeof scratch);
+    ssh_kdf(cs_srv,64,K_srv,Hs,Hs,'C',scratch,sizeof scratch);
+    ssh_kdf(sc_srv,64,K_srv,Hs,Hs,'D',scratch,sizeof scratch);
+    check("Sitzungsschluessel c->s beidseitig gleich", memcmp(cs_cli,cs_srv,64)==0);
+    check("Sitzungsschluessel s->c beidseitig gleich", memcmp(sc_cli,sc_srv,64)==0);
+
+    /* --- verschluesselte Anwendungs-Pakete in beide Richtungen --- */
+    {
+        const char *req = "hallo server, dies ist verschluesselt";
+        uint8_t wire[128], got[128]; uint32_t glen;
+        uint32_t wl = ssh_packet_send(wire, 0, (const uint8_t*)req, (uint32_t)strlen(req), cs_cli);
+        int ok = (ssh_packet_recv(got,&glen,0,wire,cs_srv)==0)
+                 && glen==strlen(req) && memcmp(got,req,glen)==0;
+        check("verschluesseltes Paket Client->Server", ok);
+        (void)wl;
+
+        const char *resp = "hallo client, empfangen und entschluesselt";
+        uint32_t wl2 = ssh_packet_send(wire, 0, (const uint8_t*)resp, (uint32_t)strlen(resp), sc_srv);
+        int ok2 = (ssh_packet_recv(got,&glen,0,wire,sc_cli)==0)
+                  && glen==strlen(resp) && memcmp(got,resp,glen)==0;
+        check("verschluesseltes Paket Server->Client", ok2);
+        (void)wl2;
+
+        /* Manipulation erkannt */
+        uint32_t wl3 = ssh_packet_send(wire, 1, (const uint8_t*)req, (uint32_t)strlen(req), cs_cli);
+        wire[8] ^= 0x01;
+        check("manipuliertes Paket wird abgewiesen", ssh_packet_recv(got,&glen,1,wire,cs_srv)!=0);
+        (void)wl3;
+    }
+
+    if(pass==total) printf("ALLE %d/%d Tests bestanden\n", pass, total);
+    else            printf("NUR %d/%d Tests bestanden\n", pass, total);
+    return pass==total ? 0 : 1;
+}

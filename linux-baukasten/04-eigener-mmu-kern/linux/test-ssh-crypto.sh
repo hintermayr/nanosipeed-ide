@@ -9,6 +9,7 @@
 #   - hmac_drbg.c         HMAC-DRBG (CSPRNG)      (NIST SP 800-90A)
 #   - ed25519.c           Ed25519-Signaturen      (RFC 8032, mit SHA-512)
 #   - ssh_proto.c         SSH-Transport (openssh-Chiffre + KEX-Hash + KDF + Handshake)
+#   - ssh_msg.c           SSH-Nachrichtenschicht (KEXINIT/ECDH, voller In-Memory-Handschlag)
 set -euo pipefail
 cd "$(dirname "$0")"
 CC="${CC:-cc}"
@@ -45,6 +46,11 @@ echo "== SSH-Transport (openssh-Chiffre, KEX-Hash, KDF, Handshake) =="
 # ssh_proto.c bindet die vollen Krypto-Module ein und nutzt bewusst nur einen Teil
 "$CC" -O2 -Wall -Wextra -Wno-unused-function -o "$TMP/sshproto" ssh_proto_test.c
 "$TMP/sshproto" || rc=1
+
+echo
+echo "== SSH-Handschlag (KEXINIT/ECDH, In-Memory Ende-zu-Ende) =="
+"$CC" -O2 -Wall -Wextra -Wno-unused-function -o "$TMP/sshmsg" ssh_msg_test.c
+"$TMP/sshmsg" || rc=1
 
 echo
 if [ "$rc" -eq 0 ]; then echo "SSH-KRYPTO: alle Selbsttests bestanden."

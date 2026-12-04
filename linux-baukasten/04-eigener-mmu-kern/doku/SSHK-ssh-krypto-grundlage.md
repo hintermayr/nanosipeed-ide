@@ -411,7 +411,54 @@ So ist die Logik um die Entropie herum bewiesen; die Jitter-Physik und die
 Entropie-Qualität bleiben als einzige Punkte dem Board vorbehalten. Das ist die ehrliche
 Grenze des Simulator-Weges – und genau deshalb hier klar benannt, statt sie zu übergehen.
 
-## SSHK.11 Der ehrliche Fahrplan zum SSH-Login
+## SSHK.11 Die Nachrichtenschicht: ein kompletter Handschlag
+
+Die Transport-*Krypto* aus [SSHK.9](#chap-SSHK-ssh-krypto-grundlage) wird jetzt zu
+echten **SSH-Nachrichten** zusammengesetzt – dem Protokoll-Ablauf, den auch OpenSSH
+spricht. Das steht als [`ssh_msg.c`](../linux/ssh_msg.c) und besteht aus der
+**Paketschicht** (gerahmter Versand/Empfang mit Sequenznummern über der
+openssh-Chiffre) und den **KEX-Nachrichten**:
+
+- `SSH_MSG_KEXINIT` (20): beide Seiten schicken ihre unterstützten Algorithmen als
+  *name-lists* (hier: `curve25519-sha256`, `ssh-ed25519`,
+  `chacha20-poly1305@openssh.com`). Die kompletten KEXINIT-Payloads gehen als `I_C`/`I_S`
+  in den Exchange-Hash – so ist auch die Algorithmen-Aushandlung signaturgeschützt.
+- `SSH_MSG_KEX_ECDH_INIT` (30): der Client schickt seinen X25519-Punkt `Q_C`.
+- `SSH_MSG_KEX_ECDH_REPLY` (31): der Server antwortet mit dem Hostschlüssel-Blob
+  (`string("ssh-ed25519") ∥ string(pub)`), seinem Punkt `Q_S` und der Ed25519-Signatur
+  über den Exchange-Hash `H`.
+
+Der Beweis ist ein **vollständiger Handschlag in einem Programm** – Client und Server
+tauschen echte Byte-Nachrichten (nur ohne Sockets): Der Client baut KEXINIT und
+KEX_ECDH_INIT, der Server parst `Q_C`, bildet `K`, `H` und die Signatur und baut
+KEX_ECDH_REPLY; der Client parst Hostschlüssel, `Q_S` und Signatur *aus den Byte-Puffern*,
+rechnet dasselbe `K` und `H`, **verifiziert die Hostschlüssel-Signatur**, und danach
+leiten beide dieselben Richtungsschlüssel ab und schicken sich **verschlüsselte Pakete**:
+
+```
+$ cc -O2 -o sshmsg ssh_msg_test.c && ./sshmsg
+  [OK]     KEXINIT gebaut (Client+Server)
+  [OK]     Server parst KEX_ECDH_INIT (Q_C korrekt)
+  [OK]     Client parst KEX_ECDH_REPLY (Hostkey/Q_S/Signatur)
+  [OK]     Client: K stimmt beidseitig
+  [OK]     Client: Exchange-Hash stimmt beidseitig
+  [OK]     Client verifiziert Hostschluessel-Signatur ueber H
+  [OK]     Sitzungsschluessel c->s beidseitig gleich
+  [OK]     Sitzungsschluessel s->c beidseitig gleich
+  [OK]     verschluesseltes Paket Client->Server
+  [OK]     verschluesseltes Paket Server->Client
+  [OK]     manipuliertes Paket wird abgewiesen
+ALLE 11/11 Tests bestanden
+```
+
+Damit läuft der **gesamte SSH-Schlüsselaustausch als echter Nachrichtenfluss** –
+exakt die Bytes, die über die Leitung gingen, nur dass die Leitung hier ein Puffer ist.
+Was zum fertigen Login bleibt, ist reine **Transport-Anbindung**: diese Byte-Puffer über
+echte TCP-Sockets (W5500) schicken statt im Speicher, dann die Benutzer-Authentifizierung
+(`SSH_MSG_USERAUTH_*`) und das Kanal-/Shell-Multiplexing (`SSH_MSG_CHANNEL_*`) obendrauf –
+und zuletzt der Interop-Test gegen echtes OpenSSH. Das ist am Board dran.
+
+## SSHK.12 Der ehrliche Fahrplan zum SSH-Login
 
 Was jetzt steht, ist das Fundament; was noch fehlt, ist viel – und wird erst gebaut,
 wenn das Netz am Board (W5500, [Kapitel WIZL](#chap-WIZL-w5500-unter-linux)) real
@@ -428,8 +475,9 @@ läuft, damit jeder Schritt prüfbar ist:
 | SSH-Transport-Krypto | ✅ fertig, getestet | openssh-Chiffre + KEX-Hash + KDF + Handshake (siehe SSHK.9) |
 | Entropiequelle (Hardware-TRNG) | teils | Entzerrer+FSM fertig/sim (SSHK.10); Ring-Oszillator board-/vendor-flow-pendent |
 | AES-CTR (Alternative) | teils | AES-Core vorhanden ([AESU](#chap-AESU-aes-einheit)) |
-| SSH-Nachrichten über TCP | offen | KEXINIT/NEWKEYS/AUTH/Kanal über echte Sockets (W5500, am Board) |
-| Authentifizierung + Kanal | offen | Passwort/Key, dann Shell wie bei `telnetd` |
+| SSH-Nachrichtenschicht (KEX) | ✅ fertig, getestet | KEXINIT/ECDH, voller In-Memory-Handschlag (siehe SSHK.11) |
+| SSH über echte TCP-Sockets | offen | Byte-Puffer über W5500 senden statt im Speicher (am Board) |
+| Authentifizierung + Kanal | offen | USERAUTH/CHANNEL, dann Shell wie bei `telnetd` |
 
 Der Zwischenschritt dahin ist bereits da: [`telnetd`](#chap-WIZL-w5500-unter-linux)
 bietet die Fern-Shell **unverschlüsselt** über TCP. SSH ist im Kern „dasselbe, aber
