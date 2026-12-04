@@ -8,6 +8,7 @@
 #   - curve25519.c        X25519-Schluesselaustausch (RFC 7748)
 #   - hmac_drbg.c         HMAC-DRBG (CSPRNG)      (NIST SP 800-90A)
 #   - ed25519.c           Ed25519-Signaturen      (RFC 8032, mit SHA-512)
+#   - ssh_proto.c         SSH-Transport (openssh-Chiffre + KEX-Hash + KDF + Handshake)
 set -euo pipefail
 cd "$(dirname "$0")"
 CC="${CC:-cc}"
@@ -38,6 +39,12 @@ echo
 echo "== Ed25519-Signaturen (RFC 8032) =="
 "$CC" -O2 -Wall -Wextra -o "$TMP/ed25519" ed25519_test.c
 "$TMP/ed25519" || rc=1
+
+echo
+echo "== SSH-Transport (openssh-Chiffre, KEX-Hash, KDF, Handshake) =="
+# ssh_proto.c bindet die vollen Krypto-Module ein und nutzt bewusst nur einen Teil
+"$CC" -O2 -Wall -Wextra -Wno-unused-function -o "$TMP/sshproto" ssh_proto_test.c
+"$TMP/sshproto" || rc=1
 
 echo
 if [ "$rc" -eq 0 ]; then echo "SSH-KRYPTO: alle Selbsttests bestanden."

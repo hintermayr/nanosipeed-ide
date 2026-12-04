@@ -307,7 +307,70 @@ Skalararithmetik laufen über dieselbe libgcc-Routine wie bei X25519/Poly1305). 
 die **Authentifizierungs-Seite** von SSH abgedeckt: Host-Schlüssel-Signatur und
 Public-Key-Nutzer-Anmeldung (`ssh-ed25519`) stehen kryptografisch bereit.
 
-## SSHK.9 Der ehrliche Fahrplan zum SSH-Login
+## SSHK.9 Die Transportschicht: Pakete, Schlüsselaustausch, Sitzungsschlüssel
+
+Jetzt werden die Einzelteile zur **SSH-Transportschicht** (RFC 4253 + RFC 8731)
+verdrahtet – der Schicht, die aus den Primitiven eine echte, verschlüsselte Sitzung
+macht. Das steht als [`ssh_proto.c`](../linux/ssh_proto.c) und besteht aus vier Teilen:
+
+**1. Die Wire-Typen.** SSH kodiert alles in wenigen Grundformen: `uint32`
+(4 Byte big-endian), `string` (4-Byte-Länge + Bytes) und `mpint` (eine große Zahl,
+führende Nullen gestrichen, ein `0x00` davor falls das oberste Bit gesetzt ist – sonst
+sähe die positive Zahl negativ aus). Alles Weitere baut darauf auf.
+
+**2. Die Paketchiffre `chacha20-poly1305@openssh.com`.** Sie hat eine Besonderheit:
+Die **Paketlänge wird separat verschlüsselt** (mit einem eigenen ChaCha20-Schlüssel
+`K_len`), damit ein Angreifer nicht einmal die Längen der Pakete mitlesen kann, bevor
+der MAC geprüft ist. Die Nutzdaten verschlüsselt der Hauptschlüssel `K_main`, und der
+Poly1305-Tag (Schlüssel aus ChaCha20-Block 0) deckt *beide* verschlüsselten Teile ab.
+Die Sequenznummer des Pakets dient als Nonce – so ist jedes Paket anders verschlüsselt,
+auch bei gleichem Inhalt, und Umsortieren/Wiedereinspielen fliegt auf. (Technisch ist das
+die klassische ChaCha20-Variante mit 64-Bit-Nonce; unsere RFC-8439-Routine erzeugt sie
+mit der Nonce `0…0 ∥ Sequenznummer`.)
+
+**3. Der Schlüsselaustausch `curve25519-sha256`.** Client und Server tauschen ihre
+X25519-Punkte `Q_C`, `Q_S` und errechnen das gemeinsame Geheimnis `K`. Der **Exchange-
+Hash** `H = SHA256(V_C ∥ V_S ∥ I_C ∥ I_S ∥ K_S ∥ Q_C ∥ Q_S ∥ K)` bindet *den gesamten
+Handschlag* – Versionskennungen, Algorithmenlisten, Hostschlüssel, beide Punkte und das
+Geheimnis – in eine einzige Prüfsumme. Diese signiert der Server mit seinem
+Ed25519-Hostschlüssel; stimmt die Signatur, weiß der Client, dass niemand dazwischensaß.
+
+**4. Die Schlüsselableitung (KDF, RFC 4253 §7.2).** Aus `K` und `H` werden per
+wiederholtem Hashen sechs unabhängige Werte abgeleitet: zwei IVs, zwei
+Verschlüsselungs- und zwei MAC-Schlüssel (Buchstaben `A`–`F`), jeder Richtung die
+eigenen. `H` der ersten Runde ist zugleich die bleibende **Session-ID**.
+
+Der Beweis läuft dreifach: Die Paketchiffre, der Exchange-Hash und die KDF werden gegen
+eine spec-treue Referenz geprüft (bitgenau), und darüber hinaus läuft ein
+**vollständiger Handschlag in einem Programm** – Client und Server erzeugen ephemere
+X25519-Schlüssel, einigen sich auf `K`, bilden beide dasselbe `H`, der Server signiert
+es mit Ed25519, der Client verifiziert, beide leiten denselben Sitzungsschlüssel ab, und
+schließlich versiegelt die eine Seite ein Paket, das die andere fehlerfrei öffnet:
+
+```
+$ cc -O2 -o sshproto ssh_proto_test.c && ./sshproto
+  [OK]     chacha20-poly1305@openssh.com Versiegeln == Referenz
+  [OK]     openssh-Chiffre Round-Trip (open == Klartext)
+  [OK]     openssh-Chiffre weist manipuliertes Paket ab
+  [OK]     curve25519-sha256 Exchange-Hash == Referenz
+  [OK]     RFC-4253-KDF (A/C/E, 64 Byte) == Referenz
+  [OK]     Handshake: gemeinsames X25519-Geheimnis identisch
+  [OK]     Handshake: Exchange-Hash beidseitig identisch
+  [OK]     Handshake: Client verifiziert Server-Signatur ueber H
+  [OK]     Handshake: abgeleiteter Sitzungsschluessel beidseitig gleich
+  [OK]     Handshake: Paket-Round-Trip ueber abgeleiteten Schluessel
+ALLE 10/10 Tests bestanden
+```
+
+Damit ist die **kryptografische Transportschicht vollständig und in sich bewiesen**.
+Was zum fertigen SSH-Login noch fehlt, ist kein Krypto mehr, sondern **Verdrahtung mit
+der Außenwelt**: der eigentliche Nachrichtenaustausch über echte TCP-Sockets
+(`SSH_MSG_KEXINIT`, `NEWKEYS`, `SERVICE_REQUEST`, Auth- und Kanal-Nachrichten), die
+Benutzer-Authentifizierung und das Anhängen einer Shell – und, als Letztes, die
+Interoperabilität mit echtem OpenSSH. Das ist erst mit dem W5500-Netz am Board real
+prüfbar.
+
+## SSHK.10 Der ehrliche Fahrplan zum SSH-Login
 
 Was jetzt steht, ist das Fundament; was noch fehlt, ist viel – und wird erst gebaut,
 wenn das Netz am Board (W5500, [Kapitel WIZL](#chap-WIZL-w5500-unter-linux)) real
@@ -321,15 +384,19 @@ läuft, damit jeder Schritt prüfbar ist:
 | X25519 (Curve25519) / DH | ✅ fertig, getestet | Schlüsselaustausch, RFC 7748 (siehe SSHK.6) |
 | Zufallsgenerator (HMAC-DRBG) | ✅ fertig, getestet | CSPRNG, NIST SP 800-90A (siehe SSHK.7) |
 | Ed25519-Signatur (SHA-512) | ✅ fertig, getestet | Host-/Nutzerschlüssel, RFC 8032 (siehe SSHK.8) |
+| SSH-Transport-Krypto | ✅ fertig, getestet | openssh-Chiffre + KEX-Hash + KDF + Handshake (siehe SSHK.9) |
 | Entropiequelle (Seed) | offen | echte Entropie nötig (Jitter/Ring-Oszillator, nur am Board) |
 | AES-CTR (Alternative) | teils | AES-Core vorhanden ([AESU](#chap-AESU-aes-einheit)) |
-| SSH-Binärpaket-Protokoll | offen | Rahmen, Sequenznummern, KEX-Austausch |
+| SSH-Nachrichten über TCP | offen | KEXINIT/NEWKEYS/AUTH/Kanal über echte Sockets (W5500, am Board) |
 | Authentifizierung + Kanal | offen | Passwort/Key, dann Shell wie bei `telnetd` |
 
 Der Zwischenschritt dahin ist bereits da: [`telnetd`](#chap-WIZL-w5500-unter-linux)
 bietet die Fern-Shell **unverschlüsselt** über TCP. SSH ist im Kern „dasselbe, aber
 mit einer verschlüsselten und integritätsgesicherten Transportschicht darunter" – und
-deren drei kryptografische Kern-Primitive (Schlüsselaustausch, Chiffre, MAC) sind ab
-jetzt alle gebaut und gegen offizielle Vektoren bewiesen. Offen sind nun keine
-Krypto-Bausteine mehr, sondern die Verdrahtung: eine Entropiequelle für die privaten
-Skalare und das SSH-Binärpaket-Protokoll, das die Primitive zu einer Sitzung fügt.
+deren kryptografische Schichten sind ab jetzt alle gebaut und bewiesen – die einzelnen
+Primitive gegen offizielle Vektoren, die Transportschicht (Pakete, Schlüsselaustausch,
+Sitzungsschlüssel) gegen eine Referenz und als vollständiger In-Process-Handschlag.
+Offen ist nun kein Krypto-Baustein mehr, sondern allein die Verdrahtung mit der
+Außenwelt: eine Hardware-Entropiequelle für die privaten Skalare und der
+Nachrichtenaustausch über echte TCP-Sockets am Board (W5500), inklusive Auth, Kanal und
+Interoperabilität mit echtem OpenSSH.
