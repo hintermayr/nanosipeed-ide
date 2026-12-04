@@ -150,6 +150,7 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 - [E5. Socket-Programmierung und Kommunikation](E5-socket-programmierung.md)
 - [WIZL. Netzwerk unter Linux: den W5500 aus der Shell steuern (netup, httpd)](WIZL-w5500-unter-linux.md)
 - [E6. SSH und Sicherheit: was dazugehört und der Weg dahin](E6-ssh-sicherheit.md)
+- [SSHK. Die erste SSH-Grundlage: SHA-256 und HMAC in Software (host-verifiziert)](SSHK-ssh-krypto-grundlage.md)
 - [CR. Die Kryptoeinheit: SHA-256 in Hardware (für SSH)](CR-kryptoeinheit-sha256.md)
 - [CRP. Die Kryptoeinheit im Detail: Algorithmus, Hardware und Programmierung](CRP-krypto-programmierung.md)
 
