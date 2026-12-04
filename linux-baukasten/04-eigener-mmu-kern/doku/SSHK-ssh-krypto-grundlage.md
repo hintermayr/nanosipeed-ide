@@ -370,7 +370,48 @@ Benutzer-Authentifizierung und das Anhängen einer Shell – und, als Letztes, d
 Interoperabilität mit echtem OpenSSH. Das ist erst mit dem W5500-Netz am Board real
 prüfbar.
 
-## SSHK.10 Der ehrliche Fahrplan zum SSH-Login
+## SSHK.10 Die Entropiequelle: ein Hardware-TRNG (und ein ehrlicher Befund)
+
+Der HMAC-DRBG aus [SSHK.7](#chap-SSHK-ssh-krypto-grundlage) macht aus einem Keim einen
+Strom – aber der **Keim selbst** muss echt zufällig sein. Und hier stößt man an eine
+harte Grenze: Der ganze Chip wird von *einem* 27-MHz-Quarz getaktet, und alle
+rPLL-Takte sind daran phasenstarr gekoppelt. Zwischen zwei abgeleiteten Takten gibt es
+darum **keine** Entropie – ihre Differenz ist deterministisch. Die einzige echte
+On-Chip-Quelle ist ein **freilaufender Ring-Oszillator**: eine ungerade Inverterkette,
+die als geschlossene Schleife schwingt, mit einer Frequenz, die mit Temperatur und
+Rauschen driftet. Ihr *Jitter* gegen den Systemtakt ist physikalisch unvorhersagbar.
+
+Der Entwurf [`trng.v`](../trng.v) setzt das klassisch um: mehrere Ring-Oszillatoren
+werden mit dem Systemtakt abgetastet und ver-XOR-t (roher Zufallsbit), ein
+**Von-Neumann-Entzerrer** entfernt die Verzerrung (aus den Paaren `01→0`, `10→1`, `00`
+und `11` werden verworfen – so werden aus leicht unfairen Bits faire), und je 32
+entzerrte Bits bilden ein Entropiewort. Dieses Wort speist als Keim den HMAC-DRBG, der
+die kryptografische Verwischung übernimmt.
+
+**Der ehrliche Befund.** Dieser Baustein lässt sich – anders als alle vorigen – *nicht*
+sauber fertigstellen und abnehmen, und zwar aus zwei Gründen:
+
+1. **Der Oszillator überlebt die offene Synthese nicht.** Ein Ring-Oszillator ist eine
+   *kombinatorische Schleife*. `yosys synth_gowin` meldet „Couldn't topologically sort
+   cells", schneidet die Schleife auf und optimiert die gesamte Folgelogik weg – übrig
+   bleiben nur I/O-Buffer. Ein `(* keep *)` am Draht genügt nicht; für echtes Silizium
+   müsste der Ring aus **harten LUT1-Primitiven** instanziiert werden, und
+   nextpnr-himbaechel müsste die Schleife überhaupt routen. Das ist Vendor-Flow-Arbeit,
+   die erst am Board abschließbar ist.
+2. **Entropie hat keinen Sollwert.** Selbst wenn der Oszillator schwingt: *dass* sein
+   Jitter als Zufall taugt, lässt sich nur am echten Silizium **statistisch** messen
+   (Bias, Autokorrelation, min-entropy), nicht im Simulator gegen einen erwarteten Wert
+   prüfen.
+
+Was deshalb *geprüft* ist: das gesamte **Rundherum** – Entzerrer und Sammel-FSM. Mit
+einem LFSR-Ersatz (`` `define SIM ``) statt des Oszillators läuft
+[`sim_trng.sh`](../sim_trng.sh) grün (8/8: Wörter werden fertig, unterscheiden sich, die
+`take`-Abholung arbeitet), und `synth_gowin` bildet daraus echte Logik (≈ 83 Flipflops).
+So ist die Logik um die Entropie herum bewiesen; die Jitter-Physik und die
+Entropie-Qualität bleiben als einzige Punkte dem Board vorbehalten. Das ist die ehrliche
+Grenze des Simulator-Weges – und genau deshalb hier klar benannt, statt sie zu übergehen.
+
+## SSHK.11 Der ehrliche Fahrplan zum SSH-Login
 
 Was jetzt steht, ist das Fundament; was noch fehlt, ist viel – und wird erst gebaut,
 wenn das Netz am Board (W5500, [Kapitel WIZL](#chap-WIZL-w5500-unter-linux)) real
@@ -385,7 +426,7 @@ läuft, damit jeder Schritt prüfbar ist:
 | Zufallsgenerator (HMAC-DRBG) | ✅ fertig, getestet | CSPRNG, NIST SP 800-90A (siehe SSHK.7) |
 | Ed25519-Signatur (SHA-512) | ✅ fertig, getestet | Host-/Nutzerschlüssel, RFC 8032 (siehe SSHK.8) |
 | SSH-Transport-Krypto | ✅ fertig, getestet | openssh-Chiffre + KEX-Hash + KDF + Handshake (siehe SSHK.9) |
-| Entropiequelle (Seed) | offen | echte Entropie nötig (Jitter/Ring-Oszillator, nur am Board) |
+| Entropiequelle (Hardware-TRNG) | teils | Entzerrer+FSM fertig/sim (SSHK.10); Ring-Oszillator board-/vendor-flow-pendent |
 | AES-CTR (Alternative) | teils | AES-Core vorhanden ([AESU](#chap-AESU-aes-einheit)) |
 | SSH-Nachrichten über TCP | offen | KEXINIT/NEWKEYS/AUTH/Kanal über echte Sockets (W5500, am Board) |
 | Authentifizierung + Kanal | offen | Passwort/Key, dann Shell wie bei `telnetd` |
