@@ -200,7 +200,62 @@ Vertraulichkeit (ChaCha20-Poly1305) und Integrität (HMAC-SHA256). Was noch fehl
 kein Krypto-Baustein mehr, sondern das **Protokoll**, das sie verdrahtet – und eine
 Quelle echter Zufallszahlen für die privaten Skalare.
 
-## SSHK.7 Der ehrliche Fahrplan zum SSH-Login
+## SSHK.7 Zufallszahlen: der Generator (HMAC-DRBG) und die Entropie
+
+Der private X25519-Skalar, die SSH-Cookies, die Nonces – all das muss **nicht
+vorhersagbar** sein. Ein Angreifer, der den Zufall erraten kann, bricht die ganze
+Sitzung, egal wie gut die Mathematik ist. Zufall hat **zwei Zutaten**, die man sauber
+trennen muss:
+
+1. **Entropie** – echte, physikalische Unvorhersagbarkeit. Die kann Software *nicht*
+   erzeugen; sie muss aus der Hardware kommen (Takt-Jitter, Ring-Oszillator,
+   Rauschen). Das ist der noch offene Hardware-Teil.
+2. **Der Generator (DRBG)** – eine kryptografische Funktion, die aus einem *einmaligen*
+   Entropie-Keim (dem „Seed") einen praktisch unbegrenzten Strom nicht vorhersagbarer
+   Bytes macht. Das ist reine, prüfbare Software – und ab jetzt gebaut.
+
+Gebaut ist **HMAC-DRBG** nach NIST SP 800-90A mit SHA-256
+([`hmac_drbg.c`](../linux/hmac_drbg.c)). Der Zustand sind zwei 32-Byte-Register `K`
+(der HMAC-Schlüssel) und `V` (der „laufende Wert"). Jede Ausgabe entsteht als
+`V = HMAC(K, V)`, und die `update`-Funktion verrührt bei jedem Schritt Schlüssel und
+Wert neu – optional mit frischem Eingabematerial. Drei Operationen:
+
+- **instantiate**(entropy ∥ nonce ∥ personalization) – setzt `K=0…0`, `V=1…1` und rührt
+  den Seed ein.
+- **generate**(n) – liefert *n* Bytes (blockweise je 32), danach ein `update`, damit ein
+  späterer Angreifer aus bekannten Ausgaben **nicht rückwärts** auf frühere schließen
+  kann (Vorwärtssicherheit).
+- **reseed**(neue_entropy) – mischt frische Entropie ein, ohne den Generator neu
+  aufzusetzen.
+
+Das Entscheidende ist wieder der **Beweis gegen einen autoritativen Vektor**: OpenSSLs
+`HMAC-DRBG-KDF`-Testwert für SHA-256 (aus RFC-6979-Zwischenwerten abgeleitet, von
+OpenSSLs Testsuite gegengeprüft). Reproduziert der eigene Code diesen Wert bitgenau,
+stimmen Instanziierung, `update` und `generate`. Die weiteren Fälle (Mehrblock,
+Personalization + AdditionalInput, Reseed) kommen aus einer spec-treuen Referenz, die
+zuvor exakt denselben autoritativen Vektor erzeugt hat:
+
+```
+$ cc -O2 -o drbg hmac_drbg_test.c && ./drbg
+  [OK]     OpenSSL/RFC-6979-Vektor (SHA-256, 1 Block)
+  [OK]     Mehrblock 128 Byte (1. generate)
+  [OK]     Mehrblock 128 Byte (2. generate, Zustand fortgefuehrt)
+  [OK]     Personalization + AdditionalInput (1. generate)
+  [OK]     Personalization + AdditionalInput (2. generate)
+  [OK]     Reseed + generate 64 Byte
+ALLE 6/6 Tests bestanden
+```
+
+Freistehend sind das nur ≈ 2,5 KB auf **reinem RV32I** – ganz ohne libgcc, weil
+SHA-256/HMAC nur Addition, XOR und Schieben brauchen. Was bleibt, ist die
+**Entropiequelle**: Am Board wird der Seed aus physikalischem Jitter gewonnen
+(z. B. ein freilaufender Ring-Oszillator, gegen den stabilen 27-MHz-Quarz abgetastet,
+von-Neumann-entzerrt). Dieser Hardware-Baustein lässt sich – anders als die obigen
+Primitive – **nicht im Simulator gegen einen Sollwert prüfen** (echter Zufall hat
+keinen Sollwert); er ist erst am echten Silizium statistisch bewertbar und daher der
+nächste, noch offene Schritt.
+
+## SSHK.8 Der ehrliche Fahrplan zum SSH-Login
 
 Was jetzt steht, ist das Fundament; was noch fehlt, ist viel – und wird erst gebaut,
 wenn das Netz am Board (W5500, [Kapitel WIZL](#chap-WIZL-w5500-unter-linux)) real
@@ -212,7 +267,8 @@ läuft, damit jeder Schritt prüfbar ist:
 | HMAC-SHA256 | ✅ fertig, getestet | Paket-Integrität |
 | ChaCha20 + Poly1305 (AEAD) | ✅ fertig, getestet | Record-Layer-Chiffre, RFC 8439 (siehe SSHK.5) |
 | X25519 (Curve25519) / DH | ✅ fertig, getestet | Schlüsselaustausch, RFC 7748 (siehe SSHK.6) |
-| Zufallszahlen | offen | echte Entropie nötig (Jitter/Hardware) |
+| Zufallsgenerator (HMAC-DRBG) | ✅ fertig, getestet | CSPRNG, NIST SP 800-90A (siehe SSHK.7) |
+| Entropiequelle (Seed) | offen | echte Entropie nötig (Jitter/Ring-Oszillator, nur am Board) |
 | AES-CTR (Alternative) | teils | AES-Core vorhanden ([AESU](#chap-AESU-aes-einheit)) |
 | SSH-Binärpaket-Protokoll | offen | Rahmen, Sequenznummern, KEX-Austausch |
 | Authentifizierung + Kanal | offen | Passwort/Key, dann Shell wie bei `telnetd` |
