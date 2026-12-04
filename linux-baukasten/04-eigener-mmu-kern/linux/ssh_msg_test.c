@@ -168,6 +168,65 @@ int main(void){
               ssh_verify_userauth(req, reqlen, other_sid, 32, got_pub)!=0);
     }
 
+    /* --- Interaktive Sitzung: Kanal oeffnen, Shell, Daten (RFC 4254) ---
+     * Alle Kanal-Nachrichten reiten auf der verschluesselten Paketschicht. */
+    {
+        uint64_t qcs = 0, qsc = 0;     /* laufende Sequenznummern je Richtung */
+        uint8_t wire[256], msg[256]; uint32_t ml;
+
+        /* 1) Client -> Server: CHANNEL_OPEN "session" (sender=0) */
+        uint8_t co[64]; uint32_t col = ssh_build_channel_open(co, sizeof co, 0, 0x200000, 32768);
+        ssh_packet_send(wire, qcs, co, col, cs_cli);
+        int r1 = (ssh_packet_recv(msg,&ml,qcs,wire,cs_srv)==0) && msg[0]==SSH_MSG_CHANNEL_OPEN;
+        /* Server liest Kanaltyp "session" */
+        { ssh_rd r={msg,ml,1}; uint32_t tnl; const uint8_t*tn=rd_string(&r,&tnl);
+          r1 = r1 && tn && tnl==7 && memcmp(tn,"session",7)==0; }
+        qcs++;
+        check("Kanal: Server empfaengt CHANNEL_OPEN session", r1);
+
+        /* 2) Server -> Client: CHANNEL_OPEN_CONFIRMATION */
+        uint8_t cc[64]; uint32_t ccl = ssh_build_channel_open_conf(cc, sizeof cc, 0, 0, 0x200000, 32768);
+        ssh_packet_send(wire, qsc, cc, ccl, sc_srv);
+        int r2 = (ssh_packet_recv(msg,&ml,qsc,wire,sc_cli)==0) && msg[0]==SSH_MSG_CHANNEL_OPEN_CONFIRMATION;
+        qsc++;
+        check("Kanal: Client empfaengt OPEN_CONFIRMATION", r2);
+
+        /* 3) Client -> Server: CHANNEL_REQUEST "shell" */
+        uint8_t rq[64]; uint32_t rql = ssh_build_channel_request_shell(rq, sizeof rq, 0, 1);
+        ssh_packet_send(wire, qcs, rq, rql, cs_cli);
+        int r3 = (ssh_packet_recv(msg,&ml,qcs,wire,cs_srv)==0) && msg[0]==SSH_MSG_CHANNEL_REQUEST;
+        { ssh_rd r={msg,ml,1}; (void)rd_u32(&r); uint32_t snl; const uint8_t*sn=rd_string(&r,&snl);
+          r3 = r3 && sn && snl==5 && memcmp(sn,"shell",5)==0; }
+        qcs++;
+        /* Server -> Client: CHANNEL_SUCCESS */
+        uint8_t su[32]; uint32_t sul = ssh_build_channel_success(su, sizeof su, 0);
+        ssh_packet_send(wire, qsc, su, sul, sc_srv);
+        int r3b = (ssh_packet_recv(msg,&ml,qsc,wire,sc_cli)==0) && msg[0]==SSH_MSG_CHANNEL_SUCCESS;
+        qsc++;
+        check("Kanal: Shell angefordert + CHANNEL_SUCCESS", r3 && r3b);
+
+        /* 4) Client -> Server: CHANNEL_DATA (Eingabe) */
+        const char *cmd = "uname -a\n";
+        uint8_t cd[64]; uint32_t cdl = ssh_build_channel_data(cd, sizeof cd, 0, (const uint8_t*)cmd, (uint32_t)strlen(cmd));
+        ssh_packet_send(wire, qcs, cd, cdl, cs_cli);
+        uint32_t ch; const uint8_t *dp; uint32_t dl;
+        int r4 = (ssh_packet_recv(msg,&ml,qcs,wire,cs_srv)==0)
+                 && ssh_parse_channel_data(msg,ml,&ch,&dp,&dl)==0
+                 && ch==0 && dl==strlen(cmd) && memcmp(dp,cmd,dl)==0;
+        qcs++;
+        check("Kanal: CHANNEL_DATA Eingabe Client->Server", r4);
+
+        /* 5) Server -> Client: CHANNEL_DATA (Shell-Ausgabe) */
+        const char *outp = "nanosipeed rv32ima GNU/Linux\n";
+        uint8_t sd[64]; uint32_t sdl = ssh_build_channel_data(sd, sizeof sd, 0, (const uint8_t*)outp, (uint32_t)strlen(outp));
+        ssh_packet_send(wire, qsc, sd, sdl, sc_srv);
+        int r5 = (ssh_packet_recv(msg,&ml,qsc,wire,sc_cli)==0)
+                 && ssh_parse_channel_data(msg,ml,&ch,&dp,&dl)==0
+                 && ch==0 && dl==strlen(outp) && memcmp(dp,outp,dl)==0;
+        qsc++;
+        check("Kanal: CHANNEL_DATA Shell-Ausgabe Server->Client", r5);
+    }
+
     if(pass==total) printf("ALLE %d/%d Tests bestanden\n", pass, total);
     else            printf("NUR %d/%d Tests bestanden\n", pass, total);
     return pass==total ? 0 : 1;

@@ -448,7 +448,15 @@ $ cc -O2 -o sshmsg ssh_msg_test.c && ./sshmsg
   [OK]     verschluesseltes Paket Client->Server
   [OK]     verschluesseltes Paket Server->Client
   [OK]     manipuliertes Paket wird abgewiesen
-ALLE 11/11 Tests bestanden
+  [OK]     Server akzeptiert gueltige Public-Key-Authentifizierung
+  [OK]     Server weist verfaelschte Authentifizierung ab
+  [OK]     Server weist Authentifizierung mit falscher Session-ID ab
+  [OK]     Kanal: Server empfaengt CHANNEL_OPEN session
+  [OK]     Kanal: Client empfaengt OPEN_CONFIRMATION
+  [OK]     Kanal: Shell angefordert + CHANNEL_SUCCESS
+  [OK]     Kanal: CHANNEL_DATA Eingabe Client->Server
+  [OK]     Kanal: CHANNEL_DATA Shell-Ausgabe Server->Client
+ALLE 19/19 Tests bestanden
 ```
 
 Damit läuft der **gesamte SSH-Schlüsselaustausch als echter Nachrichtenfluss** –
@@ -462,10 +470,19 @@ denselben Block nach und prüft die Signatur. Weil die Session-ID eingebunden is
 sich eine abgefangene Anmeldung **nicht in einer anderen Sitzung wiederverwenden** – der
 Test weist genau das (verfälschte Signatur *und* falsche Session-ID) ab.
 
-Was zum fertigen Login bleibt, ist nun reine **Transport-Anbindung ohne Krypto**: diese
-Byte-Puffer über echte TCP-Sockets (W5500) schicken statt im Speicher, und das
-Kanal-/Shell-Multiplexing (`SSH_MSG_CHANNEL_*`) darüber legen – zuletzt der Interop-Test
-gegen echtes OpenSSH. Das ist am Board dran.
+**Und auch die interaktive Sitzung läuft schon.** Auf der verschlüsselten Paketschicht
+sitzt das **Kanal-/Shell-Multiplexing** (RFC 4254): Der Client öffnet mit
+`SSH_MSG_CHANNEL_OPEN` einen `session`-Kanal, der Server bestätigt mit
+`CHANNEL_OPEN_CONFIRMATION`, der Client fordert per `CHANNEL_REQUEST "shell"` eine Shell
+an, der Server antwortet `CHANNEL_SUCCESS`, und dann fließen Eingabe und Ausgabe als
+`CHANNEL_DATA` in beide Richtungen – im Test eine echte Kommandozeile (`uname -a\n`) hin
+und die Shell-Antwort zurück, alles durch `ssh_packet_send`/`ssh_packet_recv`
+verschlüsselt und integritätsgesichert. Das ist **reines Rahmen-Protokoll ohne neue
+Krypto** und reitet vollständig auf den bereits bewiesenen Schichten.
+
+Was zum fertigen Login damit noch bleibt, ist reine **Transport-Anbindung ohne Krypto**:
+genau diese Byte-Puffer über echte TCP-Sockets (W5500) schicken statt im Speicher – und
+zuletzt der Interop-Test gegen echtes OpenSSH. Das ist am Board dran.
 
 ## SSHK.12 Der ehrliche Fahrplan zum SSH-Login
 
@@ -486,8 +503,9 @@ läuft, damit jeder Schritt prüfbar ist:
 | AES-CTR (Alternative) | teils | AES-Core vorhanden ([AESU](#chap-AESU-aes-einheit)) |
 | SSH-Nachrichtenschicht (KEX) | ✅ fertig, getestet | KEXINIT/ECDH, voller In-Memory-Handschlag (siehe SSHK.11) |
 | Public-Key-Authentifizierung | ✅ fertig, getestet | USERAUTH publickey, ssh-ed25519, session-gebunden (SSHK.11) |
+| Kanal + Shell (Rahmen) | ✅ fertig, getestet | `SSH_MSG_CHANNEL_*`: open/confirm/shell/data, In-Memory Ende-zu-Ende (SSHK.11) |
 | SSH über echte TCP-Sockets | offen | Byte-Puffer über W5500 senden statt im Speicher (am Board) |
-| Kanal + Shell | offen | `SSH_MSG_CHANNEL_*`, dann Shell wie bei `telnetd` |
+| OpenSSH-Interoperabilität | offen | Interop-Test gegen echten `ssh`-Client/-Server (am Board) |
 
 Der Zwischenschritt dahin ist bereits da: [`telnetd`](#chap-WIZL-w5500-unter-linux)
 bietet die Fern-Shell **unverschlüsselt** über TCP. SSH ist im Kern „dasselbe, aber
@@ -497,5 +515,6 @@ Primitive gegen offizielle Vektoren, die Transportschicht (Pakete, Schlüsselaus
 Sitzungsschlüssel) gegen eine Referenz und als vollständiger In-Process-Handschlag.
 Offen ist nun kein Krypto-Baustein mehr, sondern allein die Verdrahtung mit der
 Außenwelt: eine Hardware-Entropiequelle für die privaten Skalare und der
-Nachrichtenaustausch über echte TCP-Sockets am Board (W5500), inklusive Auth, Kanal und
-Interoperabilität mit echtem OpenSSH.
+Nachrichtenaustausch über echte TCP-Sockets am Board (W5500) – Auth und
+Kanal-/Shell-Rahmen sind in-memory schon bewiesen, offen bleibt nur ihr Versand über die
+Leitung und die Interoperabilität mit echtem OpenSSH.

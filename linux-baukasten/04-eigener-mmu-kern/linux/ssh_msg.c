@@ -26,6 +26,14 @@
 #define SSH_MSG_USERAUTH_REQUEST 50
 #define SSH_MSG_USERAUTH_FAILURE 51
 #define SSH_MSG_USERAUTH_SUCCESS 52
+#define SSH_MSG_CHANNEL_OPEN              90
+#define SSH_MSG_CHANNEL_OPEN_CONFIRMATION 91
+#define SSH_MSG_CHANNEL_DATA              94
+#define SSH_MSG_CHANNEL_EOF               96
+#define SSH_MSG_CHANNEL_CLOSE             97
+#define SSH_MSG_CHANNEL_REQUEST           98
+#define SSH_MSG_CHANNEL_SUCCESS           99
+#define SSH_MSG_CHANNEL_FAILURE          100
 
 /* ---- Wire-Reader ---- */
 typedef struct { const uint8_t *p; uint32_t len, pos; } ssh_rd;
@@ -202,6 +210,70 @@ static int ssh_verify_userauth(const uint8_t *msg, uint32_t msglen,
                                                (const char*)user, ul, pkblob, pkl);
     if(ed25519_verify(sg, signdata, sdl, pb) != 0) return -1;
     for(int i=0;i<32;i++) user_pub[i] = pb[i];
+    return 0;
+}
+
+/* ---- Kanal-/Shell-Schicht (RFC 4254) ----
+ * Reines Framing (keine neue Krypto); reitet auf der verschluesselten Paketschicht.
+ */
+/* CHANNEL_OPEN "session" = byte(90) || string("session") || u32(sender) || u32(win) || u32(maxpkt) */
+static uint32_t ssh_build_channel_open(uint8_t *out, uint32_t cap,
+                                       uint32_t sender_ch, uint32_t win, uint32_t maxpkt){
+    sp_buf b = { out, 0, cap };
+    sp_put_u8(&b, SSH_MSG_CHANNEL_OPEN);
+    sp_put_string(&b, "session", 7);
+    sp_put_u32(&b, sender_ch);
+    sp_put_u32(&b, win);
+    sp_put_u32(&b, maxpkt);
+    return b.len;
+}
+/* CHANNEL_OPEN_CONFIRMATION = byte(91) || u32(recip) || u32(sender) || u32(win) || u32(maxpkt) */
+static uint32_t ssh_build_channel_open_conf(uint8_t *out, uint32_t cap,
+                                            uint32_t recip_ch, uint32_t sender_ch,
+                                            uint32_t win, uint32_t maxpkt){
+    sp_buf b = { out, 0, cap };
+    sp_put_u8(&b, SSH_MSG_CHANNEL_OPEN_CONFIRMATION);
+    sp_put_u32(&b, recip_ch);
+    sp_put_u32(&b, sender_ch);
+    sp_put_u32(&b, win);
+    sp_put_u32(&b, maxpkt);
+    return b.len;
+}
+/* CHANNEL_REQUEST "shell" = byte(98) || u32(recip) || string("shell") || boolean(want_reply) */
+static uint32_t ssh_build_channel_request_shell(uint8_t *out, uint32_t cap,
+                                                uint32_t recip_ch, uint8_t want_reply){
+    sp_buf b = { out, 0, cap };
+    sp_put_u8(&b, SSH_MSG_CHANNEL_REQUEST);
+    sp_put_u32(&b, recip_ch);
+    sp_put_string(&b, "shell", 5);
+    sp_put_u8(&b, want_reply ? 1 : 0);
+    return b.len;
+}
+/* CHANNEL_SUCCESS = byte(99) || u32(recip) */
+static uint32_t ssh_build_channel_success(uint8_t *out, uint32_t cap, uint32_t recip_ch){
+    sp_buf b = { out, 0, cap };
+    sp_put_u8(&b, SSH_MSG_CHANNEL_SUCCESS);
+    sp_put_u32(&b, recip_ch);
+    return b.len;
+}
+/* CHANNEL_DATA = byte(94) || u32(recip) || string(data) */
+static uint32_t ssh_build_channel_data(uint8_t *out, uint32_t cap,
+                                       uint32_t recip_ch, const uint8_t *data, uint32_t len){
+    sp_buf b = { out, 0, cap };
+    sp_put_u8(&b, SSH_MSG_CHANNEL_DATA);
+    sp_put_u32(&b, recip_ch);
+    sp_put_string(&b, data, len);
+    return b.len;
+}
+/* CHANNEL_DATA parsen -> Kanal + Nutzdatenzeiger. Rueckgabe 0 = ok. */
+static int ssh_parse_channel_data(const uint8_t *msg, uint32_t msglen,
+                                  uint32_t *recip_ch, const uint8_t **data, uint32_t *dlen){
+    ssh_rd r = { msg, msglen, 0 };
+    if(rd_u8(&r) != SSH_MSG_CHANNEL_DATA) return -1;
+    *recip_ch = rd_u32(&r);
+    const uint8_t *d = rd_string(&r, dlen);
+    if(!d) return -1;
+    *data = d;
     return 0;
 }
 
