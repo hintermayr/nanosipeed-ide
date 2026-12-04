@@ -622,6 +622,33 @@ static void cmd_telnetd(void){
     SC1(SYS_close,fd);
 }
 
+/* ---- 2. CPU (Co-Prozessor) ueber MMIO-Mailbox @ 0x0200_9000 ----
+   Linux gibt dem zweiten rv32i-Kern einen Auftrag (Summe 1..N) und holt das
+   Ergebnis. ARG schreiben -> START -> auf done pollen -> RESULT lesen. */
+#define COPROC_BASE 0x02009000u
+#define COPROC_SHM  0x02009400u   /* Shared-RAM-Fenster: 256 Woerter Puffer */
+static void cmd_coproc(const char*ns){
+    if(!ns||!*ns){ put("coproc: N fehlt  (coproc N -> Summe von 1..N via shared RAM)\n"); return; }
+    unsigned n=(unsigned)atou(ns);
+    if(n<1u) n=1u;
+    if(n>256u){ put("coproc: N auf 256 begrenzt (Puffer = 256 Woerter)\n"); n=256u; }
+    long fd=SC4(SYS_openat,AT_FDCWD,"/dev/mem",O_RDWR,0);
+    if(fd<0){ put("coproc: /dev/mem nicht verfuegbar\n"); return; }
+    unsigned v, i;
+    /* Puffer im gemeinsamen Speicher mit 1..N fuellen (der 2. Kern sieht ihn bei
+       0x2000_0000). So wandert ein ganzer Datenblock zum Helfer, nicht nur ein Skalar. */
+    for(i=0;i<n;i++){ v=i+1u; mem_seek(fd,COPROC_SHM+(i<<2)); SC3(SYS_write,fd,(long)&v,4); }
+    v=n; mem_seek(fd,COPROC_BASE+4); SC3(SYS_write,fd,(long)&v,4);   /* ARG = Anzahl Woerter */
+    v=1; mem_seek(fd,COPROC_BASE+0); SC3(SYS_write,fd,(long)&v,4);   /* START-Puls */
+    unsigned g=0, st=0;
+    do { mem_seek(fd,COPROC_BASE+0); SC3(SYS_read,fd,(long)&st,4); } while(!(st&2u) && ++g<4000000u);
+    unsigned res=0; mem_seek(fd,COPROC_BASE+8); SC3(SYS_read,fd,(long)&res,4);
+    SC1(SYS_close,fd);
+    if(st&2u){ put("2. Kern: Summe Puffer[0..") ; putu(n-1u); put("] = "); putu(res);
+               put("  (Daten via shared RAM)\n"); }
+    else put("coproc: 2. Kern antwortet nicht (done kam nicht)\n");
+}
+
 static const char* HELP =
 "NanoSipeed-Shell - eingebaute Befehle:\n"
 "  help            diese Hilfe\n"
@@ -645,6 +672,7 @@ static const char* HELP =
 "  netup [IP]      W5500-Netz setzen (Default 192.168.1.50) -> Ping geht\n"
 "  httpd           Mini-Webserver auf Port 80 (eine Verbindung, Taste bricht ab)\n"
 "  telnetd         Fern-Shell ueber TCP Port 23 (unverschluesselt; Taste bricht ab)\n"
+"  coproc N        2. Kern summiert Puffer 1..N via shared RAM (N<=256)\n"
 "  uname           Kernel/Architektur\n"
 "  free            Speicher gesamt/frei\n"
 "  uptime          Laufzeit seit Boot\n"
@@ -795,6 +823,7 @@ static int exec_builtin(int ac, char**argv){
     else if(streq(c,"netup"))               cmd_netup(ac>1?argv[1]:0);
     else if(streq(c,"httpd"))               cmd_httpd();
     else if(streq(c,"telnetd"))             cmd_telnetd();
+    else if(streq(c,"coproc"))              cmd_coproc(ac>1?argv[1]:0);
     else if(streq(c,"uname"))               cmd_uname();
     else if(streq(c,"free"))                cmd_sysinfo(0);
     else if(streq(c,"uptime"))              cmd_sysinfo(1);

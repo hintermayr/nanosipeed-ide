@@ -19,8 +19,15 @@ echo "== 0/3  Boot-Firmware (SD/FAT32-Kernel-Lader + SBI) bauen =="
 python3 -I "$MK/bin2hex.py" boot_sd.bin firmware.hex >/dev/null
 echo "   Firmware: $(wc -c < boot_sd.bin) Bytes (muss < 16384 fuer BRAM)"
 
+echo "== 0b/3  Co-Prozessor-Firmware (coproc_fw.S) bauen =="
+"$TC/riscv-none-elf-gcc" -march=rv32i -mabi=ilp32 -nostdlib -nostartfiles \
+    -Wl,-Ttext=0 coproc_fw.S -o coproc_fw.elf
+"$TC/riscv-none-elf-objcopy" -O binary coproc_fw.elf coproc_fw.bin
+python3 -I "$MK/bin2hex.py" coproc_fw.bin coproc_fw.hex >/dev/null
+echo "   Co-Prozessor-Firmware: $(wc -c < coproc_fw.bin) Bytes"
+
 SRC="soc_sdram_sd_board.v soc_sdlinux_top.v sd_mac.v rv32ima_mmu_core.v clint.v plic.v sdram32.v \
-     console_hdmi.v eth_mac.v \
+     console_hdmi.v eth_mac.v coproc_soc.v coproc.v rv32i_core.v \
      ../../src/cores/uart_tx.v ../../src/cores/uart_rx.v ../../src/cores/sd_spi.v \
      ../../src/cores/text_gen.v ../../src/cores/tmds_encoder.v ../../src/cores/oser10x.v \
      ../../src/cores/ps2_host.v"

@@ -21,7 +21,7 @@ BAND1 = [
     "02-fpga-grundlagen","03-verilog-crashkurs","04-toolchain",
     "05-prozessor-grundlagen","06-riscv-isa",
     "07-rv32i-kern","08-m-extension","09-a-extension","10-privilegien-csr-traps",
-    "11-mmu-sv32","12-clint-plic","13-sdram","14-soc-top","KS-kern-schema-ressourcen","MC-multicore-variante",
+    "11-mmu-sv32","12-clint-plic","13-sdram","14-soc-top","KS-kern-schema-ressourcen","MC-multicore-variante","CO-co-prozessor-helfer",
     "V1-datenpfad-detail","V2-mmu-walk-beispiel","V3-sdram-timing","V5-trap-irq-detail","V6-atomics-detail",
     "V7-soc-bus-detail","V9-pll-takt-detail","V10-m-extension-detail","V13-timer-irq-detail",
     "S1-werkzeuge-ide","S2-ide-bedienen","SIM-cpu-im-simulator","S3-kern-simulieren","S4-bitstream-board",

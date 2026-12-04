@@ -79,6 +79,7 @@ module soc_sdlinux_top #(
     wire is_wedge = (mem_addr[31:12] == 20'h02007);   // Wedge-Detektor: 0x..00 {state,max}, 0x..04 pc
     wire is_console = (mem_addr[31:12] == 20'h02008);  // HDMI-Textkonsole + PS/2 (console_hdmi)
     wire is_eth   = (mem_addr[31:12] == 20'h02005);   // Ethernet SPI -> W5500 (eth_mac)
+    wire is_coproc= (mem_addr[31:12] == 20'h02009);   // 2. CPU (Co-Prozessor) Mailbox
     wire is_utx   = (mem_addr == 32'h0200_0008);
     wire is_ustat = (mem_addr == 32'h0200_000C);
     wire is_urx   = (mem_addr == 32'h0200_0014);
@@ -144,6 +145,13 @@ module soc_sdlinux_top #(
         .addr(mem_addr), .wdata(mem_wdata), .rdata(eth_rdata),
         .eth_sck(eth_sck), .eth_mosi(eth_mosi), .eth_miso(eth_miso), .eth_cs(eth_cs));
 
+    // Co-Prozessor (zweiter rv32i-Kern) als MMIO-Mailbox @ 0x0200_9000
+    wire [31:0] coproc_rdata;
+    coproc_soc u_coproc (
+        .clk(clk), .resetn(resetn),
+        .wen(is_coproc && sc_access && is_write), .ren(is_coproc && sc_access && !is_write),
+        .addr(mem_addr), .wdata(mem_wdata), .rdata(coproc_rdata));
+
     // Boot-BRAM
     (* syn_ramstyle = "block_ram" *)
     reg [31:0] bram [0:BRAM_WORDS-1];
@@ -180,6 +188,7 @@ module soc_sdlinux_top #(
                     else if (is_sdcard)sc_rdata <= sdcard_rdata;
                     else if (is_console)sc_rdata <= console_rdata;
                     else if (is_eth)   sc_rdata <= eth_rdata;
+                    else if (is_coproc)sc_rdata <= coproc_rdata;
                     else if (is_sdto)  sc_rdata <= mem_addr[2] ? {sdto_we, 10'b0, sdto_addr}
                                                                : {16'b0, sdto_count};
                     else if (is_wedge) sc_rdata <= mem_addr[2] ? wedge_pc

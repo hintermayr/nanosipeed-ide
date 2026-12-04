@@ -80,6 +80,7 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 14. [Der SoC-Top und die Bus-Fabric (M9a)](14-soc-top.md)
 - [KS. Schematische Übersicht des Kerns und FPGA-Ressourcen](KS-kern-schema-ressourcen.md)
 - [MC. Variante 2: Ein Multicore-System (Dual-Core-SMP)](MC-multicore-variante.md)
+- [CO. Variante 3: Ein Co-Prozessor (zweiter Kern als Helfer)](CO-co-prozessor-helfer.md)
 
 ### Band 2 – Einführung
 0. [Eine kurze Einführung in Linux](00-einfuehrung-linux.md)
