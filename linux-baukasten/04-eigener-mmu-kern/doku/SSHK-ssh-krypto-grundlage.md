@@ -453,10 +453,19 @@ ALLE 11/11 Tests bestanden
 
 Damit läuft der **gesamte SSH-Schlüsselaustausch als echter Nachrichtenfluss** –
 exakt die Bytes, die über die Leitung gingen, nur dass die Leitung hier ein Puffer ist.
-Was zum fertigen Login bleibt, ist reine **Transport-Anbindung**: diese Byte-Puffer über
-echte TCP-Sockets (W5500) schicken statt im Speicher, dann die Benutzer-Authentifizierung
-(`SSH_MSG_USERAUTH_*`) und das Kanal-/Shell-Multiplexing (`SSH_MSG_CHANNEL_*`) obendrauf –
-und zuletzt der Interop-Test gegen echtes OpenSSH. Das ist am Board dran.
+
+**Auch die Anmeldung ist dabei.** Die Public-Key-Authentifizierung (RFC 4252 §7) ist
+mitgebaut: Der Client signiert mit seinem Ed25519-Nutzerschlüssel einen Block, der die
+**Session-ID** (den ersten Exchange-Hash `H`), den Benutzernamen und den öffentlichen
+Schlüssel enthält, und schickt ihn als `SSH_MSG_USERAUTH_REQUEST`. Der Server baut
+denselben Block nach und prüft die Signatur. Weil die Session-ID eingebunden ist, lässt
+sich eine abgefangene Anmeldung **nicht in einer anderen Sitzung wiederverwenden** – der
+Test weist genau das (verfälschte Signatur *und* falsche Session-ID) ab.
+
+Was zum fertigen Login bleibt, ist nun reine **Transport-Anbindung ohne Krypto**: diese
+Byte-Puffer über echte TCP-Sockets (W5500) schicken statt im Speicher, und das
+Kanal-/Shell-Multiplexing (`SSH_MSG_CHANNEL_*`) darüber legen – zuletzt der Interop-Test
+gegen echtes OpenSSH. Das ist am Board dran.
 
 ## SSHK.12 Der ehrliche Fahrplan zum SSH-Login
 
@@ -476,8 +485,9 @@ läuft, damit jeder Schritt prüfbar ist:
 | Entropiequelle (Hardware-TRNG) | teils | Entzerrer+FSM fertig/sim (SSHK.10); Ring-Oszillator board-/vendor-flow-pendent |
 | AES-CTR (Alternative) | teils | AES-Core vorhanden ([AESU](#chap-AESU-aes-einheit)) |
 | SSH-Nachrichtenschicht (KEX) | ✅ fertig, getestet | KEXINIT/ECDH, voller In-Memory-Handschlag (siehe SSHK.11) |
+| Public-Key-Authentifizierung | ✅ fertig, getestet | USERAUTH publickey, ssh-ed25519, session-gebunden (SSHK.11) |
 | SSH über echte TCP-Sockets | offen | Byte-Puffer über W5500 senden statt im Speicher (am Board) |
-| Authentifizierung + Kanal | offen | USERAUTH/CHANNEL, dann Shell wie bei `telnetd` |
+| Kanal + Shell | offen | `SSH_MSG_CHANNEL_*`, dann Shell wie bei `telnetd` |
 
 Der Zwischenschritt dahin ist bereits da: [`telnetd`](#chap-WIZL-w5500-unter-linux)
 bietet die Fern-Shell **unverschlüsselt** über TCP. SSH ist im Kern „dasselbe, aber

@@ -126,6 +126,48 @@ int main(void){
         (void)wl3;
     }
 
+    /* --- Benutzer-Authentifizierung per Public Key (RFC 4252) --- */
+    {
+        /* Session-ID = erster Exchange-Hash H */
+        const uint8_t *sid = Hc;
+        /* Nutzer-Schluessel (Ed25519) */
+        uint8_t useed[32], upub[32];
+        for(int i=0;i<32;i++) useed[i]=(uint8_t)(0xC0+i);
+        ed25519_pubkey(upub, useed);
+        const char *user = "mammut";
+
+        /* pk_blob = string("ssh-ed25519") || string(upub) */
+        uint8_t pkblob[64]; uint32_t pkbl = ssh_build_hostkey(pkblob, sizeof pkblob, upub);
+
+        /* Client signiert die session-gebundenen Daten */
+        uint8_t signdata[512];
+        uint32_t sdl = ssh_build_userauth_signdata(signdata, sizeof signdata, sid, 32,
+                                                   user, (uint32_t)strlen(user), pkblob, pkbl);
+        uint8_t usig[64]; ed25519_sign(usig, signdata, sdl, useed, upub);
+        uint8_t sigblob[128]; uint32_t sbl = ssh_build_sigblob(sigblob, sizeof sigblob, usig);
+
+        /* Client baut die USERAUTH_REQUEST-Nachricht */
+        uint8_t req[768];
+        uint32_t reqlen = ssh_build_userauth_request(req, sizeof req, user, (uint32_t)strlen(user),
+                                                     pkblob, pkbl, sigblob, sbl);
+
+        /* Server prueft */
+        uint8_t got_pub[32];
+        int vok = (ssh_verify_userauth(req, reqlen, sid, 32, got_pub)==0)
+                  && memcmp(got_pub, upub, 32)==0;
+        check("Server akzeptiert gueltige Public-Key-Authentifizierung", vok);
+
+        /* Manipulierte Anfrage (ein Byte im Signaturbereich) -> abgewiesen */
+        uint8_t bad[768]; memcpy(bad, req, reqlen); bad[reqlen-10] ^= 0x01;
+        check("Server weist verfaelschte Authentifizierung ab",
+              ssh_verify_userauth(bad, reqlen, sid, 32, got_pub)!=0);
+
+        /* Falsche Session-ID (Replay in anderer Sitzung) -> abgewiesen */
+        uint8_t other_sid[32]; memcpy(other_sid, sid, 32); other_sid[0]^=0x01;
+        check("Server weist Authentifizierung mit falscher Session-ID ab",
+              ssh_verify_userauth(req, reqlen, other_sid, 32, got_pub)!=0);
+    }
+
     if(pass==total) printf("ALLE %d/%d Tests bestanden\n", pass, total);
     else            printf("NUR %d/%d Tests bestanden\n", pass, total);
     return pass==total ? 0 : 1;

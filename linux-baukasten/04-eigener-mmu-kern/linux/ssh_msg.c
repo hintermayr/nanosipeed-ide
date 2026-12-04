@@ -16,11 +16,16 @@
 #include "ssh_proto.c"   /* sp_buf/sp_put_*, ssh_cc_seal/open, ssh_kex_hash, ssh_kdf, ssh_pack */
 #include "ed25519.c"     /* ed25519_* + (via curve25519.c) x25519_* + sha512 */
 
-/* SSH-Nachrichtentypen (RFC 4253 / 5656) */
-#define SSH_MSG_KEXINIT        20
-#define SSH_MSG_NEWKEYS        21
-#define SSH_MSG_KEX_ECDH_INIT  30
-#define SSH_MSG_KEX_ECDH_REPLY 31
+/* SSH-Nachrichtentypen (RFC 4253 / 5656 / 4252) */
+#define SSH_MSG_SERVICE_REQUEST  5
+#define SSH_MSG_SERVICE_ACCEPT   6
+#define SSH_MSG_KEXINIT         20
+#define SSH_MSG_NEWKEYS         21
+#define SSH_MSG_KEX_ECDH_INIT   30
+#define SSH_MSG_KEX_ECDH_REPLY  31
+#define SSH_MSG_USERAUTH_REQUEST 50
+#define SSH_MSG_USERAUTH_FAILURE 51
+#define SSH_MSG_USERAUTH_SUCCESS 52
 
 /* ---- Wire-Reader ---- */
 typedef struct { const uint8_t *p; uint32_t len, pos; } ssh_rd;
@@ -120,6 +125,84 @@ static uint32_t ssh_build_ecdh_reply(uint8_t *out, uint32_t cap,
     sp_put_string(&b, Qs, 32);
     sp_put_string(&b, sigblob, siglen);
     return b.len;
+}
+
+/* ---- Benutzer-Authentifizierung per Public Key (RFC 4252 7) ----
+ * Signiert/geprueft wird ueber:
+ *   string(session_id) || byte(50) || string(user) || string("ssh-connection")
+ *   || string("publickey") || boolean(TRUE) || string("ssh-ed25519") || string(pk_blob)
+ * pk_blob = Hostkey-Blob-Format = string("ssh-ed25519") || string(pub).
+ */
+static uint32_t ssh_build_userauth_signdata(uint8_t *out, uint32_t cap,
+                                            const uint8_t sid[32], uint32_t sidlen,
+                                            const char *user, uint32_t userlen,
+                                            const uint8_t *pkblob, uint32_t pkblen){
+    sp_buf b = { out, 0, cap };
+    sp_put_string(&b, sid, sidlen);
+    sp_put_u8(&b, SSH_MSG_USERAUTH_REQUEST);
+    sp_put_string(&b, user, userlen);
+    sp_put_string(&b, "ssh-connection", 14);
+    sp_put_string(&b, "publickey", 9);
+    sp_put_u8(&b, 1);                                  /* TRUE: mit Signatur */
+    sp_put_string(&b, "ssh-ed25519", 11);
+    sp_put_string(&b, pkblob, pkblen);
+    return b.len;
+}
+/* Vollstaendige USERAUTH_REQUEST-Nachricht (mit Signatur-Blob am Ende). */
+static uint32_t ssh_build_userauth_request(uint8_t *out, uint32_t cap,
+                                           const char *user, uint32_t userlen,
+                                           const uint8_t *pkblob, uint32_t pkblen,
+                                           const uint8_t *sigblob, uint32_t siglen){
+    sp_buf b = { out, 0, cap };
+    sp_put_u8(&b, SSH_MSG_USERAUTH_REQUEST);
+    sp_put_string(&b, user, userlen);
+    sp_put_string(&b, "ssh-connection", 14);
+    sp_put_string(&b, "publickey", 9);
+    sp_put_u8(&b, 1);
+    sp_put_string(&b, "ssh-ed25519", 11);
+    sp_put_string(&b, pkblob, pkblen);
+    sp_put_string(&b, sigblob, siglen);
+    return b.len;
+}
+
+/* Server-Seite: USERAUTH_REQUEST (publickey) pruefen. sid = Session-ID (= erstes H).
+ * Rueckgabe 0 = Signatur gueltig, -1 = ungueltig/Parsefehler. Bei Erfolg wird der
+ * (aus dem Blob extrahierte) 32-Byte-Ed25519-Pubkey nach user_pub geschrieben. */
+static int ssh_verify_userauth(const uint8_t *msg, uint32_t msglen,
+                               const uint8_t sid[32], uint32_t sidlen,
+                               uint8_t user_pub[32]){
+    ssh_rd r = { msg, msglen, 0 };
+    if(rd_u8(&r) != SSH_MSG_USERAUTH_REQUEST) return -1;
+    uint32_t ul; const uint8_t *user = rd_string(&r, &ul);
+    uint32_t svl; const uint8_t *sv = rd_string(&r, &svl);
+    uint32_t ml; const uint8_t *meth = rd_string(&r, &ml);
+    uint8_t has_sig = rd_u8(&r);
+    uint32_t al; const uint8_t *alg = rd_string(&r, &al);
+    uint32_t pkl; const uint8_t *pkblob = rd_string(&r, &pkl);
+    uint32_t sgl; const uint8_t *sigblob = rd_string(&r, &sgl);
+    if(!user || !sv || !meth || !has_sig || !alg || !pkblob || !sigblob) return -1;
+    if(ml!=9  || __builtin_memcmp(meth,"publickey",9)!=0) return -1;
+    if(al!=11 || __builtin_memcmp(alg,"ssh-ed25519",11)!=0) return -1;
+
+    /* pk_blob auspacken -> 32-Byte-Pubkey */
+    ssh_rd rp = { pkblob, pkl, 0 };
+    uint32_t nnl; const uint8_t *nn = rd_string(&rp, &nnl);
+    uint32_t pbl; const uint8_t *pb = rd_string(&rp, &pbl);
+    if(!nn || nnl!=11 || __builtin_memcmp(nn,"ssh-ed25519",11)!=0 || !pb || pbl!=32) return -1;
+
+    /* sig_blob auspacken -> 64-Byte-Signatur */
+    ssh_rd rs = { sigblob, sgl, 0 };
+    uint32_t snl; const uint8_t *sn = rd_string(&rs, &snl);
+    uint32_t sl;  const uint8_t *sg = rd_string(&rs, &sl);
+    if(!sn || snl!=11 || __builtin_memcmp(sn,"ssh-ed25519",11)!=0 || !sg || sl!=64) return -1;
+
+    /* Signaturdaten rekonstruieren und pruefen */
+    uint8_t signdata[512];
+    uint32_t sdl = ssh_build_userauth_signdata(signdata, sizeof signdata, sid, sidlen,
+                                               (const char*)user, ul, pkblob, pkl);
+    if(ed25519_verify(sg, signdata, sdl, pb) != 0) return -1;
+    for(int i=0;i<32;i++) user_pub[i] = pb[i];
+    return 0;
 }
 
 #endif /* SSH_MSG_C */
