@@ -11,7 +11,8 @@
 #   - ssh_proto.c         SSH-Transport (openssh-Chiffre + KEX-Hash + KDF + Handshake)
 #   - ssh_msg.c           SSH-Nachrichtenschicht (KEXINIT/ECDH, Auth, Kanal/Shell - voller In-Memory-Handschlag)
 #   - ssh_server.c        zusammengesetzter SSH-Server+Client, komplette Sitzung ueber socketpair
-#   - ssh_tcpd.c          Interop-Harness: eigener Server gegen ECHTEN OpenSSH-Client (falls ssh da)
+#   - ssh_tcpd.c          Interop-Harness (TCP): eigener Server gegen ECHTEN OpenSSH-Client (falls ssh da)
+#   - sshd_nano.c         deploybarer Server ueber reinen Byte-Strom (Board-Form: UART/Pipe)
 set -euo pipefail
 cd "$(dirname "$0")"
 CC="${CC:-cc}"

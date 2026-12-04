@@ -7,6 +7,8 @@
 #   (1) autorisierter Schluessel  -> Login klappt, Server-Begruessung kommt an, Exit 0
 #   (2) fremder Schluessel        -> Login wird abgewiesen (Permission denied)
 #   (3) interaktive Shell (-T)    -> Eingabe wird vom Server beantwortet
+#   (4) sshd_nano via ProxyCommand-> derselbe Server ueber einen reinen Byte-Strom (Pipe),
+#                                    exakt die Board-Deploy-Form (Transport = UART statt Pipe)
 #
 # Reiner Hosttest (kein Board). Wird uebersprungen, wenn ssh/ssh-keygen fehlen.
 set -u
@@ -25,7 +27,8 @@ pass=0; total=0
 chk(){ total=$((total+1)); if [ "$1" = "ok" ]; then pass=$((pass+1)); echo "  [OK]     $2"; else echo "  [FEHLER] $2"; rc=1; fi; }
 
 echo "== SSH-Interop mit echtem OpenSSH ($(ssh -V 2>&1)) =="
-"$CC" -O2 -Wall -Wextra -Wno-unused-function -o "$TMP/ssh_tcpd" ssh_tcpd.c || { echo "Build fehlgeschlagen"; exit 1; }
+"$CC" -O2 -Wall -Wextra -Wno-unused-function -o "$TMP/ssh_tcpd"  ssh_tcpd.c  || { echo "Build fehlgeschlagen"; exit 1; }
+"$CC" -O2 -Wall -Wextra -Wno-unused-function -o "$TMP/sshd_nano" sshd_nano.c || { echo "Build fehlgeschlagen"; exit 1; }
 
 ssh-keygen -t ed25519 -f "$TMP/uk"  -N "" -q -C interop
 ssh-keygen -t ed25519 -f "$TMP/bad" -N "" -q -C bad
@@ -64,6 +67,15 @@ ix=$?; wait "$TCPD" 2>/dev/null
 [ "$ix" = 0 ] && echo "$iout" | grep -q "> hallo" && chk ok "interaktive Shell: Server-Echo empfangen" || chk fail "interaktive Shell: Server-Echo empfangen"
 
 TCPD=""
+
+# (4) sshd_nano als reiner Byte-Strom-Server ueber ssh-ProxyCommand (Board-Deploy-Form:
+#     gleicher Code, Transport = Pipe statt UART). Der ssh-Client redet direkt ueber die Pipe.
+pout=$(ssh -o ProxyCommand="$TMP/sshd_nano $TMP/uk.pub" \
+           -i "$TMP/uk" $SSHOPT testuser@nano 'hallo' </dev/null 2>/dev/null)
+px=$?
+[ "$px" = 0 ] && echo "$pout" | grep -q "nanosipeed ssh bereit" \
+    && chk ok "sshd_nano ueber Byte-Strom (ProxyCommand)" \
+    || chk fail "sshd_nano ueber Byte-Strom (ProxyCommand)"
 echo
 if [ "$rc" -eq 0 ]; then echo "SSH-INTEROP: alle $pass/$total Pruefungen bestanden."
 else echo "SSH-INTEROP: FEHLER ($pass/$total)."; fi

@@ -578,15 +578,47 @@ dreierlei gegen den echten Client und besteht alle sechs Prüfungen:
   [OK]     fremder Schluessel: ssh-Client scheitert
   [OK]     fremder Schluessel: Server weist ab
   [OK]     interaktive Shell: Server-Echo empfangen
+  [OK]     sshd_nano ueber Byte-Strom (ProxyCommand)
 ```
 
 Damit ist der Kreis geschlossen: der komplett aus Eigencode gebaute SSH-Server – von
 SHA-256 bis zur Kanal-Shell – **spricht mit einem echten OpenSSH-Client eine vollständige,
 verschlüsselte, authentifizierte Sitzung**. Was zum Board-Login jetzt noch bleibt, ist
-keine Krypto und kein Protokoll mehr, sondern allein, die zwei `ssh_io`-Callbacks dort mit
-echten UART- bzw. W5500-Bytes zu füllen.
+keine Krypto und kein Protokoll mehr, sondern allein die Anbindung an die physische Leitung
+– und die hat schon eine ganz konkrete Form, siehe nächster Abschnitt.
 
-## SSHK.14 Der ehrliche Fahrplan zum SSH-Login
+## SSHK.14 Der deploybare Server: ein Byte-Strom genügt
+
+Der Server braucht kein Betriebssystem-Socket und keinen TCP-Stack – er braucht nur einen
+**bidirektionalen Byte-Strom**. Das macht [`sshd_nano.c`](../linux/sshd_nano.c) sichtbar:
+ein kleines Programm, das `ssh_server_run()` über **stdin/stdout** fährt (oder über ein
+serielles Gerät, wenn man ihm eines als zweites Argument gibt). Genau diese Form wandert
+aufs Board – dort ist der Byte-Strom die **UART** (und später der W5500-TCP-Socket).
+
+Dass das keine Theorie ist, zeigt der Test host-seitig: der echte `ssh`-Client wird per
+**`ProxyCommand`** direkt an `sshd_nano` gekoppelt, sodass seine Verbindung *die Pipe zu
+unserem Server* ist – ohne jedes Netzwerk:
+
+```
+$ ssh -o ProxyCommand="./sshd_nano userkey.pub" \
+      -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+      -i userkey testuser@nano 'hallo'
+nanosipeed ssh bereit
+```
+
+Das ist **bitgenau derselbe Server-Code**, der aufs Board kommt; nur die Herkunft der Bytes
+unterscheidet sich (Pipe im Test ↔ serielle Leitung am Board). Am Board liefe stattdessen
+`sshd_nano authorized_key.pub /dev/ttyS1`, und der Host-Client verbände sich über eine
+`ProxyCommand`, die diese serielle Leitung öffnet. (OpenSSH 10 warnt bei
+`curve25519-sha256` übrigens, der Austausch sei nicht *post-quantum* – für ein
+FPGA-Lernsystem eine bewusst in Kauf genommene, ehrlich dokumentierte Einschränkung; die
+Sitzung kommt normal zustande.)
+
+Offen bleibt damit allein die **UART-Validierung am echten Board** (eine reale serielle
+Leitung ist, anders als ein Host-Pseudo-Terminal, 8-bit-sauber) – kein Krypto- und kein
+Protokollschritt mehr.
+
+## SSHK.15 Der ehrliche Fahrplan zum SSH-Login
 
 Was jetzt steht, ist das Fundament; was noch fehlt, ist viel – und wird erst gebaut,
 wenn das Netz am Board (W5500, [Kapitel WIZL](#chap-WIZL-w5500-unter-linux)) real
@@ -608,7 +640,8 @@ läuft, damit jeder Schritt prüfbar ist:
 | Kanal + Shell (Rahmen) | ✅ fertig, getestet | `SSH_MSG_CHANNEL_*`: open/confirm/shell/data, In-Memory Ende-zu-Ende (SSHK.11) |
 | Zusammengesetzter Server + Client | ✅ fertig, getestet | ganze Sitzung über `ssh_io`-Byte-Kanal, Ende-zu-Ende über `socketpair` (SSHK.12) |
 | **OpenSSH-Interoperabilität** | ✅ **fertig, host-verifiziert** | echter `ssh`-Client (OpenSSH 10.2) fährt volle Sitzung gegen den Eigencode-Server über TCP (SSHK.13) |
-| SSH über echte Leitung (UART/W5500) | offen | die zwei `ssh_io`-Callbacks am Board mit UART-/W5500-Bytes füllen |
+| Deploybarer Server (`sshd_nano`) | ✅ fertig, host-verifiziert | Server über reinen Byte-Strom (stdin/stdout bzw. serielles Gerät), via `ProxyCommand` gegen echten `ssh` geprüft (SSHK.14) |
+| SSH über echte Leitung (UART/W5500) | offen (nur Board) | `sshd_nano` am Board an die reale UART hängen; W5500-Weg sobald das Modul da ist |
 
 Der Zwischenschritt dahin ist bereits da: [`telnetd`](#chap-WIZL-w5500-unter-linux)
 bietet die Fern-Shell **unverschlüsselt** über TCP. SSH ist im Kern „dasselbe, aber
