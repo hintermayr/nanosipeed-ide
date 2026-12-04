@@ -99,6 +99,7 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 23. [Eine eigene Shell: mit dem selbst gebauten Kern reden](23-interaktive-shell.md)
 24. [Schneller und schärfer: TLB, Werkzeug-Shell und 36 MHz](24-tempo-tlb-takt.md)
 25. [Ein echtes Dateisystem von der SD-Karte: der erste eigene Linux-Treiber](25-sd-dateisystem.md)
+26. [Das Userland ausbauen: eine Shell, die man benutzen kann](26-userland-ausbau.md)
 
 ### Teil V – Vertiefungen (superdetailliert)
 - [V1. Der Datenpfad Takt für Takt](V1-datenpfad-detail.md)
@@ -147,6 +148,7 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 - [E3. Grafik (HDMI/DVI), Tastatur, SD-Karte, Ethernet – Stand & Wege](E3-grafik-tastatur-sd.md)
 - [E4. Ethernet & TCP/IP: eine ausführliche Einführung (W5500 + Webserver)](E4-ethernet-tcpip.md)
 - [E5. Socket-Programmierung und Kommunikation](E5-socket-programmierung.md)
+- [WIZL. Netzwerk unter Linux: den W5500 aus der Shell steuern (netup, httpd)](WIZL-w5500-unter-linux.md)
 - [E6. SSH und Sicherheit: was dazugehört und der Weg dahin](E6-ssh-sicherheit.md)
 - [CR. Die Kryptoeinheit: SHA-256 in Hardware (für SSH)](CR-kryptoeinheit-sha256.md)
 - [CRP. Die Kryptoeinheit im Detail: Algorithmus, Hardware und Programmierung](CRP-krypto-programmierung.md)

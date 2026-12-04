@@ -36,7 +36,7 @@ BAND2 = [
     "15-bare-metal","16-sbi","17-boot-chain","V4-sbi-aufruf-detail","V8-boot-vorgang-detail",
     "18-linux-anforderungen","19-kernel-bauen","20-linux-boot-intern","21-debugging-ausblick",
     "22-linux-boot-geschafft","22b-kernel-blocker-katalog","23-interaktive-shell","24-tempo-tlb-takt",
-    "25-sd-dateisystem",
+    "25-sd-dateisystem","26-userland-ausbau",
     "S5-linux-selbst-bauen","S8-linux-build-make-detail","L1-kernel-schritt-fuer-schritt",
     "S12-bare-metal-workflow","S7-kernel-modul",
     "KP1-kernel-programmierung-grundlagen","KP2-kernel-module-programmieren",
@@ -49,7 +49,7 @@ BAND2 = [
 BAND3 = [
     "E1-can-canopen","CANH-can-hardware-canopen","V12-canopen-fluss-detail",
     "E2-pwm-spi-i2c-i2s","E3-grafik-tastatur-sd","PS2-ps2-schnittstelle","PINS-pin-uebersicht","V11-sd-blockread-detail",
-    "E4-ethernet-tcpip","WIZ-ethernet-wiznet","ECAT-ethercat-konzept","ECATS-ethercat-slave-fpga",
+    "E4-ethernet-tcpip","WIZ-ethernet-wiznet","WIZL-w5500-unter-linux","ECAT-ethercat-konzept","ECATS-ethercat-slave-fpga",
     "E5-socket-programmierung","E6-ssh-sicherheit",
     "CR-kryptoeinheit-sha256","CRP-krypto-programmierung","AESU-aes-einheit",
     "S6-micropython","S13-micropython-nutzen","S10-eigene-peripherie",
