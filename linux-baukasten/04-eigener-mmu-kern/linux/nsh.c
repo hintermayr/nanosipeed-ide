@@ -49,6 +49,7 @@
 #define TCGETS   0x5401
 #define TCSETS   0x5402
 #define ECHO_BIT 0x00000008u      /* termios c_lflag: ECHO */
+#define ICANON_BIT 0x00000002u    /* termios c_lflag: ICANON */
 
 #define AT_FDCWD      (-100)
 #define O_RDONLY      0
@@ -413,6 +414,113 @@ static void cmd_eth(void){
     else          put("   (erwartet 0x04 - Modul/Verkabelung pruefen: SCK=76 MOSI=77 MISO=48 CS=49)\n");
 }
 
+/* ---- W5500-Netzwerk: volle SPI-Framing-Schicht ueber eth_mac/dev/mem ----
+   Portiert aus web_demo.c (dort gegen w5500_model.v sim-verifiziert), hier mit
+   /dev/mem-Zugriff statt direktem MMIO. Kontrollbyte = (BSB<<3)|(RW<<2)|OM(=0). */
+static unsigned espi(long fd,unsigned b){
+    eth_w(fd,0x00,b); unsigned g=0; while(eth_r(fd,0x08)&1u){ if(++g>200000u) break; }
+    return eth_r(fd,0x00)&0xFFu;
+}
+static void ecs(long fd,int on){ eth_w(fd,0x04,on?1u:0u); }
+static void w5wr(long fd,int bsb,unsigned a,const unsigned char*buf,unsigned n){
+    ecs(fd,1); espi(fd,(a>>8)&0xFF); espi(fd,a&0xFF); espi(fd,(unsigned)((bsb<<3)|(1<<2)));
+    for(unsigned i=0;i<n;i++) espi(fd,buf[i]); ecs(fd,0);
+}
+static void w5rd(long fd,int bsb,unsigned a,unsigned char*buf,unsigned n){
+    ecs(fd,1); espi(fd,(a>>8)&0xFF); espi(fd,a&0xFF); espi(fd,(unsigned)(bsb<<3));
+    for(unsigned i=0;i<n;i++) buf[i]=(unsigned char)espi(fd,0xFF); ecs(fd,0);
+}
+static void w5w8(long fd,int bsb,unsigned a,unsigned v){ unsigned char c=(unsigned char)v; w5wr(fd,bsb,a,&c,1); }
+static unsigned w5r8(long fd,int bsb,unsigned a){ unsigned char c; w5rd(fd,bsb,a,&c,1); return c; }
+static unsigned w5r16(long fd,int bsb,unsigned a){ unsigned char b[2]; w5rd(fd,bsb,a,b,2); return (unsigned)((b[0]<<8)|b[1]); }
+static void w5w16(long fd,int bsb,unsigned a,unsigned v){ unsigned char b[2]={(unsigned char)(v>>8),(unsigned char)v}; w5wr(fd,bsb,a,b,2); }
+#define BSB_COM 0
+#define BSB_REG 1
+#define BSB_TX  2
+#define BSB_RX  3
+/* Default-Netz: 192.168.1.50/24, Gateway .1, lokal verwaltete MAC. */
+static unsigned char g_ip[4]={192,168,1,50};
+static int parse_ip(const char*s,unsigned char*ip){      /* "a.b.c.d" -> 4 Bytes */
+    int v=0,n=0; for(const char*p=s;;p++){
+        if(*p>='0'&&*p<='9'){ v=v*10+(*p-'0'); if(v>255) return 0; }
+        else if(*p=='.'||*p==0){ if(n>3) return 0; ip[n++]=(unsigned char)v; v=0; if(*p==0) break; }
+        else return 0; }
+    return n==4;
+}
+static long eth_open(void){ return SC4(SYS_openat,AT_FDCWD,"/dev/mem",O_RDWR,0); }
+static void cmd_netup(const char*iparg){
+    if(iparg&&*iparg&&!parse_ip(iparg,g_ip)){ put("netup: IP-Format a.b.c.d erwartet\n"); return; }
+    long fd=eth_open(); if(fd<0){ put("netup: /dev/mem nicht verfuegbar\n"); return; }
+    unsigned ver=w5r8(fd,BSB_COM,0x0039);
+    if(ver!=0x04){ put("netup: W5500 nicht erkannt (VERSIONR="); puthex(ver); put(") - Verkabelung pruefen\n"); SC1(SYS_close,fd); return; }
+    unsigned char mac[6]={0x00,0x08,0xDC,0x01,0x02,0x03}; w5wr(fd,BSB_COM,0x0009,mac,6);  /* SHAR */
+    unsigned char gw[4]={g_ip[0],g_ip[1],g_ip[2],1};       w5wr(fd,BSB_COM,0x0001,gw,4);   /* GAR  */
+    unsigned char sn[4]={255,255,255,0};                   w5wr(fd,BSB_COM,0x0005,sn,4);   /* SUBR */
+    w5wr(fd,BSB_COM,0x000F,g_ip,4);                                                         /* SIPR */
+    SC1(SYS_close,fd);
+    put("Netz aktiv: "); putu(g_ip[0]); putc1('.'); putu(g_ip[1]); putc1('.');
+    putu(g_ip[2]); putc1('.'); putu(g_ip[3]);
+    put("/24  GW ."); putu(1); put("  -> der W5500 beantwortet jetzt Ping (Hardware).\n");
+}
+/* nicht-blockierendes Tasten-Abfragen (zum Abbrechen der Warteschleifen) */
+static int kbhit(void){ char c; return SC3(SYS_read,0,&c,1)>0; }
+static void cmd_httpd(void){
+    long fd=eth_open(); if(fd<0){ put("httpd: /dev/mem nicht verfuegbar\n"); return; }
+    if(w5r8(fd,BSB_COM,0x0039)!=0x04){ put("httpd: W5500 nicht erkannt - erst 'netup'\n"); SC1(SYS_close,fd); return; }
+    /* stdin voruebergehend roh+nicht-blockierend (zum Abbrechen mit einer Taste) */
+    unsigned char saved[64]; int have_t=(SC3(SYS_ioctl,0,TCGETS,(long)saved)==0);
+    if(have_t){ unsigned char t[64]; for(int i=0;i<64;i++) t[i]=saved[i];
+        unsigned*tf=(unsigned*)t; tf[3]&=~(ICANON_BIT|ECHO_BIT); t[23]=0; t[22]=0;
+        SC3(SYS_ioctl,0,TCSETS,(long)t); }
+    /* Socket 0: TCP, Port 80, oeffnen + lauschen */
+    w5w8 (fd,BSB_REG,0x0000,0x01);                 /* Sn_MR = TCP */
+    w5w16(fd,BSB_REG,0x0004,80);                   /* Sn_PORT */
+    w5w8 (fd,BSB_REG,0x0001,0x01);                 /* Sn_CR = OPEN */
+    { unsigned g=0; while(w5r8(fd,BSB_REG,0x0003)!=0x13){ if(++g>500000u) break; } } /* INIT */
+    w5w8 (fd,BSB_REG,0x0001,0x02);                 /* Sn_CR = LISTEN */
+    { unsigned g=0; while(w5r8(fd,BSB_REG,0x0003)!=0x14){ if(++g>500000u) break; } } /* LISTEN */
+    put("httpd: lausche auf Port 80 ("); putu(g_ip[0]); putc1('.'); putu(g_ip[1]);
+    putc1('.'); putu(g_ip[2]); putc1('.'); putu(g_ip[3]); put(") - Taste bricht ab.\n");
+    /* auf Verbindung warten (abbrechbar) */
+    int aborted=0;
+    while(w5r8(fd,BSB_REG,0x0003)!=0x17){ if(kbhit()){ aborted=1; break; } }  /* ESTABLISHED */
+    if(!aborted){
+        put("httpd: Verbindung hergestellt.\n");
+        unsigned rsr=w5r16(fd,BSB_REG,0x0026);     /* Sn_RX_RSR */
+        if(rsr){
+            unsigned rdp=w5r16(fd,BSB_REG,0x0028); /* Sn_RX_RD */
+            unsigned char req[64]; unsigned take=rsr>sizeof req?sizeof req:rsr;
+            w5rd(fd,BSB_RX,rdp,req,take);
+            w5w16(fd,BSB_REG,0x0028,rdp+rsr);
+            w5w8 (fd,BSB_REG,0x0001,0x40);         /* Sn_CR = RECV (gesamten rsr quittieren) */
+            put("httpd: Anfrage ("); putu(rsr); put(" B), erste Zeile: ");
+            for(unsigned i=0;i<take && req[i]!='\r' && req[i]!='\n';i++) putc1((char)req[i]);
+            putc1('\n');
+        }
+        static const char BODY[]=
+            "<html><head><title>NanoSipeed</title></head><body>"
+            "<h1>Hallo vom eigenen RISC-V!</h1>"
+            "<p>Dieser Webserver laeuft unter Linux auf einem selbst gebauten "
+            "RV32IMA-Prozessor im Tang Nano 20K, angebunden ueber ein WIZnet W5500.</p>"
+            "</body></html>";
+        unsigned blen=0; while(BODY[blen]) blen++;
+        unsigned char resp[640]; unsigned n=0; const char*p;
+        p="HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\nContent-Length: ";
+        while(*p) resp[n++]=(unsigned char)*p++;
+        { char b[10]; int c=0; unsigned v=blen; if(!v) b[c++]='0'; while(v){b[c++]='0'+v%10u; v/=10u;} while(c) resp[n++]=(unsigned char)b[--c]; }
+        resp[n++]='\r'; resp[n++]='\n'; resp[n++]='\r'; resp[n++]='\n';
+        for(unsigned i=0;i<blen;i++) resp[n++]=(unsigned char)BODY[i];
+        unsigned tw=w5r16(fd,BSB_REG,0x0024);      /* Sn_TX_WR */
+        w5wr(fd,BSB_TX,tw,resp,n);
+        w5w16(fd,BSB_REG,0x0024,tw+n);
+        w5w8 (fd,BSB_REG,0x0001,0x20);             /* Sn_CR = SEND */
+        w5w8 (fd,BSB_REG,0x0001,0x08);             /* Sn_CR = DISCON */
+        put("httpd: Seite gesendet ("); putu(n); put(" B), Verbindung geschlossen.\n");
+    } else put("httpd: abgebrochen.\n");
+    if(have_t) SC3(SYS_ioctl,0,TCSETS,(long)saved);
+    SC1(SYS_close,fd);
+}
+
 static const char* HELP =
 "NanoSipeed-Shell - eingebaute Befehle:\n"
 "  help            diese Hilfe\n"
@@ -433,6 +541,8 @@ static const char* HELP =
 "  date [EPOCH]    Datum/Uhrzeit zeigen (oder mit EPOCH stellen)\n"
 "  hostname        Rechnername\n"
 "  eth             W5500-Ethernet-Chip erkennen (liest VERSIONR)\n"
+"  netup [IP]      W5500-Netz setzen (Default 192.168.1.50) -> Ping geht\n"
+"  httpd           Mini-Webserver auf Port 80 (eine Verbindung, Taste bricht ab)\n"
 "  uname           Kernel/Architektur\n"
 "  free            Speicher gesamt/frei\n"
 "  uptime          Laufzeit seit Boot\n"
@@ -504,7 +614,6 @@ static void login_gate(void){
 }
 
 /* ---- Zeilen-Editor mit History (Rohmodus) ---- */
-#define ICANON_BIT 0x00000002u
 #define HISTN 16
 static char g_hist[HISTN][256];
 static int  g_hn=0;                        /* Anzahl gespeicherter Zeilen (<=HISTN) */
@@ -609,6 +718,8 @@ static void shell_session(void){
         else if(streq(c,"date"))                cmd_date(ac>1?argv[1]:0);
         else if(streq(c,"hostname"))            cmd_hostname();
         else if(streq(c,"eth"))                 cmd_eth();
+        else if(streq(c,"netup"))               cmd_netup(ac>1?argv[1]:0);
+        else if(streq(c,"httpd"))               cmd_httpd();
         else if(streq(c,"uname"))               cmd_uname();
         else if(streq(c,"free"))                cmd_sysinfo(0);
         else if(streq(c,"uptime"))              cmd_sysinfo(1);
