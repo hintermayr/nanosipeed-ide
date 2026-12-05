@@ -5,7 +5,7 @@
 
 module soc_sdram_sd_board #(
     parameter BRAM_WORDS = 4096,
-    parameter UART_DIV    = 352   // 40.5 MHz / 115200 ~= 351.6 -> 352 (115056 Baud, -0.12%)
+    parameter UART_DIV    = 234   // 27 MHz / 115200 ~= 234.4 -> 234 (115385 Baud, +0.16%)
 ) (
     input  wire        clk27,
     output wire        uart_tx_pin,
@@ -51,15 +51,16 @@ module soc_sdram_sd_board #(
         if (pll_rst_cnt != 10'h3FF) pll_rst_cnt <= pll_rst_cnt + 10'd1;
         else pll_rst <= 1'b0;
     end
-    // Systemtakt 40.5 MHz (= 27 * (FBDIV+1)/(IDIV+1) = 27*3/2). VCO = 40.5*ODIV =
-    // 648 MHz (gueltiges 400..1200-MHz-Fenster), PFD = 27/(IDIV+1) = 13.5 MHz (gesund;
-    // exakt 40.0 MHz zwaenge PFD auf 1 MHz -> unter dem sicheren Bereich). CLKOUTP
-    // (SDRAM-Takt) weiter 90 Grad phasenverschoben: PSDA/ODIV = 4/16.
-    // HINWEIS 54 MHz (27*2, IDIV=0/FBDIV=1): routet mit NSRC=1-PLIC (Fmax ~58,6 MHz),
-    // ABER die SDRAM-Abtastphase 90 Grad passt dort NICHT (boot_sd-Pruefsumme kippt,
-    // 0xFF-Muster) -> braucht Phasen-Tuning (~112 Grad, PSDA "0101"). Spaeter.
+    // Systemtakt 27 MHz (= 27 * (FBDIV+1)/(IDIV+1) = 27*1/1). VCO = 27*ODIV =
+    // 27*32 = 864 MHz (gueltiges 500..1250-MHz-Fenster fuer gowin_pack; ODIV=16 waere
+    // VCO=432 -> gowin_pack-Abbruch), PFD = 27/(IDIV+1) = 27 MHz (gesund). CLKOUTP
+    // (SDRAM-Takt) weiter 90 Grad phasenverschoben (PSDA "0100").
+    // GRUND fuer 27 statt 40,5 MHz: der volle Linux-SoC war bei 40,5 MHz nicht-
+    // deterministisch instabil (Kernel-Hänger ~1,5 s / Reboot nach login). 27 MHz gibt
+    // grosse Timing-Marge (Core-Setup + SDRAM-Timing konservativer) und war fuer den
+    // SDRAM schon validiert. DTB-Zeitbasis MUSS passend 27 MHz sein (eigenkern.dts).
     rPLL #(
-        .FCLKIN("27"), .IDIV_SEL(1), .FBDIV_SEL(2), .ODIV_SEL(16),
+        .FCLKIN("27"), .IDIV_SEL(0), .FBDIV_SEL(0), .ODIV_SEL(32),
         .PSDA_SEL("0100"), .DYN_SDIV_SEL(2), .DEVICE("GW1N-9C")
     ) pll (
         .CLKIN(clk27), .CLKFB(1'b0), .RESET(1'b0), .RESET_P(pll_rst),
@@ -85,7 +86,7 @@ module soc_sdram_sd_board #(
         .UART_DIV(UART_DIV), .BRAM_WORDS(BRAM_WORDS),
         .ROWBITS(11), .COLBITS(8), .BABITS(2),
         .T_RCD(2), .T_RP(2), .CL(2), .T_RFC(4), .T_MRD(2),
-        .INIT_WAIT(4300), .REF_INTERVAL(200)   // 4300 @40.5MHz = 106us (>=100us SDRAM-Power-up)
+        .INIT_WAIT(4300), .REF_INTERVAL(135)   // 4300 @27MHz = 159us (>=100us Power-up); 135 = 5us Refresh
     ) soc (
         .clk(sysclk), .resetn(resetn), .clk27(clk27),
         .uart_txd(uart_tx_pin), .uart_rxd(uart_rx_pin),
