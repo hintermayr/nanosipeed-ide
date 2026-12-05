@@ -24,7 +24,8 @@ CHROMES = ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/snap/bin
 # Band-weite Metadaten je Sprache (Titel/Untertitel/Dateiname)
 META = {
     "de": {
-        "author": "Mammut",
+        "author": "Martin Hintermayr (Mammut)",
+        "email": "mammut@mnet-online.de",
         "toc_title": "Inhaltsverzeichnis",
         "vol": {
             1: ("Vom Transistor zur CPU", "Ein FPGA-Prozessor von Grund auf", "Band1-Vom-Transistor-zur-CPU-pandoc.pdf"),
@@ -33,7 +34,8 @@ META = {
         },
     },
     "en": {
-        "author": "Mammut",
+        "author": "Martin Hintermayr (Mammut)",
+        "email": "mammut@mnet-online.de",
         "toc_title": "Contents",
         "vol": {
             1: ("From Transistor to CPU", "Building an FPGA processor from the ground up", "Volume1-From-Transistor-to-CPU-pandoc.pdf"),
@@ -92,28 +94,62 @@ def assemble(num, chapters, lang):
               f"(z.B. {', '.join(missing[:3])}{' ...' if len(missing)>3 else ''})", file=sys.stderr)
     return "\n\n".join(parts)
 
-def render_mermaid(md_in, md_out):
-    """mermaid-cli (mmdc) im Markdown-Modus: rendert alle ```mermaid-Bloecke zu
-    PNG und schreibt das Markdown mit Bild-Verweisen um. True bei Erfolg."""
+def _mmdc_cfgs():
+    """Puppeteer-/mermaid-Konfig einmalig schreiben, Pfade zurueckgeben."""
     cfg = os.path.join(HERE, ".puppeteer.json")
-    open(cfg, "w").write(json.dumps({"args": ["--no-sandbox", "--disable-gpu"]}))
+    open(cfg, "w").write(json.dumps({"args": ["--disable-gpu", "--no-sandbox"]}))
     mmcfg = os.path.join(HERE, ".mmdc.json")
-    open(mmcfg, "w").write(json.dumps({"theme": "neutral", "flowchart": {"htmlLabels": True}}))
+    open(mmcfg, "w").write(json.dumps(
+        {"theme": "neutral", "flowchart": {"htmlLabels": True}, "maxTextSize": 200000}))
+    return cfg, mmcfg
+
+def _mmdc_env():
     env = dict(os.environ)
     ch = chrome_path()
     if ch:
         env["PUPPETEER_EXECUTABLE_PATH"] = ch
-    cmd = ["npx", "-y", "@mermaid-js/mermaid-cli", "-i", md_in, "-o", md_out,
-           "-e", "png", "-s", "2", "-p", cfg, "-c", mmcfg, "-b", "white"]
-    try:
-        r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=3600)
-    except Exception as e:
-        print(f"  mermaid-cli nicht ausfuehrbar: {e}", file=sys.stderr); return False
-    if r.returncode != 0:
-        print("  mermaid-cli Fehler (Mermaid bleibt als Quelltext):\n   " +
-              (r.stderr or r.stdout)[-400:], file=sys.stderr)
-        return False
-    return True
+    return env
+
+def _render_one_png(src_mmd, out_png, cfg, mmcfg, env):
+    """Ein einzelnes Mermaid-Diagramm -> PNG. Probiert Skalierung 2, dann 1
+    (hohe Diagramme sprengen bei -s2 das Chrome-Screenshot-Limit). True = Bild da."""
+    for scale in ("2", "1"):
+        cmd = ["npx", "-y", "@mermaid-js/mermaid-cli", "-i", src_mmd, "-o", out_png,
+               "-e", "png", "-s", scale, "-p", cfg, "-c", mmcfg, "-b", "white"]
+        try:
+            r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=600)
+        except Exception:
+            r = None
+        if r is not None and r.returncode == 0 and os.path.exists(out_png) \
+           and os.path.getsize(out_png) > 0:
+            return True
+    return False
+
+def render_mermaid_text(num, body, lang):
+    """Rendert jeden ```mermaid-Block EINZELN zu PNG und schreibt den Markdown-Text
+    auf ![](png) um. Robust: ein nicht renderbares Diagramm faellt NUR fuer sich auf
+    beschrifteten Quelltext zurueck, nicht der ganze Band. Gibt (text, n_img, n_txt)."""
+    cfg, mmcfg = _mmdc_cfgs()
+    env = _mmdc_env()
+    imgdir = os.path.join(HERE, f".mmd_{lang}_b{num}")
+    os.makedirs(imgdir, exist_ok=True)
+    cap = "Diagramm (Mermaid-Quelltext):" if lang == "de" else "Diagram (Mermaid source):"
+    st = {"i": 0, "img": 0, "txt": 0}
+
+    def repl(m):
+        st["i"] += 1; idx = st["i"]
+        src = m.group(1)
+        mmd = os.path.join(imgdir, f"d{idx}.mmd")
+        png = os.path.join(imgdir, f"d{idx}.png")
+        open(mmd, "w", encoding="utf-8").write(src + "\n")
+        if _render_one_png(mmd, png, cfg, mmcfg, env):
+            st["img"] += 1
+            return f"![]({os.path.relpath(png, HERE)})"
+        st["txt"] += 1
+        return f"**{cap}**\n\n```text\n{src}\n```"
+
+    out = MERMAID_FENCE.sub(repl, body)
+    return out, st["img"], st["txt"]
 
 def build_band(num, chapters, lang, do_mermaid=True, limit=None):
     m = META[lang]; title, subtitle, outname = m["vol"][num]
@@ -123,20 +159,17 @@ def build_band(num, chapters, lang, do_mermaid=True, limit=None):
     if not body.strip():
         print(f"Band {num} ({lang}): keine Quellen -> uebersprungen.", file=sys.stderr); return
     raw = os.path.join(HERE, f".band{num}_{lang}.md")
-    open(raw, "w", encoding="utf-8").write(body)
 
-    src = raw
-    rendered = False
     if do_mermaid and "```mermaid" in body:
-        merged = os.path.join(HERE, f".band{num}_{lang}.mmd.md")
-        print(f"Band {num} ({lang}): Mermaid rendern ...")
-        if render_mermaid(raw, merged) and os.path.exists(merged):
-            src = merged; rendered = True
-    if not rendered and "```mermaid" in body:
-        # Fallback: Mermaid-Quelltext als beschriftetes Listing (kein Bild-Render)
-        body2 = relabel_mermaid(body, lang)
-        open(raw, "w", encoding="utf-8").write(body2)
-        src = raw
+        n_total = body.count("```mermaid")
+        print(f"Band {num} ({lang}): {n_total} Mermaid-Diagramme einzeln rendern ...")
+        body, n_img, n_txt = render_mermaid_text(num, body, lang)
+        print(f"Band {num} ({lang}): {n_img} als Bild, {n_txt} als Quelltext-Fallback")
+    elif "```mermaid" in body:
+        # Mermaid-Rendern abgeschaltet: Quelltext als beschriftetes Listing
+        body = relabel_mermaid(body, lang)
+    open(raw, "w", encoding="utf-8").write(body)
+    src = raw
 
     outpdf = os.path.join(HERE, outname)
     hdr = os.path.join(HERE, f".header_{lang}.tex")
@@ -159,7 +192,7 @@ def build_band(num, chapters, lang, do_mermaid=True, limit=None):
         "-V", f"lang={'de' if lang=='de' else 'en'}",
         "-M", f"title={title}",
         "-M", f"subtitle={subtitle}",
-        "-M", f"author={m['author']}",
+        "-M", f"author={m['author']} <{m['email']}>",
         "-M", f"date={date}",
         "-M", f"toc-title={m['toc_title']}",
         "--include-in-header", hdr,

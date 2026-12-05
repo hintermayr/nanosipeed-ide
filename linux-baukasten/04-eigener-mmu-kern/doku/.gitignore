@@ -1,1 +1,15 @@
 buch.html
+
+# pandoc/mermaid-Build-Zwischenartefakte (die fertigen PDFs werden getrackt)
+.band*_de.md
+.band*_en.md
+.band*.mmd*
+.mmd_de_b*/
+.mmd_en_b*/
+.header_de.tex
+.header_en.tex
+.puppeteer.json
+.mmdc.json
+_cover_preview.html
+buch-band*.html
+__pycache__/
