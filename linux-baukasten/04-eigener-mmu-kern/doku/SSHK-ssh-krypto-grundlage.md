@@ -568,7 +568,7 @@ die der eigene Client großzügiger gehandhabt hatte:
 Dass Chiffre, Exchange-Hash, KDF und die Ed25519-Signaturen stimmten, bestätigte sich dabei
 *implizit und streng*: liefe auch nur ein Bit davon anders, käme die Authentifizierung nie
 zustande. Der Interop-Test [`test-ssh-interop.sh`](../linux/test-ssh-interop.sh) prüft
-dreierlei gegen den echten Client und besteht alle sechs Prüfungen:
+gegen den echten Client und besteht alle acht Prüfungen:
 
 ```
 == SSH-Interop mit echtem OpenSSH (OpenSSH_10.2p1 …) ==
@@ -579,13 +579,37 @@ dreierlei gegen den echten Client und besteht alle sechs Prüfungen:
   [OK]     fremder Schluessel: Server weist ab
   [OK]     interaktive Shell: Server-Echo empfangen
   [OK]     sshd_nano ueber Byte-Strom (ProxyCommand)
+  [OK]     Eigencode-Client gegen eigenen Server (TCP)
 ```
 
-Damit ist der Kreis geschlossen: der komplett aus Eigencode gebaute SSH-Server – von
-SHA-256 bis zur Kanal-Shell – **spricht mit einem echten OpenSSH-Client eine vollständige,
-verschlüsselte, authentifizierte Sitzung**. Was zum Board-Login jetzt noch bleibt, ist
-keine Krypto und kein Protokoll mehr, sondern allein die Anbindung an die physische Leitung
-– und die hat schon eine ganz konkrete Form, siehe nächster Abschnitt.
+**Und die Gegenrichtung.** Symmetrisch dazu gibt es einen Eigencode-*Client*
+[`ssh_nano_client.c`](../linux/ssh_nano_client.c), der sich wie `ssh` verhält: verbinden,
+Handschlag, Hostschlüssel prüfen, per Ed25519 anmelden, ein Kommando per `exec` ausführen,
+dessen Ausgabe drucken. Er besteht sowohl gegen den eigenen Server über echtes TCP (Prüfung
+in `test-ssh-interop.sh`) als auch – das ist der eigentliche Beweis – gegen einen **echten
+OpenSSH-`sshd`**. Letzteres ganz ohne Systemänderung und ohne root: der `sshd` wird nur
+*heruntergeladen* (kein Install) und läuft in einem unprivilegierten User-Namespace; das
+kapselt [`test-ssh-client-openssh.sh`](../linux/test-ssh-client-openssh.sh) (überspringt
+sich sauber, wenn die Voraussetzungen fehlen):
+
+```
+$ ./test-ssh-client-openssh.sh
+== Eigencode-SSH-Client gegen ECHTEN OpenSSH-sshd ==
+  [OK]     Eigencode-Client fuehrt Kommando auf echtem sshd aus (exit 0, Ausgabe stimmt)
+           Ausgabe: nano-interop-ok Linux
+```
+
+Im Server-Log des echten `sshd` liest man dabei die eigene Handschrift wieder: *„kex:
+algorithm: curve25519-sha256 … host key algorithm: ssh-ed25519 … cipher:
+chacha20-poly1305@openssh.com … KEX done … userauth-request … method publickey“* – und am
+Ende läuft das Kommando und liefert `exit 0`.
+
+Damit ist der Kreis **in beide Richtungen** geschlossen: der komplett aus Eigencode gebaute
+SSH-Stack – von SHA-256 bis zur Kanal-Shell – **spricht mit echtem OpenSSH, als Server wie
+als Client**, jeweils eine vollständige, verschlüsselte, authentifizierte Sitzung. Was zum
+Board-Login jetzt noch bleibt, ist keine Krypto und kein Protokoll mehr, sondern allein die
+Anbindung an die physische Leitung – und die hat schon eine ganz konkrete Form, siehe
+nächster Abschnitt.
 
 ## SSHK.14 Der deploybare Server: ein Byte-Strom genügt
 
@@ -639,7 +663,8 @@ läuft, damit jeder Schritt prüfbar ist:
 | Public-Key-Authentifizierung | ✅ fertig, getestet | USERAUTH publickey, ssh-ed25519, session-gebunden (SSHK.11) |
 | Kanal + Shell (Rahmen) | ✅ fertig, getestet | `SSH_MSG_CHANNEL_*`: open/confirm/shell/data, In-Memory Ende-zu-Ende (SSHK.11) |
 | Zusammengesetzter Server + Client | ✅ fertig, getestet | ganze Sitzung über `ssh_io`-Byte-Kanal, Ende-zu-Ende über `socketpair` (SSHK.12) |
-| **OpenSSH-Interoperabilität** | ✅ **fertig, host-verifiziert** | echter `ssh`-Client (OpenSSH 10.2) fährt volle Sitzung gegen den Eigencode-Server über TCP (SSHK.13) |
+| **OpenSSH-Interop (Server-Richtung)** | ✅ **fertig, host-verifiziert** | echter `ssh`-Client (OpenSSH 10.2) fährt volle Sitzung gegen den Eigencode-Server über TCP (SSHK.13) |
+| **OpenSSH-Interop (Client-Richtung)** | ✅ **fertig, host-verifiziert** | Eigencode-Client (`ssh_nano_client`) fährt volle Sitzung gegen echten OpenSSH-`sshd` (SSHK.13) |
 | Deploybarer Server (`sshd_nano`) | ✅ fertig, host-verifiziert | Server über reinen Byte-Strom (stdin/stdout bzw. serielles Gerät), via `ProxyCommand` gegen echten `ssh` geprüft (SSHK.14) |
 | SSH über echte Leitung (UART/W5500) | offen (nur Board) | `sshd_nano` am Board an die reale UART hängen; W5500-Weg sobald das Modul da ist |
 

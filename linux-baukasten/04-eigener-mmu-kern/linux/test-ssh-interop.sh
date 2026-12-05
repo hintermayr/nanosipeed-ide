@@ -9,6 +9,10 @@
 #   (3) interaktive Shell (-T)    -> Eingabe wird vom Server beantwortet
 #   (4) sshd_nano via ProxyCommand-> derselbe Server ueber einen reinen Byte-Strom (Pipe),
 #                                    exakt die Board-Deploy-Form (Transport = UART statt Pipe)
+#   (5) Eigencode-Client (ssh_nano_client) gegen den eigenen Server ueber echtes TCP
+#
+# Client-Interop gegen einen ECHTEN OpenSSH-sshd: siehe test-ssh-client-openssh.sh
+# (separat, weil es openssh-server + User-Namespace braucht).
 #
 # Reiner Hosttest (kein Board). Wird uebersprungen, wenn ssh/ssh-keygen fehlen.
 set -u
@@ -27,8 +31,9 @@ pass=0; total=0
 chk(){ total=$((total+1)); if [ "$1" = "ok" ]; then pass=$((pass+1)); echo "  [OK]     $2"; else echo "  [FEHLER] $2"; rc=1; fi; }
 
 echo "== SSH-Interop mit echtem OpenSSH ($(ssh -V 2>&1)) =="
-"$CC" -O2 -Wall -Wextra -Wno-unused-function -o "$TMP/ssh_tcpd"  ssh_tcpd.c  || { echo "Build fehlgeschlagen"; exit 1; }
-"$CC" -O2 -Wall -Wextra -Wno-unused-function -o "$TMP/sshd_nano" sshd_nano.c || { echo "Build fehlgeschlagen"; exit 1; }
+"$CC" -O2 -Wall -Wextra -Wno-unused-function -o "$TMP/ssh_tcpd"        ssh_tcpd.c        || { echo "Build fehlgeschlagen"; exit 1; }
+"$CC" -O2 -Wall -Wextra -Wno-unused-function -o "$TMP/sshd_nano"       sshd_nano.c       || { echo "Build fehlgeschlagen"; exit 1; }
+"$CC" -O2 -Wall -Wextra -Wno-unused-function -o "$TMP/ssh_nano_client" ssh_nano_client.c || { echo "Build fehlgeschlagen"; exit 1; }
 
 ssh-keygen -t ed25519 -f "$TMP/uk"  -N "" -q -C interop
 ssh-keygen -t ed25519 -f "$TMP/bad" -N "" -q -C bad
@@ -76,6 +81,16 @@ px=$?
 [ "$px" = 0 ] && echo "$pout" | grep -q "nanosipeed ssh bereit" \
     && chk ok "sshd_nano ueber Byte-Strom (ProxyCommand)" \
     || chk fail "sshd_nano ueber Byte-Strom (ProxyCommand)"
+
+# (5) Eigencode-CLIENT gegen eigenen Server ueber echtes TCP (ssh_nano_client -> ssh_tcpd)
+NSEED=c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf
+"$TMP/ssh_nano_client" --pubkey "$NSEED" > "$TMP/nano.pub"
+run_server "$TMP/nano.pub"
+cout=$("$TMP/ssh_nano_client" 127.0.0.1 "$PORT" nano "$NSEED" 'egal' 2>/dev/null)
+cx=$?; wait "$TCPD" 2>/dev/null
+[ "$cx" = 0 ] && echo "$cout" | grep -q "nanosipeed ssh bereit" \
+    && chk ok "Eigencode-Client gegen eigenen Server (TCP)" \
+    || chk fail "Eigencode-Client gegen eigenen Server (TCP)"
 echo
 if [ "$rc" -eq 0 ]; then echo "SSH-INTEROP: alle $pass/$total Pruefungen bestanden."
 else echo "SSH-INTEROP: FEHLER ($pass/$total)."; fi
