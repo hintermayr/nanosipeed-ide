@@ -694,6 +694,7 @@ static const char* HELP =
 "  mv ALT NEU      umbenennen/verschieben\n"
 "  cp QUELLE ZIEL  Datei kopieren\n"
 "  touch DATEI     leere Datei anlegen / Zugriff aktualisieren\n"
+"  nano DATEI      kleiner Voll-Bild-Editor (^O speichern, ^X beenden)\n"
 "  head [-n N] DAT erste N Zeilen (Default 10)\n"
 "  wc DATEI        Zeilen/Woerter/Bytes zaehlen\n"
 "  grep MUSTER DAT Zeilen mit MUSTER finden\n"
@@ -827,6 +828,116 @@ static long read_line_edit(char*buf,int max,const char*prompt){
     buf[len]=0; return len;
 }
 
+/* ===================== nano - kleiner Voll-Bild-Editor =====================
+   Freistehend, nur Syscalls + ANSI-Escapes (wie der Zeilen-Editor). Laedt die
+   Datei in einen festen Puffer, editiert im Rohmodus (ICANON/ECHO aus), scrollt
+   zeilenweise. Tasten: Pfeile bewegen, Pos1/Ende, Bild auf/ab, Entf, Ruecktaste,
+   Enter; ^O speichert, ^X beendet (fragt bei ungespeicherten Aenderungen). Nur
+   auf der Konsole (nicht ueber telnetd). Lange Zeilen werden in der Anzeige bei
+   78 Zeichen mit '>' gekappt (der Inhalt bleibt vollstaendig). */
+#define ED_CAP 16384
+static char g_ed[ED_CAP];
+static int ln_start(const char*b,int pos){ while(pos>0 && b[pos-1]!='\n') pos--; return pos; }
+static int ln_end(const char*b,int n,int pos){ while(pos<n && b[pos]!='\n') pos++; return pos; }
+static void ed_goto(int row,int col){ put("\033["); putu((unsigned)row); putc1(';'); putu((unsigned)col); putc1('H'); }
+
+static void cmd_nano(const char*path){
+    if(g_net){ put("nano: nur auf der Konsole verfuegbar\n"); return; }
+    unsigned char t[64]; unsigned *tf=(unsigned*)t;
+    if(SC3(SYS_ioctl,0,TCGETS,(long)t)!=0){ put("nano: Konsole ohne termios -> kein Vollbild\n"); return; }
+    /* Datei laden (falls vorhanden) */
+    int n=0;
+    long fd=SC4(SYS_openat,AT_FDCWD,path,O_RDONLY,0);
+    if(fd>=0){ long r; while(n<ED_CAP && (r=SC3(SYS_read,fd,(long)(g_ed+n),ED_CAP-n))>0) n+=(int)r; SC1(SYS_close,fd); }
+    int cur=0, top=0, modified=0, saved=-1;
+    const int ROWS=23;
+    /* Rohmodus */
+    unsigned saved_l=tf[3]; unsigned char svmin=t[23], svtime=t[22];
+    tf[3]&=~(ICANON_BIT|ECHO_BIT); t[23]=1; t[22]=0; SC3(SYS_ioctl,0,TCSETS,(long)t);
+
+    for(;;){
+        /* Cursor-Zeile/Spalte bestimmen */
+        int cls=ln_start(g_ed,cur), cl=0;
+        for(int i=0;i<cls;i++) if(g_ed[i]=='\n') cl++;
+        int cc=cur-cls;
+        if(cl<top) top=cl;
+        if(cl>=top+ROWS) top=cl-ROWS+1;
+        if(top<0) top=0;
+        /* Neuzeichnen */
+        put("\033[H\033[2J");
+        { int li=0, i=0;
+          while(i<=n && li<top+ROWS){
+              int s=i; while(i<n && g_ed[i]!='\n') i++;
+              int e=i;
+              if(li>=top){
+                  int len=e-s, show=len>78?78:len;
+                  if(show>0) w(1,g_ed+s,(unsigned)show);
+                  if(len>78) put(">");
+                  put("\r\n");
+              }
+              if(i<n){ i++; li++; } else { break; }
+          }
+        }
+        /* Statuszeile */
+        ed_goto(ROWS+1,1);
+        put("\033[7m nano  "); put(path); if(modified) put(" *");
+        if(saved>=0){ put("   ["); putu((unsigned)saved); put(" Bytes gespeichert]"); saved=-1; }
+        put("   ^O Speichern  ^X Beenden"); put("\033[K\033[0m");
+        /* Cursor setzen */
+        ed_goto(cl-top+1, (cc>78?78:cc)+1);
+
+        char c; if(SC3(SYS_read,0,&c,1)<=0) continue;
+        if(c==0x18){                               /* ^X Beenden */
+            if(modified){
+                ed_goto(ROWS+1,1);
+                put("\033[7m Aenderungen speichern? (j/n/ESC) \033[K\033[0m");
+                char a; if(SC3(SYS_read,0,&a,1)<=0) a='n';
+                if(a==0x1b) continue;              /* abbrechen */
+                if(a=='j'||a=='J'){
+                    long wf=SC4(SYS_openat,AT_FDCWD,path,O_WRONLY|O_CREAT|O_TRUNC,MODE_644);
+                    if(wf>=0){ int off=0; while(off<n){ long wr=SC3(SYS_write,wf,(long)(g_ed+off),n-off); if(wr<=0) break; off+=(int)wr; } SC1(SYS_close,wf); }
+                }
+            }
+            break;
+        }
+        else if(c==0x0f){                          /* ^O Speichern */
+            long wf=SC4(SYS_openat,AT_FDCWD,path,O_WRONLY|O_CREAT|O_TRUNC,MODE_644);
+            if(wf>=0){ int off=0; while(off<n){ long wr=SC3(SYS_write,wf,(long)(g_ed+off),n-off); if(wr<=0) break; off+=(int)wr; } SC1(SYS_close,wf); saved=n; modified=0; }
+            else saved=0;
+        }
+        else if(c=='\r'||c=='\n'){                 /* Zeilenumbruch */
+            if(n<ED_CAP){ for(int i=n;i>cur;i--) g_ed[i]=g_ed[i-1]; g_ed[cur]='\n'; n++; cur++; modified=1; }
+        }
+        else if(c==0x7f||c==0x08){                 /* Ruecktaste */
+            if(cur>0){ for(int i=cur-1;i<n-1;i++) g_ed[i]=g_ed[i+1]; cur--; n--; modified=1; }
+        }
+        else if(c==0x1b){                          /* ESC-Sequenz */
+            char s1,s2; if(SC3(SYS_read,0,&s1,1)<=0||s1!='[') continue;
+            if(SC3(SYS_read,0,&s2,1)<=0) continue;
+            if(s2=='A'){ int ls=ln_start(g_ed,cur); if(ls>0){ int ps=ln_start(g_ed,ls-1), plen=(ls-1)-ps; cur=ps+(cc<plen?cc:plen); } }
+            else if(s2=='B'){ int le=ln_end(g_ed,n,cur); if(le<n){ int ns=le+1, nlen=ln_end(g_ed,n,ns)-ns; cur=ns+(cc<nlen?cc:nlen); } }
+            else if(s2=='C'){ if(cur<n) cur++; }
+            else if(s2=='D'){ if(cur>0) cur--; }
+            else if(s2=='H'){ cur=ln_start(g_ed,cur); }
+            else if(s2=='F'){ cur=ln_end(g_ed,n,cur); }
+            else if(s2>='1'&&s2<='9'){
+                char tl; if(SC3(SYS_read,0,&tl,1)<=0) continue;   /* '~' schlucken */
+                if(s2=='3'){ if(cur<n){ for(int i=cur;i<n-1;i++) g_ed[i]=g_ed[i+1]; n--; modified=1; } }  /* Entf */
+                else if(s2=='1'||s2=='7'){ cur=ln_start(g_ed,cur); }
+                else if(s2=='4'||s2=='8'){ cur=ln_end(g_ed,n,cur); }
+                else if(s2=='5'){ for(int k=0;k<ROWS&&cur>0;k++){ int ls=ln_start(g_ed,cur); cur=ls>0?ln_start(g_ed,ls-1):0; } }  /* Bild auf */
+                else if(s2=='6'){ for(int k=0;k<ROWS;k++){ int le=ln_end(g_ed,n,cur); if(le>=n){cur=n;break;} cur=le+1; } }       /* Bild ab */
+            }
+        }
+        else if((unsigned char)c>=0x20 || c=='\t'){ /* druckbares Zeichen / Tab */
+            if(n<ED_CAP){ for(int i=n;i>cur;i--) g_ed[i]=g_ed[i-1]; g_ed[cur]=c; n++; cur++; modified=1; }
+        }
+    }
+    /* Rohmodus zuruecksetzen, Schirm freigeben */
+    tf[3]=saved_l; t[23]=svmin; t[22]=svtime; SC3(SYS_ioctl,0,TCSETS,(long)t);
+    put("\033[2J\033[H");
+}
+
 /* Kommando ausfuehren (von Konsole UND telnetd genutzt). argv[0]=Befehl.
    Rueckgabe 1 = 'exit' (Sitzung beenden), sonst 0. Ausgabe geht ueber w() -
    auf der Konsole nach fd 1, im Netz-Modus (g_net) in den Socket-Puffer. */
@@ -844,6 +955,7 @@ static int exec_builtin(int ac, char**argv){
     else if(streq(c,"mv")){ if(ac>2) cmd_mv(argv[1],argv[2]); else put("mv: ALT NEU fehlt\n"); }
     else if(streq(c,"cp")){ if(ac>2) cmd_cp(argv[1],argv[2]); else put("cp: QUELLE ZIEL fehlt\n"); }
     else if(streq(c,"touch")){ if(ac>1) for(int i=1;i<ac;i++) cmd_touch(argv[i]); else put("touch: DATEI fehlt\n"); }
+    else if(streq(c,"nano")||streq(c,"edit")){ if(ac>1) cmd_nano(argv[1]); else put("nano: DATEI fehlt\n"); }
     else if(streq(c,"head")){
         int n=10,ai=1; if(ac>2&&streq(argv[1],"-n")){ n=atou(argv[2]); ai=3; }
         if(ac>ai) cmd_head(argv[ai],n); else put("head: DATEI fehlt\n"); }
