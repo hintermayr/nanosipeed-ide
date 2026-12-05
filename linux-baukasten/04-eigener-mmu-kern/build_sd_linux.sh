@@ -27,7 +27,7 @@ echo "== 0b/3  Co-Prozessor-Firmware (coproc_crt0.S + coproc_fw.c, SHA-256) baue
 python3 -I "$MK/bin2hex.py" coproc_fw.bin coproc_fw.hex >/dev/null
 echo "   Co-Prozessor-Firmware: $(wc -c < coproc_fw.bin) Bytes (muss < 8192 fuer ROM)"
 
-SRC="soc_sdram_sd_board.v soc_sdlinux_top.v sd_mac.v rv32ima_mmu_core.v clint.v plic.v sdram32.v \
+SRC="soc_sdram_sd_board.v soc_sdlinux_top.v uart2_mmio.v sd_mac.v rv32ima_mmu_core.v clint.v plic.v sdram32.v \
      console_hdmi.v eth_mac.v coproc_soc.v coproc.v rv32i_core.v \
      ../../src/cores/uart_tx.v ../../src/cores/uart_rx.v ../../src/cores/sd_spi.v \
      ../../src/cores/text_gen.v ../../src/cores/tmds_encoder.v ../../src/cores/oser10x.v \

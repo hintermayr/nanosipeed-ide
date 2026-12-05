@@ -20,6 +20,8 @@ module soc_sdlinux_top #(
     input  wire        clk27,           // Referenz fuer den HDMI-Video-PLL
     output wire        uart_txd,
     input  wire        uart_rxd,
+    output wire        uart2_txd,       // 2. UART (Serial-SSH) @ 0x0200_1xxx
+    input  wire        uart2_rxd,
     output wire        sd_cke, sd_cs_n, sd_ras_n, sd_cas_n, sd_we_n,
     output wire [1:0]  sd_ba,
     output wire [12:0] sd_a,
@@ -83,6 +85,7 @@ module soc_sdlinux_top #(
     wire is_utx   = (mem_addr == 32'h0200_0008);
     wire is_ustat = (mem_addr == 32'h0200_000C);
     wire is_urx   = (mem_addr == 32'h0200_0014);
+    wire is_uart2 = (mem_addr[31:12] == 20'h02001);   // 2. UART (sshd_nano-Leitung)
     wire is_write = (mem_wstrb != 4'b0);
     wire sc_access = mem_valid && !mem_ready && !is_sdram;
     // Host-Lesen des Co-Prozessor-Ausgabepuffers (SH-OUT, addr[11:10]=10) trifft
@@ -156,6 +159,16 @@ module soc_sdlinux_top #(
         .wen(is_coproc && sc_access && is_write), .ren(is_coproc && sc_access && !is_write),
         .addr(mem_addr), .wdata(mem_wdata), .rdata(coproc_rdata));
 
+    // 2. UART @ 0x0200_1xxx: eigene serielle Leitung fuer sshd_nano am Board
+    // (unabhaengig von der Konsolen-UART/Boot/Login). Gleiches 3-Register-
+    // Interface wie die Konsolen-UART: 0x08=TX, 0x0C=STAT, 0x14=RX.
+    wire [31:0] uart2_rdata;
+    uart2_mmio #(.DIVISOR(UART_DIV)) u_uart2 (
+        .clk(clk), .resetn(resetn),
+        .wen(is_uart2 && sc_access && is_write), .ren(is_uart2 && sc_access && !is_write),
+        .addr(mem_addr), .wdata(mem_wdata), .rdata(uart2_rdata),
+        .uart_txd(uart2_txd), .uart_rxd(uart2_rxd));
+
     // Boot-BRAM
     (* syn_ramstyle = "block_ram" *)
     reg [31:0] bram [0:BRAM_WORDS-1];
@@ -196,6 +209,7 @@ module soc_sdlinux_top #(
                     else if (is_console)sc_rdata <= console_rdata;
                     else if (is_eth)   sc_rdata <= eth_rdata;
                     else if (is_coproc)sc_rdata <= coproc_rdata;
+                    else if (is_uart2) sc_rdata <= uart2_rdata;
                     else if (is_sdto)  sc_rdata <= mem_addr[2] ? {sdto_we, 10'b0, sdto_addr}
                                                                : {16'b0, sdto_count};
                     else if (is_wedge) sc_rdata <= mem_addr[2] ? wedge_pc

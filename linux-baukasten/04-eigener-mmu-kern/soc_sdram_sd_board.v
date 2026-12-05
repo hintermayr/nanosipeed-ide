@@ -10,6 +10,8 @@ module soc_sdram_sd_board #(
     input  wire        clk27,
     output wire        uart_tx_pin,
     input  wire        uart_rx_pin,
+    output wire        uart2_tx_pin,    // 2. UART (Serial-SSH)
+    input  wire        uart2_rx_pin,
     output wire [5:0]  led,
     output wire        O_sdram_clk,
     output wire        O_sdram_cke,
@@ -87,6 +89,7 @@ module soc_sdram_sd_board #(
     ) soc (
         .clk(sysclk), .resetn(resetn), .clk27(clk27),
         .uart_txd(uart_tx_pin), .uart_rxd(uart_rx_pin),
+        .uart2_txd(uart2_tx_pin), .uart2_rxd(uart2_rx_pin),
         .sd_cke(O_sdram_cke), .sd_cs_n(O_sdram_cs_n), .sd_ras_n(O_sdram_ras_n),
         .sd_cas_n(O_sdram_cas_n), .sd_we_n(O_sdram_wen_n),
         .sd_ba(O_sdram_ba), .sd_a(sd_a_full), .sd_dqm(O_sdram_dqm), .sd_dq(IO_sdram_dq),
