@@ -771,6 +771,108 @@ static void cmd_sha256(const char*s){
     SC1(SYS_close,fd);
 }
 
+/* ================= SSH-Server (Eigencode) als Builtin =====================
+   Bindet ssh_server_run() aus ssh_server.c (kompletter curve25519/Ed25519/
+   ChaCha20-Poly1305-Stack, host-verifiziert gegen echtes OpenSSH) an die
+   2. UART (uart2_mmio @ phys 0x0200_1000) ueber /dev/mem. Die SSH-Sitzung
+   laeuft also auf der SEPARATEN seriellen Leitung (Pins 71=TX/72=RX), waehrend
+   diese Konsole (hvc0) fuer Status frei bleibt. Der zugelassene Nutzerschluessel
+   kommt als OpenSSH-".pub" von der microSD (/mnt/authorized_key.pub).
+   Die Krypto ist freistehend: braucht nur memcpy/memset/memcmp/strlen (hier
+   definiert) plus die 64-bit-Arithmetik-Helfer aus libgcc (-lgcc beim Linken). */
+#include <stddef.h>
+void *memcpy(void*d,const void*s,size_t n){ unsigned char*D=d; const unsigned char*S=s; while(n--)*D++=*S++; return d; }
+void *memset(void*d,int c,size_t n){ unsigned char*D=d; while(n--)*D++=(unsigned char)c; return d; }
+int   memcmp(const void*a,const void*b,size_t n){ const unsigned char*A=a,*B=b; while(n--){ if(*A!=*B) return (int)*A-(int)*B; A++; B++; } return 0; }
+size_t strlen(const char*s){ const char*p=s; while(*p)p++; return (size_t)(p-s); }
+#include "ssh_server.c"
+
+/* ---- UART2-Byte-Kanal fuer ssh_io (uart2_mmio @ 0x0200_1xxx ueber /dev/mem) ----
+   Register: 0x08 TX (Byte schreiben), 0x0C STAT (bit0=tx_busy, bit1=rx_has),
+   0x14 RX (naechstes empfangenes Byte). Zugriff wie bei eth_mac: mem_seek + rw. */
+#define U2_BASE 0x02001000u
+typedef struct { long fd; } u2chan;
+static void     u2_w(long fd,unsigned off,unsigned v){ mem_seek(fd,U2_BASE+off); SC3(SYS_write,fd,(long)&v,4); }
+static unsigned u2_r(long fd,unsigned off){ unsigned v=0; mem_seek(fd,U2_BASE+off); SC3(SYS_read,fd,(long)&v,4); return v; }
+static int u2_recv(void*ctx,uint8_t*b,uint32_t n){     /* >=1 Byte blockierend, Rest aus FIFO */
+    if(n==0) return 0;
+    long fd=((u2chan*)ctx)->fd; uint32_t i=0;
+    while(!(u2_r(fd,0x0C)&2u)){}                        /* auf erstes Byte warten */
+    b[i++]=(uint8_t)(u2_r(fd,0x14)&0xFFu);
+    while(i<n && (u2_r(fd,0x0C)&2u)) b[i++]=(uint8_t)(u2_r(fd,0x14)&0xFFu);
+    return (int)i;
+}
+static int u2_send(void*ctx,const uint8_t*b,uint32_t n){
+    long fd=((u2chan*)ctx)->fd;
+    for(uint32_t i=0;i<n;i++){ while(u2_r(fd,0x0C)&1u){} u2_w(fd,0x08,b[i]); }  /* auf !tx_busy warten */
+    return 0;
+}
+
+/* ---- zugelassenen ssh-ed25519-Schluessel aus /mnt/authorized_key.pub lesen ---- */
+static int ssh_b64val(int ch){
+    if(ch>='A'&&ch<='Z') return ch-'A';
+    if(ch>='a'&&ch<='z') return ch-'a'+26;
+    if(ch>='0'&&ch<='9') return ch-'0'+52;
+    if(ch=='+') return 62;
+    if(ch=='/') return 63;
+    return -1;
+}
+static int ssh_read_authorized(uint8_t pub[32]){
+    long fd=SC4(SYS_openat,AT_FDCWD,SD_MNT"/authorized_key.pub",O_RDONLY,0);
+    if(fd<0) return -1;
+    char line[600]; int ln=0; long r;
+    while(ln<(int)sizeof line-1 && (r=SC3(SYS_read,fd,(long)(line+ln),sizeof line-1-ln))>0) ln+=(int)r;
+    SC1(SYS_close,fd);
+    if(ln<=0) return -1;
+    line[ln]=0;
+    char*sp=0; for(char*p=line;*p;p++) if(*p==' '){ sp=p; break; }
+    if(!sp) return -1;
+    char*b64=sp+1;
+    for(char*p=b64;*p;p++) if(*p==' '||*p=='\n'||*p=='\r'){ *p=0; break; }
+    uint8_t blob[128]; int acc=0,bits=0,nb=0;
+    for(char*p=b64;*p;p++){ int v=ssh_b64val((unsigned char)*p); if(v<0) continue;
+        acc=(acc<<6)|v; bits+=6; if(bits>=8){ bits-=8; if(nb<(int)sizeof blob) blob[nb++]=(uint8_t)(acc>>bits); } }
+    if(nb < 4+11+4+32) return -1;
+    if(!(blob[0]==0&&blob[1]==0&&blob[2]==0&&blob[3]==11)) return -1;      /* len("ssh-ed25519")=11 */
+    if(memcmp(blob+4,"ssh-ed25519",11)!=0) return -1;
+    int off=4+11;
+    if(!(blob[off]==0&&blob[off+1]==0&&blob[off+2]==0&&blob[off+3]==32)) return -1; /* keylen=32 */
+    memcpy(pub,blob+off+4,32); return 0;
+}
+
+static void cmd_sshd(void){
+    uint8_t authorized[32];
+    if(ssh_read_authorized(authorized)!=0){
+        put("sshd: "SD_MNT"/authorized_key.pub fehlt oder ist kein ssh-ed25519-Schluessel.\n");
+        put("      Erzeuge einen Schluessel und lege den .pub (eine Zeile) auf die microSD:\n");
+        put("        ssh-keygen -t ed25519 -f userkey\n");
+        put("        cp userkey.pub "SD_MNT"/authorized_key.pub   (auf der Karte)\n");
+        return;
+    }
+    long fd=SC4(SYS_openat,AT_FDCWD,"/dev/mem",O_RDWR,0);
+    if(fd<0){ put("sshd: /dev/mem nicht verfuegbar\n"); return; }
+    /* Host-Identitaet: fester Seed -> stabiler Fingerprint ueber Reboots.
+       Ephemeral (X25519): aus CLINT-mtime (0x0201BFF8/BFFC) gestreut -> je Sitzung
+       anders. TODO fuer spaeter: kryptografischer DRBG/TRNG statt mtime-Streuung. */
+    uint8_t hostseed[32], eph[32];
+    for(int i=0;i<32;i++) hostseed[i]=(uint8_t)(0x5A ^ (i*7+3));
+    unsigned t0=0,t1=0;
+    mem_seek(fd,0x0201BFF8u); SC3(SYS_read,fd,(long)&t0,4);
+    mem_seek(fd,0x0201BFFCu); SC3(SYS_read,fd,(long)&t1,4);
+    for(int i=0;i<32;i++) eph[i]=(uint8_t)(((t0>>((i*5u)&24u)) ^ (t1*2654435761u>>((i*3u)&24u)) ^ (unsigned)(i*31+7)) & 0xFFu);
+    u2chan ch; ch.fd=fd;
+    ssh_io io={ u2_recv, u2_send, &ch };
+    put("sshd: SSH-Server laeuft auf der 2. UART (Pins 71=TX / 72=RX, 115200 8N1).\n");
+    put("      Host-seitig verbinden (serielle Byte-Bruecke als ProxyCommand):\n");
+    put("        stty -F /dev/ttyUSB2 115200 raw -echo\n");
+    put("        ssh -o ProxyCommand='sh -c \"cat /dev/ttyUSB2 & cat >/dev/ttyUSB2\"' \\\n");
+    put("            -i userkey -o StrictHostKeyChecking=no testuser@nano\n");
+    put("      (laeuft bis der Client die Verbindung schliesst) ...\n");
+    int rc=ssh_server_run(&io,hostseed,eph,authorized);
+    SC1(SYS_close,fd);
+    put(rc==0 ? "\nsshd: Sitzung beendet.\n" : "\nsshd: Sitzung mit Fehler beendet.\n");
+}
+
 static const char* HELP =
 "NanoSipeed-Shell - eingebaute Befehle:\n"
 "  help            diese Hilfe\n"
@@ -797,6 +899,7 @@ static const char* HELP =
 "  ping ZIEL-IP    ICMP-Echo ueber den W5500 senden (IPRAW)\n"
 "  httpd           Mini-Webserver auf Port 80 (eine Verbindung, Taste bricht ab)\n"
 "  telnetd         Fern-Shell ueber TCP Port 23 (unverschluesselt; Taste bricht ab)\n"
+"  sshd            SSH-Server (Eigenkrypto) auf der 2. UART; Schluessel: "SD_MNT"/authorized_key.pub\n"
 "  coproc N        2. Kern summiert Puffer 1..N via shared RAM (N<=256)\n"
 "  sha256 TEXT     SHA-256 von TEXT auf dem 2. Kern rechnen (Krypto-Offload)\n"
 "  uname           Kernel/Architektur\n"
@@ -1078,6 +1181,7 @@ static int exec_builtin(int ac, char**argv){
     else if(streq(c,"ping")){ if(ac>1) cmd_ping(argv[1]); else put("ping: Ziel-IP fehlt\n"); }
     else if(streq(c,"httpd"))               cmd_httpd();
     else if(streq(c,"telnetd"))             cmd_telnetd();
+    else if(streq(c,"sshd"))                cmd_sshd();
     else if(streq(c,"coproc"))              cmd_coproc(ac>1?argv[1]:0);
     else if(streq(c,"sha256"))              cmd_sha256(ac>1?argv[1]:"");
     else if(streq(c,"uname"))               cmd_uname();

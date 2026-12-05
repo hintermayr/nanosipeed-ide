@@ -111,16 +111,36 @@ ssh -o ProxyCommand='sh -c "stty -F /dev/ttyUSB2 115200 raw -echo; cat /dev/ttyU
     -i userkey -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null testuser@nano
 ```
 
-Auf der **Board-Seite** muss der Server auf UART2 lauschen. Der Transport ist schon
-abstrahiert (`fdpair{rfd,wfd}` in `sshd_nano.c`); für das Board wird dieser Byte-
-Strom an UART2 (`0x0200_1008/100C/1014`) gebunden — entweder
+Auf der **Board-Seite** ist der Server als **`sshd`-Builtin in `nsh.c`** (dem `/init`)
+umgesetzt — es gibt auf dem eigenen OS keinen `fork`/`exec`, also läuft der Server
+in-process in der Shell. Er bindet `ssh_server_run()` (unveränderter, host-verifizierter
+Code) über die **2. UART** an: der Byte-Kanal pollt die UART2-Register
+(`0x0200_1008/100C/1014`) via `/dev/mem` (`u2_recv`/`u2_send`). Der zugelassene
+Schlüssel kommt als OpenSSH-`.pub` von der microSD.
 
-- als **eigenes RISC-V-Programm** analog zu `nsh.c` (freestanding, `-nostdlib`),
-  das statt `read(0)/write(1)` die UART2-Register pollt, **oder**
-- über ein **`/dev/mem`-mmap** auf `0x0200_1xxx` aus einem Userspace-Programm.
+**Am Board:**
 
-→ Dieser Board-Port ist der **nächste Schritt** und wird mit der Hardware
-  end-to-end geprüft.
+```text
+# 1) Public-Key auf die Karte legen (einmalig, am Host erzeugt):
+ssh-keygen -t ed25519 -f userkey
+cp userkey.pub  <microSD>/authorized_key.pub     # -> am Board /mnt/authorized_key.pub
+
+# 2) In der nsh-Shell starten:
+nsh> sshd
+sshd: SSH-Server laeuft auf der 2. UART (Pins 71=TX / 72=RX, 115200 8N1).
+```
+
+Danach host-seitig wie oben (Abschnitt 4, `ProxyCommand` über `/dev/ttyUSBx`) verbinden.
+Die SSH-Bytes laufen über die **2. serielle Leitung**, die normale Konsole (hvc0)
+bleibt frei.
+
+Umsetzungs-Details: Host-Identität = fester Seed (stabiler Fingerprint über Reboots),
+Ephemeral (X25519) aus der CLINT-`mtime` gestreut (TODO: später echter DRBG/TRNG).
+Die Krypto ist freistehend; der `/init`-Build braucht jetzt `-lgcc` für die
+64-bit-Arithmetik-Helfer (sha512/poly1305/curve25519) — siehe `build-kernel.sh`.
+
+→ Code + Build sind fertig (host-verifiziert, baut für rv32ima). Die **physische
+  End-to-End-Prüfung** braucht Board + 2. USB-Seriell-Adapter und steht noch aus.
 
 ---
 
@@ -151,5 +171,5 @@ cd linux
 | SSH-Krypto + Protokoll           | host-verifiziert gegen OpenSSH (beidseitig) |
 | Server über TCP / Byte-Strom     | host-verifiziert (`ssh_tcpd`, `sshd_nano`) |
 | 2. UART (Hardware + MMIO)        | sim-verifiziert (11/11), im Bitstream   |
-| Board-Port (Server an UART2/W5500) | **offen — nächster Schritt, hardwaregebunden** |
-| End-to-End am Board              | **offen — braucht Board + Adapter/Modul** |
+| Board-Port (`sshd`-Builtin in nsh.c an UART2) | **fertig** — baut für rv32ima (`init` +30 KB), Krypto host-verifiziert |
+| End-to-End am Board              | **offen — braucht Board + 2. USB-Seriell-Adapter** |

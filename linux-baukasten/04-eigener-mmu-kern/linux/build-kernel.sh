@@ -17,10 +17,12 @@ ICROSS="${ICROSS:-${TC}/riscv-none-elf-}"
 export PATH="$TC:$PATH"
 JOBS="$(nproc)"
 
-# /init bauen (statisch, ohne libc)
+# /init bauen (statisch, ohne libc). -lgcc liefert die 64-bit-Arithmetik-Helfer
+# (__lshrdi3 u.a.), die der eingebaute SSH-Krypto-Stack (sha512/poly1305/curve25519)
+# braucht; ohne -lgcc schlaegt das Linken mit undefined reference fehl.
 echo "== /init bauen (NanoSipeed-Shell nsh.c) =="
 "${ICROSS}gcc" -march=rv32ima -mabi=ilp32 -Os -ffreestanding -nostdlib -static -fno-pic \
-    -o init nsh.c
+    -o init nsh.c -lgcc
 "${ICROSS}strip" init
 echo "   /init: $(wc -c < init) Bytes"
 
