@@ -43,6 +43,8 @@
 #define SYS_statfs     43
 #define SYS_gettimeofday 169
 #define SYS_settimeofday 170
+#define SYS_chdir      49
+#define SYS_getcwd     17
 #define AT_REMOVEDIR   0x200
 #define S_IFBLK        0x6000u
 
@@ -471,6 +473,93 @@ static void cmd_netup(const char*iparg){
 }
 /* nicht-blockierendes Tasten-Abfragen (zum Abbrechen der Warteschleifen) */
 static int kbhit(void){ char c; return SC3(SYS_read,0,&c,1)>0; }
+
+/* ---- ifconfig: aktuelle W5500-Netzkonfiguration anzeigen ----
+   Liest SHAR/SIPR/SUBR/GAR aus dem Common-Block zurueck + PHYCFGR (Link). */
+static void put_ip(const unsigned char*ip){ putu(ip[0]); putc1('.'); putu(ip[1]); putc1('.'); putu(ip[2]); putc1('.'); putu(ip[3]); }
+static void put_mac(const unsigned char*m){
+    const char*h="0123456789abcdef";
+    for(int i=0;i<6;i++){ putc1(h[(m[i]>>4)&0xf]); putc1(h[m[i]&0xf]); if(i<5) putc1(':'); }
+}
+static void cmd_ifconfig(void){
+    long fd=eth_open(); if(fd<0){ put("ifconfig: /dev/mem nicht verfuegbar\n"); return; }
+    unsigned ver=w5r8(fd,BSB_COM,0x0039);
+    if(ver!=0x04){ put("ifconfig: W5500 nicht erkannt (VERSIONR="); puthex(ver); put(") - 'eth'/'netup' pruefen\n"); SC1(SYS_close,fd); return; }
+    unsigned char mac[6],ip[4],sn[4],gw[4];
+    w5rd(fd,BSB_COM,0x0009,mac,6);        /* SHAR */
+    w5rd(fd,BSB_COM,0x000F,ip,4);         /* SIPR */
+    w5rd(fd,BSB_COM,0x0005,sn,4);         /* SUBR */
+    w5rd(fd,BSB_COM,0x0001,gw,4);         /* GAR  */
+    unsigned phy=w5r8(fd,BSB_COM,0x002E); /* PHYCFGR: bit0 = LNK */
+    SC1(SYS_close,fd);
+    put("eth0  Link encap:Ethernet  HWaddr "); put_mac(mac); putc1('\n');
+    put("      inet "); put_ip(ip); put("  Maske "); put_ip(sn); put("  Gateway "); put_ip(gw); putc1('\n');
+    put("      "); put((phy&1)?"LINK AKTIV":"KEIN LINK"); put("  (W5500 VERSIONR 0x04)\n");
+    put("      Konfig setzen mit 'netup [IP]'.\n");
+}
+
+/* ---- ping: ICMP-Echo ueber den W5500 im IPRAW-Modus ----
+   Socket 0 als IPRAW/ICMP (Sn_PROTO=1, Sn_MR=0x03), Echo-Request senden, auf
+   Echo-Antwort warten. 'netup' muss vorher gelaufen sein (Quell-IP gesetzt).
+   HINWEIS: Sn_PROTO (0x0014) ist im W5500-Datenblatt als reserviert markiert,
+   wird fuer IPRAW in der Praxis aber so belegt (WIZnet-Appnote). */
+static unsigned icmp_cksum(const unsigned char*d,int n){
+    unsigned long s=0; int i;
+    for(i=0;i+1<n;i+=2) s+=(unsigned)((d[i]<<8)|d[i+1]);
+    if(i<n) s+=(unsigned)(d[i]<<8);
+    while(s>>16) s=(s&0xffffu)+(s>>16);
+    return (unsigned)((~s)&0xffffu);
+}
+static void cmd_ping(const char*target){
+    unsigned char dst[4];
+    if(!target||!*target||!parse_ip(target,dst)){ put("ping: Ziel-IP a.b.c.d erwartet\n"); return; }
+    long fd=eth_open(); if(fd<0){ put("ping: /dev/mem nicht verfuegbar\n"); return; }
+    if(w5r8(fd,BSB_COM,0x0039)!=0x04){ put("ping: W5500 nicht erkannt - erst 'netup'\n"); SC1(SYS_close,fd); return; }
+    /* ICMP-Echo-Request: type8 code0 cksum id seq + Nutzlast */
+    unsigned char pkt[32]; int n=8, i=0; const char*pl="nanosipeed";
+    pkt[0]=8; pkt[1]=0; pkt[2]=0; pkt[3]=0; pkt[4]=0x12; pkt[5]=0x34; pkt[6]=0x00; pkt[7]=0x01;
+    while(pl[i] && n<(int)sizeof pkt) pkt[n++]=(unsigned char)pl[i++];
+    unsigned ck=icmp_cksum(pkt,n); pkt[2]=(unsigned char)(ck>>8); pkt[3]=(unsigned char)ck;
+    /* Socket 0 als IPRAW/ICMP oeffnen */
+    w5w8(fd,BSB_REG,0x0014,0x01);                  /* Sn_PROTO = ICMP (vor OPEN) */
+    w5w8(fd,BSB_REG,0x0000,0x03);                  /* Sn_MR = IPRAW */
+    w5w8(fd,BSB_REG,0x0001,0x01);                  /* Sn_CR = OPEN */
+    { unsigned g=0; while(w5r8(fd,BSB_REG,0x0003)!=0x32){ if(++g>500000u){ put("ping: IPRAW-Socket nicht offen\n"); w5w8(fd,BSB_REG,0x0001,0x10); SC1(SYS_close,fd); return; } } }
+    w5wr(fd,BSB_REG,0x000C,dst,4);                 /* Sn_DIPR = Ziel */
+    unsigned tw=w5r16(fd,BSB_REG,0x0024);          /* Sn_TX_WR */
+    w5wr(fd,BSB_TX,tw,pkt,(unsigned)n);
+    w5w16(fd,BSB_REG,0x0024,tw+(unsigned)n);
+    w5w8(fd,BSB_REG,0x0002,0xFF);                  /* Sn_IR loeschen */
+    w5w8(fd,BSB_REG,0x0001,0x20);                  /* Sn_CR = SEND */
+    put("PING "); put_ip(dst); put(" (W5500 IPRAW/ICMP) - Taste bricht ab.\n");
+    /* stdin roh+nicht-blockierend fuer Abbruch; Timeout per Zaehler */
+    unsigned char saved[64]; int have_t=(SC3(SYS_ioctl,0,TCGETS,(long)saved)==0);
+    if(have_t){ unsigned char t[64]; for(int k=0;k<64;k++) t[k]=saved[k];
+        unsigned*tf=(unsigned*)t; tf[3]&=~(ICANON_BIT|ECHO_BIT); t[23]=0; t[22]=0; SC3(SYS_ioctl,0,TCSETS,(long)t); }
+    unsigned g=0;
+    for(;;){
+        unsigned rsr=w5r16(fd,BSB_REG,0x0026);     /* Sn_RX_RSR */
+        if(rsr>=6){
+            unsigned rd=w5r16(fd,BSB_REG,0x0028);  /* Sn_RX_RD */
+            unsigned char hdr[6]; w5rd(fd,BSB_RX,rd,hdr,6);   /* IPRAW-Kopf: PeerIP[4]+Len[2] */
+            unsigned plen=(unsigned)((hdr[4]<<8)|hdr[5]);
+            unsigned char rep[64]; unsigned take=plen>sizeof rep?(unsigned)sizeof rep:plen;
+            w5rd(fd,BSB_RX,rd+6,rep,take);
+            w5w16(fd,BSB_REG,0x0028,rd+6+plen);
+            w5w8(fd,BSB_REG,0x0001,0x40);          /* Sn_CR = RECV */
+            put("  Antwort von "); put_ip(hdr);
+            if(take>0 && rep[0]==0) { put(": Echo-Antwort, "); putu(plen); put(" Bytes\n"); }
+            else { put(": ICMP-Typ "); putu(take>0?rep[0]:0u); putc1('\n'); }
+            break;
+        }
+        if(kbhit()){ put("  abgebrochen.\n"); break; }
+        if(++g>3000000u){ put("  Zeitueberschreitung (keine Antwort).\n"); break; }
+    }
+    if(have_t) SC3(SYS_ioctl,0,TCSETS,(long)saved);
+    w5w8(fd,BSB_REG,0x0001,0x10);                  /* Sn_CR = CLOSE */
+    SC1(SYS_close,fd);
+}
+
 static void cmd_httpd(void){
     long fd=eth_open(); if(fd<0){ put("httpd: /dev/mem nicht verfuegbar\n"); return; }
     if(w5r8(fd,BSB_COM,0x0039)!=0x04){ put("httpd: W5500 nicht erkannt - erst 'netup'\n"); SC1(SYS_close,fd); return; }
@@ -704,6 +793,8 @@ static const char* HELP =
 "  hostname        Rechnername\n"
 "  eth             W5500-Ethernet-Chip erkennen (liest VERSIONR)\n"
 "  netup [IP]      W5500-Netz setzen (Default 192.168.1.50) -> Ping geht\n"
+"  ifconfig        aktuelle W5500-Netzkonfiguration anzeigen (MAC/IP/GW/Link)\n"
+"  ping ZIEL-IP    ICMP-Echo ueber den W5500 senden (IPRAW)\n"
 "  httpd           Mini-Webserver auf Port 80 (eine Verbindung, Taste bricht ab)\n"
 "  telnetd         Fern-Shell ueber TCP Port 23 (unverschluesselt; Taste bricht ab)\n"
 "  coproc N        2. Kern summiert Puffer 1..N via shared RAM (N<=256)\n"
@@ -713,6 +804,7 @@ static const char* HELP =
 "  uptime          Laufzeit seit Boot\n"
 "  ps              laufende Prozesse (aus /proc)\n"
 "  pwd             aktuelles Verzeichnis\n"
+"  cd [VERZ]       Verzeichnis wechseln (ohne Arg: nach /)\n"
 "  whoami          angemeldeter Benutzer\n"
 "  history         bisher getippte Befehle (Pfeil hoch/runter blaettert)\n"
 "  peek ADR [N]    N 32-bit-Woerter ab ADR lesen (/dev/mem)\n"
@@ -826,6 +918,21 @@ static long read_line_edit(char*buf,int max,const char*prompt){
     }
     tf[3]=saved_l; t[23]=saved_vmin; t[22]=saved_vtime; SC3(SYS_ioctl,0,TCSETS,(long)t);
     buf[len]=0; return len;
+}
+
+/* ---- cd / pwd: Arbeitsverzeichnis wechseln/anzeigen (echter chdir) ----
+   Alle Builtins nutzen AT_FDCWD, daher wirken relative Pfade (cat, ls, grep,
+   nano ...) nach einem cd automatisch im neuen Verzeichnis. */
+static void cmd_cd(const char*path){
+    const char*p=(path&&*path)?path:"/";
+    long r=SC1(SYS_chdir,p);
+    if(r<0){ put("cd: "); put(p); put(": kein solches Verzeichnis\n"); }
+}
+static void cmd_pwd(void){
+    char buf[256];
+    long r=SC2(SYS_getcwd,(long)buf,sizeof buf);
+    if(r>0){ put(buf); putc1('\n'); }
+    else put("/\n");
 }
 
 /* ===================== nano - kleiner Voll-Bild-Editor =====================
@@ -967,6 +1074,8 @@ static int exec_builtin(int ac, char**argv){
     else if(streq(c,"hostname"))            cmd_hostname();
     else if(streq(c,"eth"))                 cmd_eth();
     else if(streq(c,"netup"))               cmd_netup(ac>1?argv[1]:0);
+    else if(streq(c,"ifconfig"))            cmd_ifconfig();
+    else if(streq(c,"ping")){ if(ac>1) cmd_ping(argv[1]); else put("ping: Ziel-IP fehlt\n"); }
     else if(streq(c,"httpd"))               cmd_httpd();
     else if(streq(c,"telnetd"))             cmd_telnetd();
     else if(streq(c,"coproc"))              cmd_coproc(ac>1?argv[1]:0);
@@ -975,7 +1084,8 @@ static int exec_builtin(int ac, char**argv){
     else if(streq(c,"free"))                cmd_sysinfo(0);
     else if(streq(c,"uptime"))              cmd_sysinfo(1);
     else if(streq(c,"ps"))                  cmd_ps();
-    else if(streq(c,"pwd"))                 put("/\n");
+    else if(streq(c,"pwd"))                 cmd_pwd();
+    else if(streq(c,"cd"))                  cmd_cd(ac>1?argv[1]:0);
     else if(streq(c,"peek")){ if(ac>1) cmd_peek(argv[1], ac>2?atou(argv[2]):1); else put("peek: ADRESSE fehlt\n"); }
     else if(streq(c,"poke")){ if(ac>2) cmd_poke(argv[1],argv[2]); else put("poke: ADRESSE WERT fehlt\n"); }
     else if(streq(c,"mount"))               cmd_mount();
