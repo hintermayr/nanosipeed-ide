@@ -137,14 +137,19 @@ module console_hdmi (
     // 480 versetzt. So entfällt das Vollbild-Neuschreiben beim Scrollen (vorher
     // ~4800 Zellen/Zeile) und damit das Read-during-Write-Tearing.
     // CDC CPU->Pixel: Toggle-Handshake (base ist zwischen Schreibzugriffen stabil,
-    // wird nach erkanntem Toggle kohärent übernommen) + Übernahme nur einmal pro
-    // Frame im V-Blank (hc==0 && vc==VA) -> kein Versatz mitten im Bild.
+    // wird nach erkanntem Toggle kohärent in base_hold übernommen). base_px wird
+    // pro SCANZEILE im H-Blank (hc==HA) nachgeführt: so folgt das Lese-Mapping dem
+    // Schreib-Mapping der Firmware dicht (Latenz <= 1 Zeile << Scroll-Abstand), auch
+    // wenn beim Boot-Spam viele Male pro Frame gescrollt wird -> keine Zerstückelung.
+    // Innerhalb einer Zeile (hc=0..HA-1) bleibt base_px konstant -> kein Intra-Zeilen-
+    // Tear; nur an Zeilengrenzen kann bei sehr schnellem Scrollen eine 1-Zeilen-Naht
+    // entstehen (normales Scroll-Verhalten, lesbar).
     reg [2:0] tog_s;                         // 3-FF-Synchronisierer für scroll_tog
     reg [5:0] base_hold = 6'd0, base_px = 6'd0;
     always @(posedge pixel_clk) begin
         tog_s <= {tog_s[1:0], scroll_tog};
         if (tog_s[2] ^ tog_s[1]) base_hold <= scroll_base;   // base jetzt stabil -> übernehmen
-        if (hc == 10'd0 && vc == VA)         base_px   <= base_hold;  // pro Frame einmal
+        if (hc == HA)            base_px   <= base_hold;      // pro Scanzeile nachführen
     end
     wire [10:0] vc_sh = {1'b0, vc} + {base_px, 3'b0};        // vc + base*8
     wire [10:0] vc_wrap = (vc_sh >= VA) ? (vc_sh - VA) : vc_sh;
