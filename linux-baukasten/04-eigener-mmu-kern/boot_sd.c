@@ -23,35 +23,47 @@ static void ph(unsigned v){ int i; muart_putc('0'); muart_putc('x');
     for(i=28;i>=0;i-=4){ unsigned d=(v>>i)&0xF; muart_putc(d<10?'0'+d:'A'+d-10); } }
 
 /* ---------- HDMI-Textkonsole + PS/2 (console_hdmi @ 0x02008000) ----------
-   80x60 Zeichen, gruen auf schwarz. Das Text-RAM ist NUR beschreibbar, darum
-   fuehrt die Firmware einen Schattenpuffer (con_scr) fuer das Scrollen. Jede
-   UART-Ausgabe wird per con_putc gespiegelt -> die komplette hvc0-Konsole steht
-   am Monitor. PS/2-Scancodes (Set 2) werden zu ASCII und als Tastatureingabe an
-   den SBI-getchar-Pfad gegeben. */
+   80x60 Zeichen, gruen auf schwarz. Gescrollt wird in HARDWARE: die Firmware
+   verschiebt nur den Lese-Offset (SCROLL-Register = physische Zeile ganz oben)
+   und leert die neu freigewordene unterste Zeile (80 Writes). Dadurch entfaellt
+   das Vollbild-Neuschreiben (~4800 Writes/Zeile), das beim Scrollen mit dem
+   Video-Leseport kollidierte und den Text verwischte (Read-during-Write). Das
+   Text-RAM ist ein Ringpuffer: die logische Zeile r liegt physisch bei
+   (con_base+r) mod 60. Jede UART-Ausgabe wird per con_putc gespiegelt -> die
+   komplette hvc0-Konsole steht am Monitor. PS/2-Scancodes (Set 2) werden zu
+   ASCII und als Tastatureingabe an den SBI-getchar-Pfad gegeben. */
 #define CON 0x02008000u
-#define CON_ADDR (*(volatile unsigned*)(CON+0x00u))
-#define CON_CHAR (*(volatile unsigned*)(CON+0x04u))
-#define CON_ATTR (*(volatile unsigned*)(CON+0x08u))
-#define CON_KEY  (*(volatile unsigned*)(CON+0x0Cu))
+#define CON_ADDR   (*(volatile unsigned*)(CON+0x00u))
+#define CON_CHAR   (*(volatile unsigned*)(CON+0x04u))
+#define CON_ATTR   (*(volatile unsigned*)(CON+0x08u))
+#define CON_KEY    (*(volatile unsigned*)(CON+0x0Cu))
+#define CON_SCROLL (*(volatile unsigned*)(CON+0x10u))   /* Hardware-Scroll-Offset */
 #define CON_COLS  80
 #define CON_ROWS  60
 #define CON_CELLS 4800
-static unsigned char con_scr[CON_CELLS];   /* Schattenpuffer (BSS, genullt) */
 static int con_row, con_col, con_ready;
+static int con_base;                        /* physische Zeile ganz oben (Ring, 0..59) */
 
+/* logische Zelle (r,c) -> physische Ring-Zelle */
+static int con_phys(int r, int c){
+    int pr = con_base + r;
+    if(pr >= CON_ROWS) pr -= CON_ROWS;
+    return pr*CON_COLS + c;
+}
 static void con_cell(int cell, unsigned ch){ CON_ADDR=(unsigned)cell; CON_CHAR=ch&0xFFu; }
 static void con_clear(void){
     int i;
     CON_ATTR=0x03u;                                 /* gruen auf schwarz */
-    for(i=0;i<CON_CELLS;i++) con_scr[i]=' ';
+    con_base=0; CON_SCROLL=0;                        /* Ring zuruecksetzen */
     CON_ADDR=0; for(i=0;i<CON_CELLS;i++) CON_CHAR=' ';   /* Auto-Inkrement der HW */
     con_row=0; con_col=0; con_ready=1;
 }
 static void con_scroll(void){
-    int i;
-    for(i=0;i<CON_CELLS-CON_COLS;i++) con_scr[i]=con_scr[i+CON_COLS];
-    for(i=CON_CELLS-CON_COLS;i<CON_CELLS;i++) con_scr[i]=' ';
-    CON_ADDR=0; for(i=0;i<CON_CELLS;i++) CON_CHAR=con_scr[i];   /* Schirm neu zeichnen */
+    int c, clr=con_base;                     /* alte oberste phys. Zeile -> neue unterste */
+    CON_ADDR=(unsigned)(clr*CON_COLS);               /* nur diese eine Zeile leeren */
+    for(c=0;c<CON_COLS;c++) CON_CHAR=' ';            /* 80 Writes statt 4800 */
+    con_base++; if(con_base>=CON_ROWS) con_base=0;
+    CON_SCROLL=(unsigned)con_base;                   /* Lese-Offset verschieben (HW-Scroll) */
 }
 static void con_newline(void){
     con_col=0; con_row++;
@@ -62,12 +74,10 @@ static void con_putc(unsigned c){
     c&=0xFFu;
     if(c=='\n'){ con_newline(); return; }
     if(c=='\r'){ con_col=0; return; }
-    if(c=='\b'){ if(con_col>0){ con_col--; int cl=con_row*CON_COLS+con_col;
-                 con_scr[cl]=' '; con_cell(cl,' '); } return; }
+    if(c=='\b'){ if(con_col>0){ con_col--; con_cell(con_phys(con_row,con_col),' '); } return; }
     if(c=='\t'){ int n=8-(con_col&7); while(n-->0) con_putc(' '); return; }
     if(c<0x20u||c>0x7Eu) return;                    /* Steuerzeichen ignorieren */
-    { int cl=con_row*CON_COLS+con_col;
-      con_scr[cl]=(unsigned char)c; con_cell(cl,c);
+    { con_cell(con_phys(con_row,con_col), c);
       if(++con_col>=CON_COLS) con_newline(); }
 }
 

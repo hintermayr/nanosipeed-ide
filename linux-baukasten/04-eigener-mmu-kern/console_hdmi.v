@@ -48,6 +48,8 @@ module console_hdmi (
     reg  [7:0]  attr;               // aktuelles Farbattribut
     reg  [7:0]  char_d;             // zu schreibender Zeichencode
     reg         we_c, cwe_c;        // 1-Takt-Schreibpulse (Zeichen / Farbe)
+    reg  [5:0]  scroll_base;        // Hardware-Scroll: physische Zeile ganz oben (0..59)
+    reg         scroll_tog;         // toggelt bei jedem SCROLL-Schreibzugriff (CDC-Handshake)
 
     wire [7:0] ps2_sc; wire ps2_rv; // PS/2-Empfang
     reg  [7:0] key_data; reg key_valid;
@@ -56,6 +58,7 @@ module console_hdmi (
         we_c <= 1'b0; cwe_c <= 1'b0;
         if (!resetn) begin
             waddr <= 13'd0; attr <= 8'h03; key_valid <= 1'b0; w_cell <= 13'd0;
+            scroll_base <= 6'd0; scroll_tog <= 1'b0;
         end else begin
             if (ps2_rv) begin key_data <= ps2_sc; key_valid <= 1'b1; end
             if (wen) case (off)
@@ -66,6 +69,7 @@ module console_hdmi (
                     waddr <= (waddr >= 13'd4799) ? 13'd0 : waddr + 13'd1;
                 end
                 8'h08: attr <= wdata[7:0];
+                8'h10: begin scroll_base <= wdata[5:0]; scroll_tog <= ~scroll_tog; end
                 default: ;
             endcase
             if (ren && off == 8'h0C) key_valid <= 1'b0;      // Pop beim Lesen
@@ -77,6 +81,7 @@ module console_hdmi (
             8'h00: rdata = {19'b0, waddr};
             8'h08: rdata = {24'b0, attr};
             8'h0C: rdata = {key_valid, 23'b0, key_data};
+            8'h10: rdata = {26'b0, scroll_base};
             default: rdata = 32'd0;
         endcase
     end
@@ -126,11 +131,30 @@ module console_hdmi (
     wire hsync = ~((hc >= HA+HFP) && (hc < HA+HFP+HSW));
     wire vsync = ~((vc >= VA+VFP) && (vc < VA+VFP+VSW));
 
+    // ---------------- Hardware-Scroll: Lese-Offset in der Pixeldomäne ----------
+    // Die CPU verschiebt nur scroll_base (physische Zeile ganz oben); der Video-
+    // Leseport wird um base*8 Pixelzeilen (= base Zeichenzeilen) mit Umlauf bei
+    // 480 versetzt. So entfällt das Vollbild-Neuschreiben beim Scrollen (vorher
+    // ~4800 Zellen/Zeile) und damit das Read-during-Write-Tearing.
+    // CDC CPU->Pixel: Toggle-Handshake (base ist zwischen Schreibzugriffen stabil,
+    // wird nach erkanntem Toggle kohärent übernommen) + Übernahme nur einmal pro
+    // Frame im V-Blank (hc==0 && vc==VA) -> kein Versatz mitten im Bild.
+    reg [2:0] tog_s;                         // 3-FF-Synchronisierer für scroll_tog
+    reg [5:0] base_hold = 6'd0, base_px = 6'd0;
+    always @(posedge pixel_clk) begin
+        tog_s <= {tog_s[1:0], scroll_tog};
+        if (tog_s[2] ^ tog_s[1]) base_hold <= scroll_base;   // base jetzt stabil -> übernehmen
+        if (hc == 10'd0 && vc == VA)         base_px   <= base_hold;  // pro Frame einmal
+    end
+    wire [10:0] vc_sh = {1'b0, vc} + {base_px, 3'b0};        // vc + base*8
+    wire [10:0] vc_wrap = (vc_sh >= VA) ? (vc_sh - VA) : vc_sh;
+    wire [9:0]  vc_rd = (vc < VA) ? vc_wrap[9:0] : vc;        // nur im sichtbaren Bereich umlaufen
+
     // ---------------- Textgenerator (Pixel liest, CPU schreibt) ----------------
     wire [7:0] red, green, blue;
     wire de_t, hs_t, vs_t;
     text_gen u_txt (
-        .pclk(pixel_clk), .hc(hc), .vc(vc), .de(de), .hs(hsync), .vs(vsync),
+        .pclk(pixel_clk), .hc(hc), .vc(vc_rd), .de(de), .hs(hsync), .vs(vsync),
         .wclk(clk), .we(we_c),  .waddr(w_cell), .wdata(char_d),
         .cwe(cwe_c), .cwaddr(w_cell), .cwdata(attr),
         .red(red), .green(green), .blue(blue), .de_o(de_t), .hs_o(hs_t), .vs_o(vs_t)

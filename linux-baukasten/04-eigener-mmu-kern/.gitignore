@@ -1,6 +1,11 @@
 *.fs
 *.json
 *.vvp
+*.bin
+*.elf
+*.hex
+*.pgm
+*.ppm
 firmware.hex
 bootlx.*
 bootmp.*
