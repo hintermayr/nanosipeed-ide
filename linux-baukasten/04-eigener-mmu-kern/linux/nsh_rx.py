@@ -26,7 +26,7 @@ def main():
     ap.add_argument("--user", default="root")
     ap.add_argument("--pw", default="mammut")
     ap.add_argument("--reboot", action="store_true")
-    ap.add_argument("--baud", type=int, default=115200)
+    ap.add_argument("--baud", type=int, default=1000000)  # Konsole laeuft mit 1 Mbaud (CON_DIV=27)
     a = ap.parse_args()
 
     data = open(a.file, "rb").read()

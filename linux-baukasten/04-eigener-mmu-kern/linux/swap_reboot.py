@@ -10,7 +10,7 @@
 # Aufruf:  python3 -I swap_reboot.py [port]   (Default /dev/ttyUSB1)
 import serial, time, sys
 port = sys.argv[1] if len(sys.argv) > 1 else "/dev/ttyUSB1"
-p = serial.Serial(port, 115200, timeout=0.4)
+p = serial.Serial(port, 1000000, timeout=0.4)   # Konsole: 1 Mbaud (CON_DIV=27)
 
 def wait(tok, secs):
     buf = b""; end = time.time() + secs

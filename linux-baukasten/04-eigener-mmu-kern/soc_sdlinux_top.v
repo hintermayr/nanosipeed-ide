@@ -8,6 +8,8 @@
 
 module soc_sdlinux_top #(
     parameter UART_DIV   = 234,
+    parameter CON_DIV    = 27,    // Konsolen-UART: 27 MHz / 27 = exakt 1.000.000 Baud
+                                  // (schneller Deploy ueber die Konsole; uart2 bleibt UART_DIV=115200)
     parameter BRAM_WORDS = 32768,
     parameter ROWBITS = 4, parameter COLBITS = 4, parameter BABITS = 2,
     parameter T_RCD = 2, parameter T_RP = 2, parameter CL = 2,
@@ -96,6 +98,7 @@ module soc_sdlinux_top #(
     wire is_utx   = (mem_addr == 32'h0200_0008);
     wire is_ustat = (mem_addr == 32'h0200_000C);
     wire is_urx   = (mem_addr == 32'h0200_0014);
+    wire is_ucap  = (mem_addr == 32'h0200_0018);   // Konsolen-Capture: 1 = Firmware-getchar poppt die RX-FIFO NICHT (nsh rx exklusiv)
     wire is_uart2 = (mem_addr[31:12] == 20'h02001);   // 2. UART (sshd_nano-Leitung)
     wire is_write = (mem_wstrb != 4'b0);
     wire sc_access = mem_valid && !mem_ready && !is_sdram;
@@ -106,16 +109,20 @@ module soc_sdlinux_top #(
 
     // UART
     reg        utx_start; reg [7:0] utx_byte; wire utx_busy;
-    uart_tx #(.DIVISOR(UART_DIV)) u_tx (.clk(clk), .start(utx_start), .data(utx_byte), .tx(uart_txd), .busy(utx_busy));
+    uart_tx #(.DIVISOR(CON_DIV)) u_tx (.clk(clk), .start(utx_start), .data(utx_byte), .tx(uart_txd), .busy(utx_busy));
     wire [7:0] urx_byte; wire urx_ready;
-    uart_rx #(.DIVISOR(UART_DIV)) u_rx (.clk(clk), .rx(uart_rxd), .data(urx_byte), .ready(urx_ready));
-    // RX-FIFO 256 Byte tief: haelt einen kompletten eingefuegten Kommando-Burst
-    // (115200 Baud -> ganze Zeile in ~ms), den der langsame, TLB-lose Core per
-    // SBI-getchar nur byteweise abholt. 16 Byte liefen bei langen Zeilen ueber.
-    reg [7:0] rxfifo[0:255];
-    reg [7:0] rxw=0, rxr=0; reg [8:0] rxcount=0;
-    wire rx_has  = (rxcount != 9'd0);
-    wire rx_full = (rxcount == 9'd256);
+    uart_rx #(.DIVISOR(CON_DIV)) u_rx (.clk(clk), .rx(uart_rxd), .data(urx_byte), .ready(urx_ready));
+    // RX-FIFO 2048 Byte tief: haelt einen kompletten eingefuegten Kommando-Burst UND
+    // ueberbrueckt Empfangs-Stalls. Beim schnellen Deploy (1 Mbaud) stiehlt ein
+    // ~10ms-Timer-IRQ dem nsh-Leseloop die CPU; eine 256-B-FIFO (=2,56ms @ 1 Mbaud)
+    // lief dabei ueber -> ~0,8 verlorene Bytes/s -> teure Resends. 2048 Byte (=16ms
+    // @ 1 Mbaud) ueberstehen den IRQ-Stall -> praktisch verlustfreier Transfer.
+    // 2048x8 = 16 Kbit = genau EIN BSRAM-Block (SDP) -> sauberes Mapping, kein LUT-RAM.
+    reg [7:0] rxfifo[0:2047];
+    reg [10:0] rxw=0, rxr=0; reg [11:0] rxcount=0;
+    reg       con_cap=1'b0;               // Konsolen-Capture-Flag (von nsh ueber 0x02000018 gesetzt)
+    wire rx_has  = (rxcount != 12'd0);
+    wire rx_full = (rxcount == 12'd2048);
 
     // CLINT / PLIC
     wire        clint_wen = is_clint && sc_access && is_write;
@@ -228,18 +235,19 @@ module soc_sdlinux_top #(
     wire do_pop = sc_access && !is_write && is_urx && rx_has;
     always @(posedge clk) begin
         sc_ready <= 1'b0; utx_start <= 1'b0;
-        if (!resetn) begin rxw<=0; rxr<=0; rxcount<=0; cop_wait<=1'b0; end
+        if (!resetn) begin rxw<=0; rxr<=0; rxcount<=0; cop_wait<=1'b0; con_cap<=1'b0; end
         else begin
-            if (urx_ready && !rx_full) begin rxfifo[rxw] <= urx_byte; rxw <= rxw + 8'd1; end
-            if (do_pop) rxr <= rxr + 8'd1;
-            rxcount <= rxcount + ((urx_ready && !rx_full) ? 9'd1 : 9'd0) - (do_pop ? 9'd1 : 9'd0);
+            if (urx_ready && !rx_full) begin rxfifo[rxw] <= urx_byte; rxw <= rxw + 11'd1; end
+            if (do_pop) rxr <= rxr + 11'd1;
+            rxcount <= rxcount + ((urx_ready && !rx_full) ? 12'd1 : 12'd0) - (do_pop ? 12'd1 : 12'd0);
             if (sc_access && cop_sh_read && !cop_wait) begin
                 cop_wait <= 1'b1;               // einen Takt warten (Block-RAM-Leselatenz)
             end else if (sc_access) begin
                 cop_wait <= 1'b0;
                 sc_ready <= 1'b1; sel_ram <= is_ram;
                 if (is_write) begin
-                    if (is_utx) begin utx_byte <= mem_wdata[7:0]; utx_start <= 1'b1; end
+                    if (is_utx)  begin utx_byte <= mem_wdata[7:0]; utx_start <= 1'b1; end
+                    if (is_ucap) con_cap <= mem_wdata[0];
                 end else begin
                     if      (is_clint) sc_rdata <= clint_rdata;
                     else if (is_plic)  sc_rdata <= plic_rdata;
@@ -258,6 +266,7 @@ module soc_sdlinux_top #(
                                                                : {wedge_state, wedge_max};
                     else if (is_ustat) sc_rdata <= {30'b0, rx_has, utx_busy};
                     else if (is_urx)   sc_rdata <= {24'b0, rxfifo[rxr]};
+                    else if (is_ucap)  sc_rdata <= {31'b0, con_cap};
                     else               sc_rdata <= 32'd0;
                 end
             end

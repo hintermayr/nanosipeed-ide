@@ -309,15 +309,21 @@ static unsigned crc_upd(unsigned crc,const unsigned char*b,unsigned n){
    gemappt. Spin-Timeout erkennt verlorene Bytes (vom parallelen khvcd stibitzt,
    bis der tty-Puffer voll ist und der Kernel drosselt). */
 static volatile unsigned* g_con = 0;
-#define RX_SPIN 100000u          /* ~175ms (MMIO-Read ~1.75us): kurz genug fuer schnelle
-                                    Verlust-NAKs, lang genug fuer Block-Turnaround */
+#define RX_SPIN 5000u            /* ~45ms: MMIO-Read misst real ~9us/Iteration. Muss groesser sein
+                                    als die groesste echte Byte-Luecke: mid-frame ein 10ms-Timer-IRQ,
+                                    beim 1. Byte der USB-Serial-Latenztimer (~16ms). 5000 (~45ms) deckt
+                                    das mit Reserve, haelt aber die Verlust-Erkennung kurz. Ein per
+                                    Timer-IRQ ueberlaufenes 256-B-FIFO verliert bei 1 Mbaud ein Byte. */
 static int con_getb(void){                 /* 1 Byte aus der RX-FIFO; -1 = Timeout */
     unsigned s=0; while(!(g_con[0x0C>>2]&2u)){ if(++s>=RX_SPIN) return -1; }
     return (int)(g_con[0x14>>2]&0xFFu); }
 static void con_putb(unsigned char b){      /* 1 Byte direkt per MMIO-TX (schneller als hvc) */
     unsigned s=0; while((g_con[0x0C>>2]&1u) && ++s<RX_SPIN){} g_con[0x08>>2]=b; }
 static void rx_drain(void){                 /* FIFO leeren (Resync nach Verlust) */
-    unsigned idle=0; while(idle<30000u){ if(g_con[0x0C>>2]&2u){ (void)g_con[0x14>>2]; idle=0; } else idle++; } }
+    /* Nach einem Verlust wartet der Host (blockiert auf ACK) -> er sendet NICHTS mehr,
+       die FIFO leert sich in <5ms. 3000 Idle-Iterationen (~27ms bei ~9us/MMIO-Read)
+       bestaetigen die Ruhe sicher; die alten 30000 (~270ms) dominierten die NAK-Latenz. */
+    unsigned idle=0; while(idle<3000u){ if(g_con[0x0C>>2]&2u){ (void)g_con[0x14>>2]; idle=0; } else idle++; } }
 static int rx_read_full(unsigned char*buf,unsigned n){   /* genau n Byte per MMIO; Timeout->-1 */
     unsigned i; for(i=0;i<n;i++){ int c=con_getb(); if(c<0) return -1; buf[i]=(unsigned char)c; } return 0; }
 static void cmd_rx(const char*path){
@@ -341,6 +347,10 @@ static void cmd_rx(const char*path){
         f[1]&=~0x1u;      /* c_oflag: OPOST */
         f[3]&=~0x804Bu;   /* c_lflag: ISIG ICANON ECHO ECHONL IEXTEN */
         SC3(SYS_ioctl,0,TCSETS,(long)rawt); }
+    /* Konsolen-Capture AN: ab jetzt poppt die Firmware-con_getchar die UART-RX-FIFO
+       nicht mehr -> der Kernel (hvc0/khvcd) stiehlt keine Bytes, cmd_rx liest alle.
+       Das eliminiert die ~1 Resend/Block und gibt die volle Leitungsrate frei. */
+    g_con[0x18>>2]=1u;
     SC3(SYS_write,1,(long)"NSH-RX-READY\n",13);
     unsigned size=0,fcrc=0,running=0,done=0; int ok=1; const char*err=""; unsigned tries;
     /* Header [size:4][fcrc:4][hcrc:4] mit eigener CRC + ACK (verlustrobust) */
@@ -373,11 +383,14 @@ static void cmd_rx(const char*path){
         /* Periodisch flushen: bei 8 MB RAM wuerden sich sonst die Dirty-Pages bis
            zur Writeback-Schwelle stapeln -> ein grosser synchroner SD-Writeback
            (langsames SPI) blockiert write() >15s -> Host-Ack-Timeout. Alle 32 KiB
-           (8 Bloecke a 4 KiB) fdatasync -> viele kurze statt einem langen Stall. */
+           (8 Bloecke a 4 KiB) fdatasync -> viele kurze statt einem langen Stall.
+           (128 KiB getestet -> groessere 2,5s-Spitzen, mehr Wall-Time, mehr Verluste
+            -> schlechter; 32 KiB bleibt die beste Balance.) */
         if((done & 0x7FFFu) < len) SC1(SYS_fdatasync,fd);
         con_putb(0x06);
     }
     SC0(SYS_sync); SC1(SYS_close,fd);
+    g_con[0x18>>2]=0u;                       /* Konsolen-Capture AUS: Kernel-Konsole wieder normal */
     SC3(SYS_ioctl,0,0x540Bu,2);              /* TCFLSH/TCIOFLUSH: gestohlene Bytes im tty verwerfen */
     if(have_t) SC3(SYS_ioctl,0,TCSETS,(long)saved);
     unmap_phys(g_con); g_con=0;

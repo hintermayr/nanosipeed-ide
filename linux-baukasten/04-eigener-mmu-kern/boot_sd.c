@@ -126,7 +126,13 @@ static int con_getkey(void){
 /* Kombinierte Eingabe fuer SBI-getchar: zuerst UART, dann PS/2-Tastatur. */
 static int con_getchar(void){
     volatile unsigned *st=(volatile unsigned*)UART_STAT;
-    if((*st)&2u) return (*(volatile unsigned*)0x02000014u)&0xFFu;
+    /* Konsolen-Capture (0x02000018 bit0): wenn nsh die UART-RX-FIFO exklusiv
+       braucht (rx-Deploy), hier NICHT poppen -> der Kernel (hvc0/khvcd via SBI
+       getchar bzw. DBCN) stiehlt keine Bytes mehr, alle bleiben fuer nsh. PS/2
+       bleibt erlaubt (eigene Quelle). */
+    if(!(*(volatile unsigned*)0x02000018u & 1u)){
+        if((*st)&2u) return (*(volatile unsigned*)0x02000014u)&0xFFu;
+    }
     return con_getkey();
 }
 

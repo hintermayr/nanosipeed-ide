@@ -66,4 +66,4 @@ echo "== 3/3  Bitstream packen =="
 "$TC/gowin_pack" -d "$FAMILY" -o sd_linux.fs sd_linux_pnr.json
 echo "   Bitstream: sd_linux.fs ($(wc -c < sd_linux.fs) Bytes)"
 echo "FERTIG. Flashen (ttyUSB1 schliessen!):  $TC/openFPGALoader -b tangnano20k sd_linux.fs"
-echo "Dann Konsole:  picocom -b 115200 /dev/ttyUSB1"
+echo "Dann Konsole:  picocom -b 1000000 /dev/ttyUSB1   (Konsole laeuft mit 1 Mbaud, CON_DIV=27)"
