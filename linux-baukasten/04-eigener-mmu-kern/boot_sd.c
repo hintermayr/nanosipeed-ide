@@ -343,7 +343,10 @@ void sbi_c(void){
     case 0: mset_timer(a0,a1); mctx[R_A0]=0; return;
     case 8: muart_putc('$'); for(;;) __asm__ volatile("wfi");
     case EXT_BASE:
-        switch(fid){ case 0: val=0x2; break; case 1: val=0x4E53; break; case 2: val=1; break;
+        switch(fid){ case 0: val=0x3; break; /* SBI-Spec 0.3: erst ab 0.3 registriert der
+            Kernel den SRST-Restart-Handler (arch/riscv/kernel/sbi.c: spec>=0.3 && probe SRST)
+            -> noetig, damit 'reboot' unseren EXT_SRST-Handler (Warm-Reboot) ausloest. */
+            case 1: val=0x4E53; break; case 2: val=1; break;
             case 3: val=(a0==EXT_TIME||a0==EXT_RFNC||a0==EXT_HSM||a0==EXT_SRST||a0==EXT_DBCN||a0==EXT_BASE||a0==0||a0==1||a0==2||a0==8)?1:0; break;
             default: val=0; } break;
     case EXT_DBCN: {   /* Debug Console: fid0=write(len=a0,addr_lo=a1,addr_hi=a2), fid2=write_byte(a0) */
