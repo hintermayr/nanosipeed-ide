@@ -62,7 +62,6 @@ def main():
 
     # --- Header + Bloecke senden ---
     p.timeout = 0.2
-    p.write(struct.pack("<II", size, fcrc)); p.flush()
 
     def wait_ack(timeout=15.0):
         end = time.time() + timeout
@@ -73,18 +72,26 @@ def main():
                 if b == 0x15: return False
         return None  # Timeout
 
+    def send_framed(payload, label, max_tries=60):
+        for _ in range(max_tries):
+            p.write(payload); p.flush()
+            ack = wait_ack()
+            if ack is True: return
+            if ack is None:
+                print("\nFEHLER: kein ACK (%s)" % label); sys.exit(3)
+            time.sleep(0.02)   # NAK -> Board hat FIFO geleert, kurz warten, neu senden
+        print("\nFEHLER: zu viele NAK (%s)" % label); sys.exit(3)
+
+    # Header [size:4][fcrc:4][hcrc:4]
+    hbase = struct.pack("<II", size, fcrc)
+    header = hbase + struct.pack("<I", zlib.crc32(hbase) & 0xFFFFFFFF)
+    send_framed(header, "Header")
+
     t0 = time.time(); sent = 0; off = 0
     while off < size:
         chunk = data[off:off + a.chunk]
         frame = struct.pack("<H", len(chunk)) + chunk + struct.pack("<I", zlib.crc32(chunk) & 0xFFFFFFFF)
-        tries = 0
-        while True:
-            p.write(frame); p.flush()
-            ack = wait_ack()
-            if ack is True: break
-            tries += 1
-            if ack is None or tries > 8:
-                print("\nFEHLER: kein/zu viele NAK bei Offset %d" % off); sys.exit(3)
+        send_framed(frame, "Offset %d" % off)
         off += len(chunk); sent += 1
         if sent % 50 == 0 or off == size:
             pct = 100.0 * off / size; rate = off / max(time.time() - t0, 1e-3) / 1024.0

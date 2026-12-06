@@ -302,17 +302,33 @@ static void crc_init(void){ unsigned i,k,c; for(i=0;i<256;i++){ c=i;
     for(k=0;k<8;k++) c=(c&1u)?(0xEDB88320u^(c>>1)):(c>>1); g_crctab[i]=c; } g_crcok=1; }
 static unsigned crc_upd(unsigned crc,const unsigned char*b,unsigned n){
     unsigned i; crc=~crc; for(i=0;i<n;i++) crc=g_crctab[(crc^b[i])&0xFFu]^(crc>>8); return ~crc; }
-static int rx_read_full(unsigned char*buf,unsigned n){   /* genau n Byte von fd 0; Timeout->-1 */
-    unsigned got=0; while(got<n){ long r=SC3(SYS_read,0,(long)(buf+got),n-got);
-        if(r<=0) return -1; got+=(unsigned)r; } return 0; }
+/* Konsolen-UART-RX direkt aus der 256-Byte-FIFO per MMIO lesen (0x0200000C STAT
+   bit1=rx_has, 0x02000014 Daten - Lesen popt ein Byte). Umgeht den langsamen
+   hvc/SBI-Kernelpfad (~1 KiB/s) -> volle Leitungsrate. g_con wird in cmd_rx
+   gemappt. Spin-Timeout erkennt verlorene Bytes (vom parallelen khvcd stibitzt,
+   bis der tty-Puffer voll ist und der Kernel drosselt). */
+static volatile unsigned* g_con = 0;
+#define RX_SPIN 2000000u
+static int con_getb(void){                 /* 1 Byte aus der RX-FIFO; -1 = Timeout */
+    unsigned s=0; while(!(g_con[0x0C>>2]&2u)){ if(++s>=RX_SPIN) return -1; }
+    return (int)(g_con[0x14>>2]&0xFFu); }
+static void rx_drain(void){                 /* FIFO leeren (Resync nach Verlust) */
+    unsigned idle=0; while(idle<200000u){ if(g_con[0x0C>>2]&2u){ (void)g_con[0x14>>2]; idle=0; } else idle++; } }
+static int rx_read_full(unsigned char*buf,unsigned n){   /* genau n Byte per MMIO; Timeout->-1 */
+    unsigned i; for(i=0;i<n;i++){ int c=con_getb(); if(c<0) return -1; buf[i]=(unsigned char)c; } return 0; }
 static void cmd_rx(const char*path){
     if(!g_crcok) crc_init();
+    g_con=map_phys(0x02000000u);
+    if(!g_con){ put("rx: /dev/mem-mmap (Konsolen-UART) fehlgeschlagen\n"); return; }
     long fd=SC4(SYS_openat,AT_FDCWD,path,O_WRONLY|O_CREAT|O_TRUNC,MODE_644);
-    if(fd<0){ put("rx: kann "); put(path); put(" nicht anlegen (Karte gemountet & rw?)\n"); return; }
-    /* Konsolen-printk stumm, damit kein Kernel-Text in den Byte-Kanal faellt */
+    if(fd<0){ put("rx: kann "); put(path); put(" nicht anlegen (Karte gemountet & rw?)\n"); unmap_phys(g_con); g_con=0; return; }
+    /* Konsolen-printk stumm, damit kein Kernel-Text in den TX-Kanal faellt */
     long pk=SC4(SYS_openat,AT_FDCWD,"/proc/sys/kernel/printk",O_WRONLY|O_TRUNC,0);
     if(pk>=0){ SC3(SYS_write,pk,(long)"0\n",2); SC1(SYS_close,pk); }
-    /* Voll-Raw-Termios auf der Konsole (fd 0) */
+    /* Raw-Termios: KEINE Datenverarbeitung ueber fd0 (wir lesen per MMIO), aber
+       ISIG/IXON aus, damit vom Kernel abgefangene Steuerbytes (0x03/0x13) weder
+       nsh killen noch die TX-Acks anhalten; fd0 wird waehrend rx NICHT gelesen,
+       der tty-Puffer laeuft voll -> Kernel drosselt -> stibitzt dann nicht mehr. */
     unsigned char saved[64], rawt[64]; int i;
     int have_t=(SC3(SYS_ioctl,0,TCGETS,(long)saved)==0);
     for(i=0;i<64;i++) rawt[i]=saved[i];
@@ -320,31 +336,43 @@ static void cmd_rx(const char*path){
         f[0]&=~0x5EBu;    /* c_iflag: IGNBRK BRKINT PARMRK ISTRIP INLCR IGNCR ICRNL IXON */
         f[1]&=~0x1u;      /* c_oflag: OPOST */
         f[3]&=~0x804Bu;   /* c_lflag: ISIG ICANON ECHO ECHONL IEXTEN */
-        rawt[23]=0;       /* c_cc[VMIN]=0  */
-        rawt[22]=50;      /* c_cc[VTIME]=50 -> 5 s Lese-Timeout pro read() */
         SC3(SYS_ioctl,0,TCSETS,(long)rawt); }
     SC3(SYS_write,1,(long)"NSH-RX-READY\n",13);
-    unsigned char hdr[8]; unsigned size=0,fcrc=0,running=0,done=0; int ok=1; const char*err="";
-    if(rx_read_full(hdr,8)<0){ ok=0; err="Header-Timeout"; }
-    else { size=hdr[0]|((unsigned)hdr[1]<<8)|((unsigned)hdr[2]<<16)|((unsigned)hdr[3]<<24);
-           fcrc=hdr[4]|((unsigned)hdr[5]<<8)|((unsigned)hdr[6]<<16)|((unsigned)hdr[7]<<24); }
+    unsigned char ACK=0x06, NAK=0x15;
+    unsigned size=0,fcrc=0,running=0,done=0; int ok=1; const char*err=""; unsigned tries;
+    /* Header [size:4][fcrc:4][hcrc:4] mit eigener CRC + ACK (verlustrobust) */
+    for(tries=0;;tries++){
+        if(tries>=200){ ok=0; err="Header"; break; }
+        unsigned char h[12];
+        if(rx_read_full(h,12)<0){ rx_drain(); SC3(SYS_write,1,(long)&NAK,1); continue; }
+        unsigned hc=h[8]|((unsigned)h[9]<<8)|((unsigned)h[10]<<16)|((unsigned)h[11]<<24);
+        if(crc_upd(0,h,8)!=hc){ rx_drain(); SC3(SYS_write,1,(long)&NAK,1); continue; }
+        size=h[0]|((unsigned)h[1]<<8)|((unsigned)h[2]<<16)|((unsigned)h[3]<<24);
+        fcrc=h[4]|((unsigned)h[5]<<8)|((unsigned)h[6]<<16)|((unsigned)h[7]<<24);
+        SC3(SYS_write,1,(long)&ACK,1); break;
+    }
     static unsigned char blk[4096];
+    tries=0;
     while(ok && done<size){
-        unsigned char lb[2]; if(rx_read_full(lb,2)<0){ ok=0; err="Len-Timeout"; break; }
-        unsigned len=lb[0]|((unsigned)lb[1]<<8);
-        if(len==0||len>sizeof blk){ ok=0; err="Blocklaenge"; break; }
-        if(rx_read_full(blk,len)<0){ ok=0; err="Daten-Timeout"; break; }
-        unsigned char cb[4]; if(rx_read_full(cb,4)<0){ ok=0; err="CRC-Timeout"; break; }
-        unsigned bc=cb[0]|((unsigned)cb[1]<<8)|((unsigned)cb[2]<<16)|((unsigned)cb[3]<<24);
-        if(crc_upd(0,blk,len)!=bc){ unsigned char nak=0x15; SC3(SYS_write,1,(long)&nak,1); continue; }
+        unsigned char lb[2]; unsigned len; unsigned char cb[4]; unsigned bc;
+        if(tries>=400){ ok=0; err="zu viele NAK"; break; }
+        if(rx_read_full(lb,2)<0){ rx_drain(); SC3(SYS_write,1,(long)&NAK,1); tries++; continue; }
+        len=lb[0]|((unsigned)lb[1]<<8);
+        if(len==0||len>sizeof blk){ rx_drain(); SC3(SYS_write,1,(long)&NAK,1); tries++; continue; }
+        if(rx_read_full(blk,len)<0){ rx_drain(); SC3(SYS_write,1,(long)&NAK,1); tries++; continue; }
+        if(rx_read_full(cb,4)<0){ rx_drain(); SC3(SYS_write,1,(long)&NAK,1); tries++; continue; }
+        bc=cb[0]|((unsigned)cb[1]<<8)|((unsigned)cb[2]<<16)|((unsigned)cb[3]<<24);
+        if(crc_upd(0,blk,len)!=bc){ rx_drain(); SC3(SYS_write,1,(long)&NAK,1); tries++; continue; }
         unsigned off=0; while(off<len){ long wr=SC3(SYS_write,fd,(long)(blk+off),len-off);
             if(wr<=0){ ok=0; err="Schreibfehler"; break; } off+=(unsigned)wr; }
         if(!ok) break;
-        running=crc_upd(running,blk,len); done+=len;
-        unsigned char ack=0x06; SC3(SYS_write,1,(long)&ack,1);
+        running=crc_upd(running,blk,len); done+=len; tries=0;
+        SC3(SYS_write,1,(long)&ACK,1);
     }
     SC0(SYS_sync); SC1(SYS_close,fd);
+    SC3(SYS_ioctl,0,0x540Bu,2);              /* TCFLSH/TCIOFLUSH: gestohlene Bytes im tty verwerfen */
     if(have_t) SC3(SYS_ioctl,0,TCSETS,(long)saved);
+    unmap_phys(g_con); g_con=0;
     pk=SC4(SYS_openat,AT_FDCWD,"/proc/sys/kernel/printk",O_WRONLY|O_TRUNC,0);
     if(pk>=0){ SC3(SYS_write,pk,(long)"7\n",2); SC1(SYS_close,pk); }   /* Konsolen-printk zurueck */
     if(ok && done==size && running==fcrc){
