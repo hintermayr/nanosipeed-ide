@@ -66,12 +66,14 @@ def main():
     def wait_ack(timeout=120.0):
         # grosszuegig: das Board kann bei vollen Dirty-Pages (8 MB RAM) einen
         # synchronen SD-Writeback (langsames SPI) einschieben und solange nicht acken.
+        # read(1) kehrt SOFORT beim ACK-Byte zurueck (read(64) wuerde je Aufruf die
+        # volle Porttimeout abwarten -> ~0,2 s Latenz pro Block).
         end = time.time() + timeout
         while time.time() < end:
-            d = p.read(64)
-            for b in d:
-                if b == 0x06: return True
-                if b == 0x15: return False
+            b = p.read(1)
+            if not b: continue
+            if b[0] == 0x06: return True
+            if b[0] == 0x15: return False
         return None  # Timeout
 
     def send_framed(payload, label, max_tries=60):

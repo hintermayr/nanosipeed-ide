@@ -363,7 +363,15 @@ void sbi_c(void){
     case EXT_TIME: if(fid==0) mset_timer(a0,a1); else err=-2; break;
     case EXT_RFNC: __asm__ volatile("sfence.vma"); break;
     case EXT_HSM: if(fid==2) val=0; else err=-2; break;
-    case EXT_SRST: muart_putc('$'); for(;;) __asm__ volatile("wfi");
+    case EXT_SRST:
+        muart_putc('$');
+        if(a0==0){ for(;;) __asm__ volatile("wfi"); }   /* a0=0: SHUTDOWN -> anhalten */
+        /* a0=1/2: COLD/WARM_REBOOT -> Firmware neu starten. Das laedt IMAGE frisch
+           von SD (also ein evtl. per 'rx' neu deploytes) und bootet es. M-Stack
+           zuruecksetzen und nach main springen; der Trap-Frame wird verworfen. */
+        ps("\r\n[SRST: Reboot -> Firmware neu laden]\r\n");
+        __asm__ volatile("la sp, m_stack\n li t0, 2048\n add sp, sp, t0\n j main\n");
+        for(;;){}
     default: err=-2; break;
     }
     mctx[R_A0]=(unsigned)err; mctx[R_A1]=(unsigned)val;
@@ -427,6 +435,10 @@ static void periph_post(void){
 }
 
 void main(void){
+    /* satp=0 (Bare-Mode): beim Kaltstart ohnehin 0, aber nach einem Warm-Reboot
+       (SRST -> j main) haelt satp noch die alte Linux-Seitentabelle. Der RISC-V-
+       Kernel-Entry erwartet S-Translation AUS -> hier sauber zuruecksetzen. */
+    CSRW(satp,0);
     CSRW(mscratch,(unsigned)mctx);
     CSRW(mtvec,(unsigned)&m_trap);
     CSRW(mideleg,0x222);

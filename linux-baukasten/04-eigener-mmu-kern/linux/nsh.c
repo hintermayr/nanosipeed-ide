@@ -1384,11 +1384,19 @@ static int exec_builtin(int ac, char**argv){
     else if(streq(c,"sync"))                SC0(SYS_sync);
     else if(streq(c,"sleep"))               sleep_s(ac>1?atou(argv[1]):1);
     else if(streq(c,"clear"))               put("\033[2J\033[H");
-    else if(streq(c,"reboot")||streq(c,"poweroff")){
+    else if(streq(c,"reboot")){
+        /* RESTART (0x01234567) -> Kernel setzt SBI-SRST reset_type=COLD_REBOOT(1);
+           die Firmware startet dann neu und laedt IMAGE frisch von SD (Warm-Reboot
+           -> uebernimmt ein per 'rx' neu deploytes Image ohne JTAG). */
+        put("System startet neu ...\n");
+        SC0(SYS_sync);
+        SC4(SYS_reboot,(long)0xfee1deadUL,(long)672274793UL,(long)0x01234567UL,0);
+    }
+    else if(streq(c,"poweroff")){
+        /* POWER_OFF (0x4321fedc) -> SBI-SRST reset_type=SHUTDOWN(0) -> Firmware haelt an. */
         put("System faehrt herunter ...\n");
         SC0(SYS_sync);
         SC4(SYS_reboot,(long)0xfee1deadUL,(long)672274793UL,(long)0x4321fedcUL,0);
-        SC4(SYS_reboot,(long)0xfee1deadUL,(long)672274793UL,(long)0x01234567UL,0);
     }
     else if(streq(c,"exit"))                return 1;
     else { put("nsh: "); put(c); put(": nicht gefunden (try 'help')\n"); }
