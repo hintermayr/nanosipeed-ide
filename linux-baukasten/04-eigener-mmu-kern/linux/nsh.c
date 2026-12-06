@@ -27,7 +27,9 @@
 #define SYS_getdents64 61
 #define SYS_read       63
 #define SYS_write      64
-#define SYS_clock_nanosleep 115   /* rv32/6.6: time64 -> 64-bit timespec */
+#define SYS_clock_nanosleep 407   /* rv32: clock_nanosleep_time64 (115 = time32 ist auf rv32 NICHT in der
+                                     Syscall-Tabelle -> -ENOSYS -> sleep_s wuerde gar nicht warten).
+                                     407 erwartet 64-bit timespec - genau unser long long ts[2]. */
 #define SYS_uname     160
 #define SYS_reboot    142
 #define SYS_sysinfo   179
@@ -41,8 +43,8 @@
 #define SYS_unlinkat   35
 #define SYS_renameat   38
 #define SYS_statfs     43
-#define SYS_gettimeofday 169
-#define SYS_settimeofday 170
+#define SYS_clock_gettime 403   /* rv32: clock_gettime64 (gettimeofday 169 ist time32 -> auf rv32 -ENOSYS) */
+#define SYS_clock_settime 404   /* rv32: clock_settime64 (settimeofday 170 ebenso) */
 #define SYS_chdir      49
 #define SYS_getcwd     17
 #define SYS_mmap      222   /* rv32: __NR3264_mmap == sys_mmap2 -> Offset in 4-KiB-SEITEN (s. map_phys) */
@@ -437,13 +439,14 @@ static void civil(long days,int*Y,int*M,int*D){        /* Tage seit 1970 -> Y/M/
 }
 static void p2(unsigned v){ putc1('0'+(v/10)%10); putc1('0'+v%10); }
 static void cmd_date(const char*arg){
+    long long ts[2];                                   /* time64-Timespec: {tv_sec:64, tv_nsec:64} */
     if(arg&&*arg){                                     /* date EPOCH -> Uhr stellen */
-        unsigned long tv[2]={ (unsigned long)atou(arg), 0 };
-        if(SC2(SYS_settimeofday,tv,0)<0){ put("date: Stellen fehlgeschlagen\n"); return; }
+        ts[0]=(long long)(unsigned)atou(arg); ts[1]=0;
+        if(SC2(SYS_clock_settime,0,(long)ts)<0){ put("date: Stellen fehlgeschlagen\n"); return; }
     }
-    unsigned long tv[2]={0,0};
-    if(SC2(SYS_gettimeofday,tv,0)<0){ put("date: Fehler\n"); return; }
-    unsigned long sec=tv[0]; long days=(long)(sec/86400u); unsigned rem=(unsigned)(sec%86400u);
+    ts[0]=0; ts[1]=0;
+    if(SC2(SYS_clock_gettime,0,(long)ts)<0){ put("date: Fehler\n"); return; }
+    unsigned long sec=(unsigned long)ts[0]; long days=(long)(sec/86400u); unsigned rem=(unsigned)(sec%86400u);
     int Y,M,D; civil(days,&Y,&M,&D);
     putu((unsigned)Y); putc1('-'); p2((unsigned)M); putc1('-'); p2((unsigned)D);
     put(" "); p2(rem/3600); putc1(':'); p2((rem/60)%60); putc1(':'); p2(rem%60);
