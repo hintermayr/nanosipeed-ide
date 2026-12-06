@@ -84,7 +84,11 @@ static int nsd_wait_idle(struct nsd_dev *d, unsigned int ms)
 			return 0;
 		if (time_after(jiffies, tmo))
 			return -ETIMEDOUT;
-		usleep_range(20, 60);
+		/* Busy-Poll statt usleep_range: auf diesem Kern ist der hrtimer grob
+		   (~250 ms/Schlaf laut Messung) -> usleep_range(20,60) kostete ~250 ms
+		   PRO Sektor (Roh-HW-Schreiben dauert nur ~4,7 ms). cpu_relax() erkennt
+		   das Idle-Ende sofort -> SD-Schreiben ~50x schneller (Deploy 30min->~35s). */
+		cpu_relax();
 	}
 }
 
