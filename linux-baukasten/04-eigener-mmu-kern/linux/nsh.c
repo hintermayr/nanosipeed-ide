@@ -36,6 +36,7 @@
 #define SYS_exit_group 94
 #define SYS_ioctl      29
 #define SYS_sync       81
+#define SYS_fdatasync  83          /* periodischer Flush in rx, haelt Dirty-Pages klein (8 MB RAM) */
 #define SYS_dup        23
 #define SYS_dup3       24
 #define SYS_mknodat    33
@@ -369,6 +370,11 @@ static void cmd_rx(const char*path){
             if(wr<=0){ ok=0; err="Schreibfehler"; break; } off+=(unsigned)wr; }
         if(!ok) break;
         running=crc_upd(running,blk,len); done+=len; tries=0;
+        /* Periodisch flushen: bei 8 MB RAM wuerden sich sonst die Dirty-Pages bis
+           zur Writeback-Schwelle stapeln -> ein grosser synchroner SD-Writeback
+           (langsames SPI) blockiert write() >15s -> Host-Ack-Timeout. Alle 32 KiB
+           (8 Bloecke a 4 KiB) fdatasync -> viele kurze statt einem langen Stall. */
+        if((done & 0x7FFFu) < len) SC1(SYS_fdatasync,fd);
         con_putb(0x06);
     }
     SC0(SYS_sync); SC1(SYS_close,fd);

@@ -63,7 +63,9 @@ def main():
     # --- Header + Bloecke senden ---
     p.timeout = 0.2
 
-    def wait_ack(timeout=15.0):
+    def wait_ack(timeout=120.0):
+        # grosszuegig: das Board kann bei vollen Dirty-Pages (8 MB RAM) einen
+        # synchronen SD-Writeback (langsames SPI) einschieben und solange nicht acken.
         end = time.time() + timeout
         while time.time() < end:
             d = p.read(64)
@@ -99,8 +101,10 @@ def main():
     print()
 
     # --- Abschlussmeldung des Boards lesen ---
+    # Nach dem letzten Block flusht das Board die restlichen Dirty-Pages (sync)
+    # auf die langsame SPI-SD, bevor es NSH-RX-OK meldet -> grosszuegig warten.
     p.timeout = 0.3
-    res = read_for(b"NSH-RX-OK", 10) or read_for(b"NSH-RX-FAIL", 2)
+    res = read_for(b"NSH-RX-OK", 90) or read_for(b"NSH-RX-FAIL", 2)
     tail = p.read(4096)
     text = ((res or b"") + tail).decode("utf-8", "replace")
     line = ""
