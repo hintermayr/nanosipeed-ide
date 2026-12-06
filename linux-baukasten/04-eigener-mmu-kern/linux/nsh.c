@@ -283,6 +283,80 @@ static void cmd_periph(void){
     unmap_phys(WS); unmap_phys(OW); unmap_phys(QD); unmap_phys(IR);
 }
 
+/* ---- Deploy-Empfang: Binaerdatei ueber die KONSOLEN-UART empfangen (rx PFAD) ----
+   Holt z.B. ein neues Kernel-IMAGE ueber die schon vorhandene Konsolenleitung
+   aufs Board - ganz OHNE Zusatzhardware und ohne Karten-Umstecken. Danach
+   'sync' + 'reboot' -> boot_sd laedt beim Neustart das neue IMAGE von der SD.
+   Gegenstelle: linux/nsh_rx.py. Protokoll:
+     Board->Host: Startmarke "NSH-RX-READY\n"
+     Host->Board: Header 8 Byte little-endian: [groesse:4][datei_crc32:4]
+     je Block:    [len:2 LE][payload:len (<=4096)][block_crc32:4 LE]
+                  Board prueft block_crc32 -> ACK 0x06 (ok) / 0x15 (NAK, Host
+                  sendet den Block erneut). Nicht-ASCII-ACK, damit evtl.
+                  Kernel-printk-Text vom Host uebersprungen werden kann.
+     Board->Host: "\nNSH-RX-OK ..." bzw. "\nNSH-RX-FAIL ..."
+   Waehrend des Transfers VOLLER Raw-Termios (ICRNL/IXON/ISIG/ECHO aus, sonst
+   verfaelscht die Konsole Binaerbytes 0x0d/0x11/0x13/0x03), CRC32 = zlib. */
+static unsigned g_crctab[256]; static int g_crcok=0;
+static void crc_init(void){ unsigned i,k,c; for(i=0;i<256;i++){ c=i;
+    for(k=0;k<8;k++) c=(c&1u)?(0xEDB88320u^(c>>1)):(c>>1); g_crctab[i]=c; } g_crcok=1; }
+static unsigned crc_upd(unsigned crc,const unsigned char*b,unsigned n){
+    unsigned i; crc=~crc; for(i=0;i<n;i++) crc=g_crctab[(crc^b[i])&0xFFu]^(crc>>8); return ~crc; }
+static int rx_read_full(unsigned char*buf,unsigned n){   /* genau n Byte von fd 0; Timeout->-1 */
+    unsigned got=0; while(got<n){ long r=SC3(SYS_read,0,(long)(buf+got),n-got);
+        if(r<=0) return -1; got+=(unsigned)r; } return 0; }
+static void cmd_rx(const char*path){
+    if(!g_crcok) crc_init();
+    long fd=SC4(SYS_openat,AT_FDCWD,path,O_WRONLY|O_CREAT|O_TRUNC,MODE_644);
+    if(fd<0){ put("rx: kann "); put(path); put(" nicht anlegen (Karte gemountet & rw?)\n"); return; }
+    /* Konsolen-printk stumm, damit kein Kernel-Text in den Byte-Kanal faellt */
+    long pk=SC4(SYS_openat,AT_FDCWD,"/proc/sys/kernel/printk",O_WRONLY|O_TRUNC,0);
+    if(pk>=0){ SC3(SYS_write,pk,(long)"0\n",2); SC1(SYS_close,pk); }
+    /* Voll-Raw-Termios auf der Konsole (fd 0) */
+    unsigned char saved[64], rawt[64]; int i;
+    int have_t=(SC3(SYS_ioctl,0,TCGETS,(long)saved)==0);
+    for(i=0;i<64;i++) rawt[i]=saved[i];
+    if(have_t){ unsigned*f=(unsigned*)rawt;
+        f[0]&=~0x5EBu;    /* c_iflag: IGNBRK BRKINT PARMRK ISTRIP INLCR IGNCR ICRNL IXON */
+        f[1]&=~0x1u;      /* c_oflag: OPOST */
+        f[3]&=~0x804Bu;   /* c_lflag: ISIG ICANON ECHO ECHONL IEXTEN */
+        rawt[23]=0;       /* c_cc[VMIN]=0  */
+        rawt[22]=50;      /* c_cc[VTIME]=50 -> 5 s Lese-Timeout pro read() */
+        SC3(SYS_ioctl,0,TCSETS,(long)rawt); }
+    SC3(SYS_write,1,(long)"NSH-RX-READY\n",13);
+    unsigned char hdr[8]; unsigned size=0,fcrc=0,running=0,done=0; int ok=1; const char*err="";
+    if(rx_read_full(hdr,8)<0){ ok=0; err="Header-Timeout"; }
+    else { size=hdr[0]|((unsigned)hdr[1]<<8)|((unsigned)hdr[2]<<16)|((unsigned)hdr[3]<<24);
+           fcrc=hdr[4]|((unsigned)hdr[5]<<8)|((unsigned)hdr[6]<<16)|((unsigned)hdr[7]<<24); }
+    static unsigned char blk[4096];
+    while(ok && done<size){
+        unsigned char lb[2]; if(rx_read_full(lb,2)<0){ ok=0; err="Len-Timeout"; break; }
+        unsigned len=lb[0]|((unsigned)lb[1]<<8);
+        if(len==0||len>sizeof blk){ ok=0; err="Blocklaenge"; break; }
+        if(rx_read_full(blk,len)<0){ ok=0; err="Daten-Timeout"; break; }
+        unsigned char cb[4]; if(rx_read_full(cb,4)<0){ ok=0; err="CRC-Timeout"; break; }
+        unsigned bc=cb[0]|((unsigned)cb[1]<<8)|((unsigned)cb[2]<<16)|((unsigned)cb[3]<<24);
+        if(crc_upd(0,blk,len)!=bc){ unsigned char nak=0x15; SC3(SYS_write,1,(long)&nak,1); continue; }
+        unsigned off=0; while(off<len){ long wr=SC3(SYS_write,fd,(long)(blk+off),len-off);
+            if(wr<=0){ ok=0; err="Schreibfehler"; break; } off+=(unsigned)wr; }
+        if(!ok) break;
+        running=crc_upd(running,blk,len); done+=len;
+        unsigned char ack=0x06; SC3(SYS_write,1,(long)&ack,1);
+    }
+    SC0(SYS_sync); SC1(SYS_close,fd);
+    if(have_t) SC3(SYS_ioctl,0,TCSETS,(long)saved);
+    pk=SC4(SYS_openat,AT_FDCWD,"/proc/sys/kernel/printk",O_WRONLY|O_TRUNC,0);
+    if(pk>=0){ SC3(SYS_write,pk,(long)"7\n",2); SC1(SYS_close,pk); }   /* Konsolen-printk zurueck */
+    if(ok && done==size && running==fcrc){
+        put("\nNSH-RX-OK bytes="); putu(size); put(" crc="); puthex(running);
+        put("  -> 'sync' (automatisch) ok. 'reboot' fuer Uebernahme.\n");
+    } else {
+        put("\nNSH-RX-FAIL "); put(err[0]?err:"CRC/Groesse");
+        put(" done="); putu(done); put("/"); putu(size);
+        put(" crc="); puthex(running); put(" soll="); puthex(fcrc); putc1('\n');
+    }
+}
+
 /* ---- microSD mounten (echtes VFAT-Dateisystem) ---- */
 /* devtmpfs legt /dev/nsd1 beim Boot selbst an (seit CONFIG_LEGACY_PTYS=n wieder
    genug freie Inodes). Dieser mknod bleibt als Guertel-und-Hosentraeger: liest
@@ -987,6 +1061,8 @@ static const char* HELP =
 "  periph          Selbsttest WS2812/1-Wire/Encoder/IR (MMIO 0x0200A..D)\n"
 "  mount           microSD-Karte unter "SD_MNT" einhaengen (VFAT)\n"
 "  umount          microSD-Karte wieder aushaengen\n"
+"  rx [PFAD]       Datei ueber die Konsole empfangen (Host: nsh_rx.py); ohne\n"
+"                  PFAD -> "SD_MNT"/IMAGE. Danach 'reboot' laedt das neue IMAGE.\n"
 "  sync            Schreib-Puffer auf die Karte schreiben\n"
 "  sleep N         N Sekunden warten\n"
 "  clear           Bildschirm loeschen\n"
@@ -1268,6 +1344,7 @@ static int exec_builtin(int ac, char**argv){
     else if(streq(c,"periph"))              cmd_periph();
     else if(streq(c,"mount"))               cmd_mount();
     else if(streq(c,"umount"))              cmd_umount();
+    else if(streq(c,"rx"))                  cmd_rx(ac>1?argv[1]:SD_MNT"/IMAGE");
     else if(streq(c,"sync"))                SC0(SYS_sync);
     else if(streq(c,"sleep"))               sleep_s(ac>1?atou(argv[1]):1);
     else if(streq(c,"clear"))               put("\033[2J\033[H");
