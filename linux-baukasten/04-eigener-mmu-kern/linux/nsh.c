@@ -308,12 +308,15 @@ static unsigned crc_upd(unsigned crc,const unsigned char*b,unsigned n){
    gemappt. Spin-Timeout erkennt verlorene Bytes (vom parallelen khvcd stibitzt,
    bis der tty-Puffer voll ist und der Kernel drosselt). */
 static volatile unsigned* g_con = 0;
-#define RX_SPIN 2000000u
+#define RX_SPIN 100000u          /* ~175ms (MMIO-Read ~1.75us): kurz genug fuer schnelle
+                                    Verlust-NAKs, lang genug fuer Block-Turnaround */
 static int con_getb(void){                 /* 1 Byte aus der RX-FIFO; -1 = Timeout */
     unsigned s=0; while(!(g_con[0x0C>>2]&2u)){ if(++s>=RX_SPIN) return -1; }
     return (int)(g_con[0x14>>2]&0xFFu); }
+static void con_putb(unsigned char b){      /* 1 Byte direkt per MMIO-TX (schneller als hvc) */
+    unsigned s=0; while((g_con[0x0C>>2]&1u) && ++s<RX_SPIN){} g_con[0x08>>2]=b; }
 static void rx_drain(void){                 /* FIFO leeren (Resync nach Verlust) */
-    unsigned idle=0; while(idle<200000u){ if(g_con[0x0C>>2]&2u){ (void)g_con[0x14>>2]; idle=0; } else idle++; } }
+    unsigned idle=0; while(idle<30000u){ if(g_con[0x0C>>2]&2u){ (void)g_con[0x14>>2]; idle=0; } else idle++; } }
 static int rx_read_full(unsigned char*buf,unsigned n){   /* genau n Byte per MMIO; Timeout->-1 */
     unsigned i; for(i=0;i<n;i++){ int c=con_getb(); if(c<0) return -1; buf[i]=(unsigned char)c; } return 0; }
 static void cmd_rx(const char*path){
@@ -338,36 +341,35 @@ static void cmd_rx(const char*path){
         f[3]&=~0x804Bu;   /* c_lflag: ISIG ICANON ECHO ECHONL IEXTEN */
         SC3(SYS_ioctl,0,TCSETS,(long)rawt); }
     SC3(SYS_write,1,(long)"NSH-RX-READY\n",13);
-    unsigned char ACK=0x06, NAK=0x15;
     unsigned size=0,fcrc=0,running=0,done=0; int ok=1; const char*err=""; unsigned tries;
     /* Header [size:4][fcrc:4][hcrc:4] mit eigener CRC + ACK (verlustrobust) */
     for(tries=0;;tries++){
-        if(tries>=200){ ok=0; err="Header"; break; }
+        if(tries>=400){ ok=0; err="Header"; break; }
         unsigned char h[12];
-        if(rx_read_full(h,12)<0){ rx_drain(); SC3(SYS_write,1,(long)&NAK,1); continue; }
+        if(rx_read_full(h,12)<0){ rx_drain(); con_putb(0x15); continue; }
         unsigned hc=h[8]|((unsigned)h[9]<<8)|((unsigned)h[10]<<16)|((unsigned)h[11]<<24);
-        if(crc_upd(0,h,8)!=hc){ rx_drain(); SC3(SYS_write,1,(long)&NAK,1); continue; }
+        if(crc_upd(0,h,8)!=hc){ rx_drain(); con_putb(0x15); continue; }
         size=h[0]|((unsigned)h[1]<<8)|((unsigned)h[2]<<16)|((unsigned)h[3]<<24);
         fcrc=h[4]|((unsigned)h[5]<<8)|((unsigned)h[6]<<16)|((unsigned)h[7]<<24);
-        SC3(SYS_write,1,(long)&ACK,1); break;
+        con_putb(0x06); break;
     }
     static unsigned char blk[4096];
     tries=0;
     while(ok && done<size){
         unsigned char lb[2]; unsigned len; unsigned char cb[4]; unsigned bc;
-        if(tries>=400){ ok=0; err="zu viele NAK"; break; }
-        if(rx_read_full(lb,2)<0){ rx_drain(); SC3(SYS_write,1,(long)&NAK,1); tries++; continue; }
+        if(tries>=1000){ ok=0; err="zu viele NAK"; break; }
+        if(rx_read_full(lb,2)<0){ rx_drain(); con_putb(0x15); tries++; continue; }
         len=lb[0]|((unsigned)lb[1]<<8);
-        if(len==0||len>sizeof blk){ rx_drain(); SC3(SYS_write,1,(long)&NAK,1); tries++; continue; }
-        if(rx_read_full(blk,len)<0){ rx_drain(); SC3(SYS_write,1,(long)&NAK,1); tries++; continue; }
-        if(rx_read_full(cb,4)<0){ rx_drain(); SC3(SYS_write,1,(long)&NAK,1); tries++; continue; }
+        if(len==0||len>sizeof blk){ rx_drain(); con_putb(0x15); tries++; continue; }
+        if(rx_read_full(blk,len)<0){ rx_drain(); con_putb(0x15); tries++; continue; }
+        if(rx_read_full(cb,4)<0){ rx_drain(); con_putb(0x15); tries++; continue; }
         bc=cb[0]|((unsigned)cb[1]<<8)|((unsigned)cb[2]<<16)|((unsigned)cb[3]<<24);
-        if(crc_upd(0,blk,len)!=bc){ rx_drain(); SC3(SYS_write,1,(long)&NAK,1); tries++; continue; }
+        if(crc_upd(0,blk,len)!=bc){ rx_drain(); con_putb(0x15); tries++; continue; }
         unsigned off=0; while(off<len){ long wr=SC3(SYS_write,fd,(long)(blk+off),len-off);
             if(wr<=0){ ok=0; err="Schreibfehler"; break; } off+=(unsigned)wr; }
         if(!ok) break;
         running=crc_upd(running,blk,len); done+=len; tries=0;
-        SC3(SYS_write,1,(long)&ACK,1);
+        con_putb(0x06);
     }
     SC0(SYS_sync); SC1(SYS_close,fd);
     SC3(SYS_ioctl,0,0x540Bu,2);              /* TCFLSH/TCIOFLUSH: gestohlene Bytes im tty verwerfen */
