@@ -201,10 +201,6 @@ static void cmd_ps(void){
     }
     SC1(SYS_close,fd);
 }
-static int mem_seek(long fd, unsigned addr){           /* _llseek auf physische Adresse (nur RAM-sicher) */
-    unsigned res[2];
-    return (int)SC5(SYS_llseek, fd, 0, addr, (long)res, 0); /* high=0, low=addr, SEEK_SET */
-}
 /* MMIO/Phys-Zugriff MUSS ueber mmap gehen: read()/write() auf /dev/mem laufen im
    Kernel ueber __va()+copy -> fuer Nicht-RAM (MMIO ausserhalb der linearen Map)
    gibt das einen Oops (__memset auf ungemappte Adresse). mmap (remap_pfn_range)
@@ -459,8 +455,13 @@ static void cmd_hostname(void){
    SPI-Byte-Engine per /dev/mem von Hand: CS aktiv, 3 Frame-Bytes + 1 Lesebyte,
    CS inaktiv. Beweist Modul + Verdrahtung, ohne Linux-Netzwerktreiber. */
 #define ETH_BASE 0x02005000u
-static void eth_w(long fd,unsigned off,unsigned v){ mem_seek(fd,ETH_BASE+off); SC3(SYS_write,fd,(long)&v,4); }
-static unsigned eth_r(long fd,unsigned off){ unsigned v=0; mem_seek(fd,ETH_BASE+off); SC3(SYS_read,fd,(long)&v,4); return v; }
+/* MMIO ueber mmap (read()/write() auf /dev/mem wuerde den Kernel paniken, s.o.).
+   g_eth zeigt auf die gemappte eth_mac-Seite; eth_w/eth_r indizieren wortweise.
+   Der in den Aufrufern gehaltene fd bleibt fuer die close()-Aufrufe gueltig. */
+static volatile unsigned* g_eth = 0;
+static int eth_map(void){ if(!g_eth) g_eth=map_phys(ETH_BASE); return g_eth?0:-1; }
+static void eth_w(long fd,unsigned off,unsigned v){ (void)fd; g_eth[off>>2]=v; }
+static unsigned eth_r(long fd,unsigned off){ (void)fd; return g_eth[off>>2]; }
 static unsigned eth_xfer(long fd,unsigned b){
     eth_w(fd,0x00,b);                                   /* DATA-Schreiben startet 8-Bit-Transfer */
     unsigned g=0; while(eth_r(fd,0x08)&1u){ if(++g>200000u) break; }   /* auf !busy warten */
@@ -468,7 +469,7 @@ static unsigned eth_xfer(long fd,unsigned b){
 }
 static void cmd_eth(void){
     long fd=SC4(SYS_openat,AT_FDCWD,"/dev/mem",O_RDWR,0);
-    if(fd<0){ put("eth: /dev/mem nicht verfuegbar\n"); return; }
+    if(fd<0||eth_map()<0){ put("eth: /dev/mem nicht verfuegbar\n"); if(fd>=0) SC1(SYS_close,fd); return; }
     eth_w(fd,0x04,1);                                   /* CS aktiv (low) */
     eth_xfer(fd,0x00);                                  /* Adresse high */
     eth_xfer(fd,0x39);                                  /* Adresse low = VERSIONR */
@@ -514,7 +515,8 @@ static int parse_ip(const char*s,unsigned char*ip){      /* "a.b.c.d" -> 4 Bytes
         else return 0; }
     return n==4;
 }
-static long eth_open(void){ return SC4(SYS_openat,AT_FDCWD,"/dev/mem",O_RDWR,0); }
+static long eth_open(void){ long fd=SC4(SYS_openat,AT_FDCWD,"/dev/mem",O_RDWR,0);
+    if(fd<0) return -1; if(eth_map()<0){ SC1(SYS_close,fd); return -1; } return fd; }
 static void cmd_netup(const char*iparg){
     if(iparg&&*iparg&&!parse_ip(iparg,g_ip)){ put("netup: IP-Format a.b.c.d erwartet\n"); return; }
     long fd=eth_open(); if(fd<0){ put("netup: /dev/mem nicht verfuegbar\n"); return; }
@@ -774,16 +776,22 @@ static void cmd_telnetd(void){
    Mailbox: +0x00 START/{done,busy}, +0x04 ARG, +0x08 RESULT, +0x0C CMD.
    SH-IN (Eingabe) @ +0x400, SH-OUT (Ausgabe) @ +0x800. Befehle: 0=Summe, 1=SHA-256. */
 #define COPROC_BASE 0x02009000u
-#define COPROC_IN   0x02009400u   /* Eingabepuffer: 256 Woerter */
-#define COPROC_OUT  0x02009800u   /* Ausgabepuffer: 64 Woerter (SHA-Digest) */
+#define COPROC_IN   0x02009400u   /* Eingabepuffer: 256 Woerter (Wortindex 0x100) */
+#define COPROC_OUT  0x02009800u   /* Ausgabepuffer: 64 Woerter (SHA-Digest, Wortindex 0x200) */
+#define COP_IW   0x100            /* (COPROC_IN  - COPROC_BASE)/4 */
+#define COP_OW   0x200            /* (COPROC_OUT - COPROC_BASE)/4 */
 
-/* gemeinsamer Ablauf: CMD+ARG setzen, starten, auf done pollen. fd offen, Rueckgabe st. */
-static unsigned coproc_run(long fd, unsigned cmd, unsigned arg){
-    unsigned v, g=0, st=0;
-    v=cmd; mem_seek(fd,COPROC_BASE+0x0C); SC3(SYS_write,fd,(long)&v,4);   /* CMD */
-    v=arg; mem_seek(fd,COPROC_BASE+0x04); SC3(SYS_write,fd,(long)&v,4);   /* ARG */
-    v=1;   mem_seek(fd,COPROC_BASE+0x00); SC3(SYS_write,fd,(long)&v,4);   /* START */
-    do { mem_seek(fd,COPROC_BASE+0); SC3(SYS_read,fd,(long)&st,4); } while(!(st&2u) && ++g<4000000u);
+/* Zugriff ueber mmap (read()/write() auf /dev/mem wuerde paniken). Die Mailbox und
+   die Ein-/Ausgabepuffer liegen alle in der einen 4K-Seite ab COPROC_BASE. */
+static volatile unsigned* g_coproc = 0;
+static int coproc_map(void){ if(!g_coproc) g_coproc=map_phys(COPROC_BASE); return g_coproc?0:-1; }
+/* gemeinsamer Ablauf: CMD+ARG setzen, starten, auf done pollen. Rueckgabe st. */
+static unsigned coproc_run(unsigned cmd, unsigned arg){
+    unsigned g=0, st=0;
+    g_coproc[0x0C>>2]=cmd;   /* CMD */
+    g_coproc[0x04>>2]=arg;   /* ARG */
+    g_coproc[0x00>>2]=1;     /* START */
+    do { st=g_coproc[0]; } while(!(st&2u) && ++g<4000000u);
     return st;
 }
 static void cmd_coproc(const char*ns){
@@ -791,14 +799,12 @@ static void cmd_coproc(const char*ns){
     unsigned n=(unsigned)atou(ns);
     if(n<1u) n=1u;
     if(n>256u){ put("coproc: N auf 256 begrenzt (Puffer = 256 Woerter)\n"); n=256u; }
-    long fd=SC4(SYS_openat,AT_FDCWD,"/dev/mem",O_RDWR,0);
-    if(fd<0){ put("coproc: /dev/mem nicht verfuegbar\n"); return; }
-    unsigned v, i;
+    if(coproc_map()<0){ put("coproc: /dev/mem nicht verfuegbar\n"); return; }
+    unsigned i;
     /* Eingabepuffer mit 1..N fuellen (der 2. Kern sieht ihn bei 0x2000_0000). */
-    for(i=0;i<n;i++){ v=i+1u; mem_seek(fd,COPROC_IN+(i<<2)); SC3(SYS_write,fd,(long)&v,4); }
-    unsigned st=coproc_run(fd,0u,n);
-    unsigned res=0; mem_seek(fd,COPROC_BASE+8); SC3(SYS_read,fd,(long)&res,4);
-    SC1(SYS_close,fd);
+    for(i=0;i<n;i++) g_coproc[COP_IW+i]=i+1u;
+    unsigned st=coproc_run(0u,n);
+    unsigned res=g_coproc[0x08>>2];
     if(st&2u){ put("2. Kern: Summe Puffer[0..") ; putu(n-1u); put("] = "); putu(res);
                put("  (Daten via shared RAM)\n"); }
     else put("coproc: 2. Kern antwortet nicht (done kam nicht)\n");
@@ -809,24 +815,22 @@ static void cmd_sha256(const char*s){
     if(!s) s="";
     unsigned n=slen(s);
     if(n>1024u){ put("sha256: Eingabe auf 1024 Byte begrenzt\n"); n=1024u; }
-    long fd=SC4(SYS_openat,AT_FDCWD,"/dev/mem",O_RDWR,0);
-    if(fd<0){ put("sha256: /dev/mem nicht verfuegbar\n"); return; }
+    if(coproc_map()<0){ put("sha256: /dev/mem nicht verfuegbar\n"); return; }
     unsigned i,j,w;
     /* Nachricht wortweise (little-endian gepackt) in den Eingabepuffer schreiben. */
     for(i=0;i<n;i+=4){
         w=0; for(j=0;j<4u && i+j<n;j++) w|=((unsigned)(unsigned char)s[i+j])<<(8u*j);
-        mem_seek(fd,COPROC_IN+i); SC3(SYS_write,fd,(long)&w,4);
+        g_coproc[COP_IW + (i>>2)]=w;
     }
-    unsigned st=coproc_run(fd,1u,n);
+    unsigned st=coproc_run(1u,n);
     if(st&2u){
         put("SHA-256: ");
         for(i=0;i<8u;i++){
-            unsigned h=0; mem_seek(fd,COPROC_OUT+(i<<2)); SC3(SYS_read,fd,(long)&h,4);
+            unsigned h=g_coproc[COP_OW + i];
             int b; for(b=28;b>=0;b-=4){ unsigned d=(h>>b)&0xf; putc1(d<10?('0'+d):('a'+d-10)); }
         }
         put("  (2. Kern)\n");
     } else put("sha256: 2. Kern antwortet nicht (done kam nicht)\n");
-    SC1(SYS_close,fd);
 }
 
 /* ================= SSH-Server (Eigencode) als Builtin =====================
@@ -847,11 +851,14 @@ size_t strlen(const char*s){ const char*p=s; while(*p)p++; return (size_t)(p-s);
 
 /* ---- UART2-Byte-Kanal fuer ssh_io (uart2_mmio @ 0x0200_1xxx ueber /dev/mem) ----
    Register: 0x08 TX (Byte schreiben), 0x0C STAT (bit0=tx_busy, bit1=rx_has),
-   0x14 RX (naechstes empfangenes Byte). Zugriff wie bei eth_mac: mem_seek + rw. */
+   0x14 RX (naechstes empfangenes Byte). Zugriff wie bei eth_mac: mmap (g_u2). */
 #define U2_BASE 0x02001000u
 typedef struct { long fd; } u2chan;
-static void     u2_w(long fd,unsigned off,unsigned v){ mem_seek(fd,U2_BASE+off); SC3(SYS_write,fd,(long)&v,4); }
-static unsigned u2_r(long fd,unsigned off){ unsigned v=0; mem_seek(fd,U2_BASE+off); SC3(SYS_read,fd,(long)&v,4); return v; }
+/* Zugriff ueber mmap (read()/write() auf /dev/mem wuerde paniken). g_u2 zeigt auf
+   die gemappte uart2_mmio-Seite; die ctx->fd im u2chan wird nicht mehr gebraucht. */
+static volatile unsigned* g_u2 = 0;
+static void     u2_w(long fd,unsigned off,unsigned v){ (void)fd; g_u2[off>>2]=v; }
+static unsigned u2_r(long fd,unsigned off){ (void)fd; return g_u2[off>>2]; }
 static int u2_recv(void*ctx,uint8_t*b,uint32_t n){     /* >=1 Byte blockierend, Rest aus FIFO */
     if(n==0) return 0;
     long fd=((u2chan*)ctx)->fd; uint32_t i=0;
@@ -907,18 +914,18 @@ static void cmd_sshd(void){
         put("        cp userkey.pub "SD_MNT"/authorized_key.pub   (auf der Karte)\n");
         return;
     }
-    long fd=SC4(SYS_openat,AT_FDCWD,"/dev/mem",O_RDWR,0);
-    if(fd<0){ put("sshd: /dev/mem nicht verfuegbar\n"); return; }
+    if(!g_u2) g_u2=map_phys(U2_BASE);
+    if(!g_u2){ put("sshd: /dev/mem nicht verfuegbar\n"); return; }
     /* Host-Identitaet: fester Seed -> stabiler Fingerprint ueber Reboots.
        Ephemeral (X25519): aus CLINT-mtime (0x0201BFF8/BFFC) gestreut -> je Sitzung
        anders. TODO fuer spaeter: kryptografischer DRBG/TRNG statt mtime-Streuung. */
     uint8_t hostseed[32], eph[32];
     for(int i=0;i<32;i++) hostseed[i]=(uint8_t)(0x5A ^ (i*7+3));
     unsigned t0=0,t1=0;
-    mem_seek(fd,0x0201BFF8u); SC3(SYS_read,fd,(long)&t0,4);
-    mem_seek(fd,0x0201BFFCu); SC3(SYS_read,fd,(long)&t1,4);
+    { volatile unsigned* clint=map_phys(0x0201B000u);           /* CLINT-mtime-Seite */
+      if(clint){ t0=clint[0xFF8>>2]; t1=clint[0xFFC>>2]; unmap_phys(clint); } }
     for(int i=0;i<32;i++) eph[i]=(uint8_t)(((t0>>((i*5u)&24u)) ^ (t1*2654435761u>>((i*3u)&24u)) ^ (unsigned)(i*31+7)) & 0xFFu);
-    u2chan ch; ch.fd=fd;
+    u2chan ch; ch.fd=0;
     ssh_io io={ u2_recv, u2_send, &ch };
     put("sshd: SSH-Server laeuft auf der 2. UART (Pins 71=TX / 72=RX, 115200 8N1).\n");
     put("      Host-seitig verbinden (serielle Byte-Bruecke als ProxyCommand):\n");
@@ -927,7 +934,6 @@ static void cmd_sshd(void){
     put("            -i userkey -o StrictHostKeyChecking=no testuser@nano\n");
     put("      (laeuft bis der Client die Verbindung schliesst) ...\n");
     int rc=ssh_server_run(&io,hostseed,eph,authorized);
-    SC1(SYS_close,fd);
     put(rc==0 ? "\nsshd: Sitzung beendet.\n" : "\nsshd: Sitzung mit Fehler beendet.\n");
 }
 
