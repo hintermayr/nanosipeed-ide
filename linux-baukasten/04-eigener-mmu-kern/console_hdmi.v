@@ -149,7 +149,12 @@ module console_hdmi (
     always @(posedge pixel_clk) begin
         tog_s <= {tog_s[1:0], scroll_tog};
         if (tog_s[2] ^ tog_s[1]) base_hold <= scroll_base;   // base jetzt stabil -> übernehmen
-        if (hc == HA)            base_px   <= base_hold;      // pro Scanzeile nachführen
+        // base_px NUR einmal pro Frame im V-Blank uebernehmen -> im GESAMTEN sichtbaren
+        // Frame KONSTANT. Sonst (pro Scanzeile) aendert base_px sich mitten im Bild,
+        // wenn die Firmware beim Boot-Spam mehrmals pro Frame scrollt -> verschiedene
+        // Bildzeilen mappen mit verschiedenem base auf verschiedene phys. Zeilen ->
+        // ZERSTUECKELUNG. Pro Frame konstant = konsistenter Snapshot = flues. Scrollen.
+        if (vc == VA && hc == 10'd0) base_px <= base_hold;    // Start des V-Blanks
     end
     wire [10:0] vc_sh = {1'b0, vc} + {base_px, 3'b0};        // vc + base*8
     wire [10:0] vc_wrap = (vc_sh >= VA) ? (vc_sh - VA) : vc_sh;
