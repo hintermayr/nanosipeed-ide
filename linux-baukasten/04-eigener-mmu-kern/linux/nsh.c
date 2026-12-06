@@ -1316,7 +1316,29 @@ static void shell_session(void){
     }
 }
 
-void _start(void){
+/* Echter ELF-Entrypoint. Der Kernel springt mit gueltigem sp (argc/argv/envp auf
+   dem Stack) hierher, initialisiert aber gp (Global-Pointer) NICHT. Ohne -nostdlib
+   erledigte das sonst crt0. Der Linker relaxt Zugriffe auf kleine globale Variablen
+   (.sdata/.sbss) zu gp-relativen Lade-/Speicherbefehlen (__global_pointer$); mit
+   gp=0 zeigen die alle auf ~0xfffff860 -> SIGSEGV gleich beim Start. Daher hier als
+   Erstes gp setzen. .option norelax ist Pflicht, sonst wuerde der Linker das
+   `la gp, __global_pointer$` selbst gp-relativ (also zu Unsinn) relaxen. */
+__asm__(
+    ".section .text._start,\"ax\",@progbits\n"
+    ".globl _start\n"
+    ".type _start,@function\n"
+    "_start:\n"
+    ".option push\n"
+    ".option norelax\n"
+    "  lla gp, __global_pointer$\n"
+    ".option pop\n"
+    "  jal nsh_main\n"          /* kehrt nie zurueck */
+    "1:\n"
+    "  j 1b\n"
+    ".size _start,.-_start\n"
+);
+
+void nsh_main(void){
     /* /proc mounten, damit cat /proc/cpuinfo etc. funktioniert (Fehler ignoriert). */
     SC5(SYS_mount,"proc","/proc","proc",0,0);
     /* devtmpfs auf /dev mounten: beim initramfs-Boot macht der Kernel das NICHT
