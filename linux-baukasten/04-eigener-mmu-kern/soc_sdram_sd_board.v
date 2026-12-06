@@ -39,8 +39,18 @@ module soc_sdram_sd_board #(
     output wire        eth_sck,
     output wire        eth_mosi,
     output wire        eth_cs,
-    input  wire        eth_miso
+    input  wire        eth_miso,
+    // Zusatz-Peripherie (eigene MMIO-Module ab 0x0200A)
+    output wire        ws2812_dout,     // WS2812/NeoPixel-Daten (CST: 79)
+    inout  wire        onewire_dq,      // 1-Wire-Bus (open-drain, CST: 80, externer 4,7k-Pullup)
+    input  wire        quad_a,          // Quadratur-Encoder A (CST: 85)
+    input  wire        quad_b,          // Quadratur-Encoder B (CST: 86)
+    input  wire        ir_rx            // IR-NEC-Empfaenger, aktiv-LOW (CST: 75)
 );
+    // 1-Wire open-drain: Master zieht nach LOW (ow_oe) oder gibt frei (Hi-Z, Pullup -> HIGH)
+    wire ow_oe;
+    assign onewire_dq = ow_oe ? 1'b0 : 1'bz;
+    wire ow_in = onewire_dq;
     wire sysclk, sdramclk, pll_lock;
     // rPLL-Reset-Puls auf clk27 (laeuft immer): haelt die PLL beim Start ~24us im
     // Reset und gibt sie dann frei -> sie lockt auch bei SRAM-Reconfig zuverlaessig
@@ -101,6 +111,8 @@ module soc_sdram_sd_board #(
         .tmds_d2_p(tmds_d2_p), .tmds_d2_n(tmds_d2_n),
         .ps2_clk(ps2_clk), .ps2_data(ps2_data), .vid_lock(vid_lock),
         .eth_sck(eth_sck), .eth_mosi(eth_mosi), .eth_cs(eth_cs), .eth_miso(eth_miso),
+        .ws_dout(ws2812_dout), .ow_oe(ow_oe), .ow_in(ow_in),
+        .quad_a(quad_a), .quad_b(quad_b), .ir_in(ir_rx),
         .dbg_wedge_state(dbg_wedge_state), .dbg_fetch_stb(dbg_fetch_stb));
 
     // ---- Diagnose-LEDs: zeigen den HART-WEDGE-Zustand, wenn die CPU keine Instruktion

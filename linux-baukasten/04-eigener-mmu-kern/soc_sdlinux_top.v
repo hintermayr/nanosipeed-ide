@@ -45,6 +45,13 @@ module soc_sdlinux_top #(
     output wire        eth_mosi,
     output wire        eth_cs,
     input  wire        eth_miso,
+    // Zusatz-Peripherie (eigene MMIO-Module ab 0x0200A)
+    output wire        ws_dout,         // WS2812/NeoPixel-Datenleitung (0x0200A)
+    output wire        ow_oe,           // 1-Wire: 1=Bus nach LOW (Tristate im Board-Top) (0x0200B)
+    input  wire        ow_in,           // 1-Wire: aktueller Buspegel
+    input  wire        quad_a,          // Quadratur-Encoder A (0x0200C)
+    input  wire        quad_b,          // Quadratur-Encoder B
+    input  wire        ir_in,           // IR-NEC-Empfaenger, aktiv-LOW (0x0200D)
     output wire [3:0]  dbg_wedge_state, // DIAGNOSE: FSM-Zustand beim laengsten Stall (fuer LEDs)
     output wire        dbg_fetch_stb    // DIAGNOSE: pulst je Befehls-Fetch (Heartbeat)
 );
@@ -82,6 +89,10 @@ module soc_sdlinux_top #(
     wire is_console = (mem_addr[31:12] == 20'h02008);  // HDMI-Textkonsole + PS/2 (console_hdmi)
     wire is_eth   = (mem_addr[31:12] == 20'h02005);   // Ethernet SPI -> W5500 (eth_mac)
     wire is_coproc= (mem_addr[31:12] == 20'h02009);   // 2. CPU (Co-Prozessor) Mailbox
+    wire is_ws    = (mem_addr[31:12] == 20'h0200A);   // WS2812/NeoPixel-Treiber
+    wire is_ow    = (mem_addr[31:12] == 20'h0200B);   // 1-Wire-Busmaster (DS18B20)
+    wire is_quad  = (mem_addr[31:12] == 20'h0200C);   // Quadratur-Encoder-Dekoder
+    wire is_ir    = (mem_addr[31:12] == 20'h0200D);   // IR-NEC-Empfaenger
     wire is_utx   = (mem_addr == 32'h0200_0008);
     wire is_ustat = (mem_addr == 32'h0200_000C);
     wire is_urx   = (mem_addr == 32'h0200_0014);
@@ -169,6 +180,33 @@ module soc_sdlinux_top #(
         .addr(mem_addr), .wdata(mem_wdata), .rdata(uart2_rdata),
         .uart_txd(uart2_txd), .uart_rxd(uart2_rxd));
 
+    // ---- Zusatz-Peripherie ab 0x0200A (Default-Timing = 27 MHz) ----
+    wire [31:0] ws_rdata;
+    ws2812_mmio #(.NLEDS(8)) u_ws (
+        .clk(clk), .resetn(resetn),
+        .wen(is_ws && sc_access && is_write), .ren(is_ws && sc_access && !is_write),
+        .addr(mem_addr), .wdata(mem_wdata), .rdata(ws_rdata), .dout(ws_dout));
+
+    wire [31:0] ow_rdata;
+    onewire_mmio u_ow (
+        .clk(clk), .resetn(resetn),
+        .wen(is_ow && sc_access && is_write), .ren(is_ow && sc_access && !is_write),
+        .addr(mem_addr), .wdata(mem_wdata), .rdata(ow_rdata),
+        .ow_oe(ow_oe), .ow_in(ow_in));
+
+    wire [31:0] quad_rdata;
+    quad_mmio u_quad (
+        .clk(clk), .resetn(resetn),
+        .wen(is_quad && sc_access && is_write), .ren(is_quad && sc_access && !is_write),
+        .addr(mem_addr), .wdata(mem_wdata), .rdata(quad_rdata),
+        .quad_a(quad_a), .quad_b(quad_b));
+
+    wire [31:0] ir_rdata;
+    irnec_mmio u_ir (
+        .clk(clk), .resetn(resetn),
+        .wen(is_ir && sc_access && is_write), .ren(is_ir && sc_access && !is_write),
+        .addr(mem_addr), .wdata(mem_wdata), .rdata(ir_rdata), .ir_in(ir_in));
+
     // Boot-BRAM
     (* syn_ramstyle = "block_ram" *)
     reg [31:0] bram [0:BRAM_WORDS-1];
@@ -210,6 +248,10 @@ module soc_sdlinux_top #(
                     else if (is_eth)   sc_rdata <= eth_rdata;
                     else if (is_coproc)sc_rdata <= coproc_rdata;
                     else if (is_uart2) sc_rdata <= uart2_rdata;
+                    else if (is_ws)    sc_rdata <= ws_rdata;
+                    else if (is_ow)    sc_rdata <= ow_rdata;
+                    else if (is_quad)  sc_rdata <= quad_rdata;
+                    else if (is_ir)    sc_rdata <= ir_rdata;
                     else if (is_sdto)  sc_rdata <= mem_addr[2] ? {sdto_we, 10'b0, sdto_addr}
                                                                : {16'b0, sdto_count};
                     else if (is_wedge) sc_rdata <= mem_addr[2] ? wedge_pc

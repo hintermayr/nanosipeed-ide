@@ -57,3 +57,20 @@ IO_LOC "eth_miso" 48;
 IO_PORT "eth_miso" IO_TYPE=LVCMOS33 PULL_MODE=UP;
 IO_LOC "eth_cs"   49;
 IO_PORT "eth_cs"   IO_TYPE=LVCMOS33;
+// --- Zusatz-Peripherie (eigene MMIO-Module ab 0x0200A) ---
+// Freie Header-GPIO. Bei anderer Verdrahtung hier die Pin-Nummern anpassen.
+// WS2812/NeoPixel-Daten (Push-Pull-Ausgang)
+IO_LOC "ws2812_dout" 79;
+IO_PORT "ws2812_dout" IO_TYPE=LVCMOS33;
+// 1-Wire-Bus (open-drain). Interner Pull-Up als Notnagel; DS18B20 braucht
+// eigentlich einen EXTERNEN 4,7k-Pull-Up nach 3,3V.
+IO_LOC "onewire_dq" 80;
+IO_PORT "onewire_dq" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+// Quadratur-Encoder A/B (viele Encoder sind open-collector -> Pull-Up)
+IO_LOC "quad_a" 85;
+IO_PORT "quad_a" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC "quad_b" 86;
+IO_PORT "quad_b" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+// IR-Empfaenger (TSOP) Ausgang, aktiv-LOW, Ruhe-HIGH -> Pull-Up
+IO_LOC "ir_rx" 75;
+IO_PORT "ir_rx" IO_TYPE=LVCMOS33 PULL_MODE=UP;
