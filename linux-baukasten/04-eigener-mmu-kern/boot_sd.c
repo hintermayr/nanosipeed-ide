@@ -19,6 +19,9 @@ static inline void muart_putc(unsigned c){
 }
 static void ps(const char*s){ while(*s) muart_putc(*s++); }
 static void pd(unsigned v){ char b[10]; int n=0; if(!v){muart_putc('0');return;} while(v){b[n++]='0'+v%10u; v/=10u;} while(n) muart_putc(b[--n]); }
+/* Spalten-Ausgabe: psw = String linksbuendig auf Breite w, pdw = Dezimal rechtsbuendig. */
+static void psw(const char*s,int w){ int n=0; while(*s){ muart_putc((unsigned)*s++); n++; } while(n<w){ muart_putc(' '); n++; } }
+static void pdw(unsigned v,int w){ unsigned t=v; int n=1; while(t>=10u){ t/=10u; n++; } while(n<w){ muart_putc(' '); n++; } pd(v); }
 static void ph(unsigned v){ int i; muart_putc('0'); muart_putc('x');
     for(i=28;i>=0;i-=4){ unsigned d=(v>>i)&0xF; muart_putc(d<10?'0'+d:'A'+d-10); } }
 
@@ -183,9 +186,7 @@ static int fat_mount(void){
     fatsz=u32(sec+36); rootclus=u32(sec+44);
     fat_start  = part_start + rsvd;
     data_start = part_start + rsvd + nfat*fatsz;
-    ps("FAT32: bps="); pd(bps); ps(" spc="); pd(spc); ps(" rootClus="); pd(rootclus);
-    ps(" data@"); pd(data_start); muart_putc('\n');
-    return (bps==512u);
+    return (bps==512u);   /* FAT-Details nicht mehr ausgeben (haelt den Boot-Screen tabellarisch) */
 }
 
 /* Datei mit 8.3-Name name11 im Root suchen und ihre Cluster-Kette nach dst lesen.
@@ -204,8 +205,8 @@ static unsigned load_file(const char*name11, unsigned char*dst){
                 if(nm11(d, name11)){
                     unsigned fclus = (u16(d+20)<<16) | u16(d+26);
                     unsigned size  = u32(d+28);
-                    ps("  gefunden: "); for(int i=0;i<11;i++) muart_putc(d[i]);
-                    ps("  Cluster="); pd(fclus); ps("  Groesse="); pd(size); muart_putc('\n');
+                    /* Fundmeldung je Datei entfaellt -> Dateiname/Groesse/Adresse stehen
+                       gesammelt in der Lade-Tabelle in main (tabellarischer Boot-Screen). */
                     /* Cluster-Kette nach dst lesen. Ziel ist SDRAM (wortausgerichtet)
                        -> als 32-Bit-WORTE schreiben (umgeht den DQM-Byte-Pfad). */
                     unsigned cl=fclus; volatile unsigned *p=(volatile unsigned*)dst; unsigned got=0;
@@ -424,17 +425,18 @@ static void periph_post(void){
     volatile unsigned *IR=(volatile unsigned*)0x0200D000u;
     int all=1, ok; unsigned s;
     ps("\r\n== Peripherie-POST (0x0200A..D) ==\r\n");
+    ps(" "); psw("Modul",9); psw("Status",8); psw("STAT",12); ps("Detail\r\n");
     WS[0x10/4]=7; ok=((WS[0x14/4]&0xF)==7); all&=ok;
-    ps(ok?" [OK] ":" [--] "); ps("WS2812  COUNT=7 -> "); ph(WS[0x14/4]); ps(" STAT="); ph(WS[0x0C/4]); ps("\r\n");
+    ps(" "); psw("WS2812",9); ps(ok?"[ OK ]  ":"[ -- ]  "); ph(WS[0x0C/4]); ps("  COUNT=7\r\n");
     WS[0x04/4]=0; WS[0x00/4]=0x00001000u; WS[0x10/4]=1; WS[0x08/4]=1;  /* Pixel0 schwaches Gruen, START */
     QD[0x08/4]=1; ok=(QD[0x00/4]==0); all&=ok;
-    ps(ok?" [OK] ":" [--] "); ps("Encoder POS=0 nach Reset STAT="); ph(QD[0x04/4]); ps("\r\n");
+    ps(" "); psw("Encoder",9); ps(ok?"[ OK ]  ":"[ -- ]  "); ph(QD[0x04/4]); ps("  POS=0 nach Reset\r\n");
     s=IR[0x04/4]; ok=((s&1)==0)&&((s&4)==0); all&=ok;
-    ps(ok?" [OK] ":" [--] "); ps("IR-NEC  ready/err=0 STAT="); ph(s); ps("\r\n");
+    ps(" "); psw("IR-NEC",9); ps(ok?"[ OK ]  ":"[ -- ]  "); ph(s); ps("  ready/err=0\r\n");
     OW[0x00/4]=0; for(volatile unsigned i=0;i<200000u;i++){}            /* RESET, ~7ms warten */
     s=OW[0x04/4]; ok=((s&1)==0); all&=ok;
-    ps(ok?" [OK] ":" [--] "); ps("1-Wire  busy=0 nach RESET STAT="); ph(s); ps(" (bit1=presence)\r\n");
-    ps(all?"POST: alle Registertests OK\r\n":"POST: FEHLER\r\n");
+    ps(" "); psw("1-Wire",9); ps(ok?"[ OK ]  ":"[ -- ]  "); ph(s); ps("  busy=0 (bit1=presence)\r\n");
+    ps(all?" POST: alle Registertests OK\r\n":" POST: FEHLER\r\n");
 }
 
 void main(void){
@@ -458,32 +460,29 @@ void main(void){
 
     con_clear();                          /* HDMI-Textkonsole aktivieren (con_ready=1) */
     periph_post();                        /* Zusatz-Peripherie (0x0200A..D) im Bitstream pruefen */
-    ps("\r\n== Kernel von SD laden (FAT32) ==\r\n");
+    ps("\r\n== SD / Kernel laden (FAT32) ==\r\n");
     { int r=-1; for(int t=0;t<8 && r!=1;t++) r=sd_init();
-      if(r!=1){ ps("SD nicht bereit (CTRL="); ph(SD_CTRL); ps(")\r\n"); for(;;){} } }
-    ps("SD bereit.\r\n");
+      if(r!=1){ ps(" SD         [FEHLER] CTRL="); ph(SD_CTRL); ps("\r\n"); for(;;){} } }
     SD_DIV = SD_FAST_DIV;                 /* nach Init: SPI auf schnell umschalten */
-    ps("SPI schnell (Teiler="); pd(SD_FAST_DIV); ps(").\r\n");
-    if(!fat_mount()){ ps("FAT32-Mount fehlgeschlagen\r\n"); for(;;){} }
+    ps(" SD         [ OK ]  SPI-Teiler="); pd(SD_FAST_DIV); ps("\r\n");
+    if(!fat_mount()){ ps(" FAT32      [FEHLER] Mount\r\n"); for(;;){} }
 
-    ps("Lade IMAGE -> 0x80000000 ...\r\n");
+    ps(" Lade IMAGE     ");
     unsigned ksz = load_file("IMAGE      ", (unsigned char*)KERNEL_LOAD);
-    if(!ksz){ ps("IMAGE nicht gefunden auf der Karte!\r\n"); for(;;){} }
-    ps("Lade BOARD.DTB -> 0x807F0000 ...\r\n");
+    if(!ksz){ ps(" IMAGE nicht gefunden auf der Karte!\r\n"); for(;;){} }
+    ps(" Lade BOARD.DTB ");
     unsigned dsz = load_file("BOARD   DTB", (unsigned char*)DTB_LOAD);
-    if(!dsz){ ps("BOARD.DTB nicht gefunden!\r\n"); for(;;){} }
+    if(!dsz){ ps(" BOARD.DTB nicht gefunden!\r\n"); for(;;){} }
 
-    ps("Geladen. ksz="); pd(ksz); ps(" dsz="); pd(dsz); ps("\r\nK[0..3]:");
-    for(int i=0;i<4;i++){ muart_putc(' '); ph(((volatile unsigned*)KERNEL_LOAD)[i]); }
-    ps(" DTB0="); ph(((volatile unsigned*)DTB_LOAD)[0]);
-    /* Integritaets-Check: Pruefsumme ueber das geladene Image (Vollwortsumme/-XOR)
-       + die zuvor verdaechtige Stelle 0x80380000. Der Sollwert haengt vom Build ab;
-       er ist mit dem PC-Wert derselben IMAGE-Datei vergleichbar (gleicher Build ->
-       gleiche Summe) -> zeigt, ob der SD->SDRAM-Transfer byte-genau war. */
+    /* Lade-Tabelle: Datei | Groesse (Bytes, rechtsbuendig) | Ziel-Adresse */
+    ps("\r\n Datei       Groesse    Adresse\r\n");
+    ps(" "); psw("IMAGE",11);     pdw(ksz,8); ps(" B   0x80000000\r\n");
+    ps(" "); psw("BOARD.DTB",11); pdw(dsz,8); ps(" B   0x807F0000\r\n");
+    /* Integritaets-Pruefsumme (Vollwortsumme/-XOR): gleicher Build -> gleiche Summe,
+       zeigt ob der SD->SDRAM-Transfer byte-genau war. */
     { volatile unsigned *kw=(volatile unsigned*)KERNEL_LOAD; unsigned nw=ksz>>2;
       unsigned sum=0, xr=0; for(unsigned i=0;i<nw;i++){ unsigned v=kw[i]; sum+=v; xr^=v; }
-      ps("\r\nPruefsumme sum="); ph(sum); ps(" xor="); ph(xr);
-      ps(" @380000="); ph(((volatile unsigned*)0x80380000u)[0]); }
+      ps(" Pruefsumme  sum="); ph(sum); ps(" xor="); ph(xr); ps("\r\n"); }
     ps("\r\nStarte Linux (S-Mode)...\r\n");
 
     /* Boot: Kernel armt Timer selbst per SBI; m_timer reicht ihn an S weiter.

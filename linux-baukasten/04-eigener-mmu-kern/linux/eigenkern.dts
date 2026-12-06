@@ -13,7 +13,9 @@
     chosen {
         // Konsole komplett über SBI (hvc0). earlycon=sbi gibt schon vor dem
         // Treiber-Start aus. rdinit startet das initramfs-/init direkt.
-        bootargs = "console=hvc0 earlycon=sbi rdinit=/init keep_bootcon loglevel=8";
+        // loglevel=6: nur notice/warn/err auf die Konsole (pr_info/debug raus) ->
+        // beruhigt den HDMI-Schirm, haelt ihn tabellarisch; Details via dmesg.
+        bootargs = "console=hvc0 earlycon=sbi rdinit=/init keep_bootcon loglevel=6";
     };
 
     cpus {
