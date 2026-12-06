@@ -402,6 +402,30 @@ extern void m_trap(void);
 #define KERNEL_LOAD 0x80000000u
 #define DTB_LOAD    0x807F0000u
 
+/* ---- Peripherie-Power-On-Selbsttest (eigene MMIO-Module 0x0200A..0x0200D) ----
+   Laeuft in M-Mode mit direktem MMIO (kein MMU), bevor Linux startet. Prueft die
+   Registerlogik der 4 Zusatzmodule im echten Bitstream und meldet je eine Zeile.
+   Mit angeschlossener Hardware zeigen NeoPixel/DS18B20/Encoder/IR echtes Verhalten. */
+static void periph_post(void){
+    volatile unsigned *WS=(volatile unsigned*)0x0200A000u;
+    volatile unsigned *OW=(volatile unsigned*)0x0200B000u;
+    volatile unsigned *QD=(volatile unsigned*)0x0200C000u;
+    volatile unsigned *IR=(volatile unsigned*)0x0200D000u;
+    int all=1, ok; unsigned s;
+    ps("\r\n== Peripherie-POST (0x0200A..D) ==\r\n");
+    WS[0x10/4]=7; ok=((WS[0x14/4]&0xF)==7); all&=ok;
+    ps(ok?" [OK] ":" [--] "); ps("WS2812  COUNT=7 -> "); ph(WS[0x14/4]); ps(" STAT="); ph(WS[0x0C/4]); ps("\r\n");
+    WS[0x04/4]=0; WS[0x00/4]=0x00001000u; WS[0x10/4]=1; WS[0x08/4]=1;  /* Pixel0 schwaches Gruen, START */
+    QD[0x08/4]=1; ok=(QD[0x00/4]==0); all&=ok;
+    ps(ok?" [OK] ":" [--] "); ps("Encoder POS=0 nach Reset STAT="); ph(QD[0x04/4]); ps("\r\n");
+    s=IR[0x04/4]; ok=((s&1)==0)&&((s&4)==0); all&=ok;
+    ps(ok?" [OK] ":" [--] "); ps("IR-NEC  ready/err=0 STAT="); ph(s); ps("\r\n");
+    OW[0x00/4]=0; for(volatile unsigned i=0;i<200000u;i++){}            /* RESET, ~7ms warten */
+    s=OW[0x04/4]; ok=((s&1)==0); all&=ok;
+    ps(ok?" [OK] ":" [--] "); ps("1-Wire  busy=0 nach RESET STAT="); ph(s); ps(" (bit1=presence)\r\n");
+    ps(all?"POST: alle Registertests OK\r\n":"POST: FEHLER\r\n");
+}
+
 void main(void){
     CSRW(mscratch,(unsigned)mctx);
     CSRW(mtvec,(unsigned)&m_trap);
@@ -418,6 +442,7 @@ void main(void){
     CSRW(medeleg, 0xB1FBu);
 
     con_clear();                          /* HDMI-Textkonsole aktivieren (con_ready=1) */
+    periph_post();                        /* Zusatz-Peripherie (0x0200A..D) im Bitstream pruefen */
     ps("\r\n== Kernel von SD laden (FAT32) ==\r\n");
     { int r=-1; for(int t=0;t<8 && r!=1;t++) r=sd_init();
       if(r!=1){ ps("SD nicht bereit (CTRL="); ph(SD_CTRL); ps(")\r\n"); for(;;){} } }

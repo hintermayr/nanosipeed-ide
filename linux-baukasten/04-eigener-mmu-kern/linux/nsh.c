@@ -45,6 +45,10 @@
 #define SYS_settimeofday 170
 #define SYS_chdir      49
 #define SYS_getcwd     17
+#define SYS_mmap      222   /* rv32/64: __NR3264_mmap; Offset in Bytes (seiten-aligned) */
+#define SYS_munmap    215
+#define PROT_RW         3   /* PROT_READ|PROT_WRITE */
+#define MAP_SHARED      1
 #define AT_REMOVEDIR   0x200
 #define S_IFBLK        0x6000u
 
@@ -66,22 +70,24 @@
 #define SD_DEV  "/dev/nsd1"
 #define SD_MNT  "/mnt"
 
-static long sc(long n, long a, long b, long c, long d, long e){
+static long sc(long n, long a, long b, long c, long d, long e, long f){
     register long r7 __asm__("a7")=n;
     register long r0 __asm__("a0")=a;
     register long r1 __asm__("a1")=b;
     register long r2 __asm__("a2")=c;
     register long r3 __asm__("a3")=d;
     register long r4 __asm__("a4")=e;
-    __asm__ volatile("ecall":"+r"(r0):"r"(r1),"r"(r2),"r"(r3),"r"(r4),"r"(r7):"memory");
+    register long r5 __asm__("a5")=f;
+    __asm__ volatile("ecall":"+r"(r0):"r"(r1),"r"(r2),"r"(r3),"r"(r4),"r"(r5),"r"(r7):"memory");
     return r0;
 }
-#define SC0(n)              sc((n),0,0,0,0,0)
-#define SC1(n,a)            sc((n),(long)(a),0,0,0,0)
-#define SC2(n,a,b)          sc((n),(long)(a),(long)(b),0,0,0)
-#define SC3(n,a,b,c)        sc((n),(long)(a),(long)(b),(long)(c),0,0)
-#define SC4(n,a,b,c,d)      sc((n),(long)(a),(long)(b),(long)(c),(long)(d),0)
-#define SC5(n,a,b,c,d,e)    sc((n),(long)(a),(long)(b),(long)(c),(long)(d),(long)(e))
+#define SC0(n)              sc((n),0,0,0,0,0,0)
+#define SC1(n,a)            sc((n),(long)(a),0,0,0,0,0)
+#define SC2(n,a,b)          sc((n),(long)(a),(long)(b),0,0,0,0)
+#define SC3(n,a,b,c)        sc((n),(long)(a),(long)(b),(long)(c),0,0,0)
+#define SC4(n,a,b,c,d)      sc((n),(long)(a),(long)(b),(long)(c),(long)(d),0,0)
+#define SC5(n,a,b,c,d,e)    sc((n),(long)(a),(long)(b),(long)(c),(long)(d),(long)(e),0)
+#define SC6(n,a,b,c,d,e,f)  sc((n),(long)(a),(long)(b),(long)(c),(long)(d),(long)(e),(long)(f))
 
 /* ---- Mini-libc ---- */
 static unsigned slen(const char*s){ unsigned n=0; while(s[n]) n++; return n; }
@@ -195,31 +201,83 @@ static void cmd_ps(void){
     }
     SC1(SYS_close,fd);
 }
-static int mem_seek(long fd, unsigned addr){           /* _llseek auf physische Adresse */
+static int mem_seek(long fd, unsigned addr){           /* _llseek auf physische Adresse (nur RAM-sicher) */
     unsigned res[2];
     return (int)SC5(SYS_llseek, fd, 0, addr, (long)res, 0); /* high=0, low=addr, SEEK_SET */
 }
+/* MMIO/Phys-Zugriff MUSS ueber mmap gehen: read()/write() auf /dev/mem laufen im
+   Kernel ueber __va()+copy -> fuer Nicht-RAM (MMIO ausserhalb der linearen Map)
+   gibt das einen Oops (__memset auf ungemappte Adresse). mmap (remap_pfn_range)
+   legt dagegen eine echte Seiten-Tabelle auf die physische Seite -> funktioniert
+   fuer MMIO und RAM. STRICT_DEVMEM ist aus -> erlaubt. */
+static long g_memfd = -1;
+static volatile unsigned* map_phys(unsigned phys){     /* mappt die 4K-Seite von phys */
+    if(g_memfd<0) g_memfd=SC4(SYS_openat,AT_FDCWD,"/dev/mem",O_RDWR,0);
+    if(g_memfd<0) return 0;
+    long r=SC6(SYS_mmap, 0, 0x1000, PROT_RW, MAP_SHARED, g_memfd, phys & ~0xFFFu);
+    if(r<0 && r>-4096) return 0;                        /* -errno */
+    return (volatile unsigned*)r;
+}
+static void unmap_phys(volatile unsigned* p){ if(p) SC2(SYS_munmap,(long)p,0x1000); }
 static void cmd_peek(const char*as, int n){            /* peek ADR [N]  -> N Woerter lesen */
-    long fd=SC4(SYS_openat,AT_FDCWD,"/dev/mem",O_RDONLY,0);
-    if(fd<0){ put("peek: /dev/mem nicht verfuegbar\n"); return; }
     unsigned addr=atoh(as); int i;
     for(i=0;i<n;i++){
-        unsigned val=0;
-        if(mem_seek(fd,addr)<0){ put("peek: seek-Fehler\n"); break; }
-        if(SC3(SYS_read,fd,(long)&val,4)!=4){ put("peek: read-Fehler\n"); break; }
+        volatile unsigned* m=map_phys(addr);
+        if(!m){ put("peek: mmap-Fehler (/dev/mem?)\n"); break; }
+        unsigned val=m[(addr & 0xFFFu)>>2];
+        unmap_phys(m);
         puthex(addr); put(": "); puthex(val); putc1('\n');
         addr+=4;
     }
-    SC1(SYS_close,fd);
 }
 static void cmd_poke(const char*as,const char*vs){     /* poke ADR WERT -> 32-bit schreiben */
-    long fd=SC4(SYS_openat,AT_FDCWD,"/dev/mem",O_RDWR,0);
-    if(fd<0){ put("poke: /dev/mem nicht verfuegbar\n"); return; }
     unsigned addr=atoh(as), val=atoh(vs);
-    if(mem_seek(fd,addr)<0) put("poke: seek-Fehler\n");
-    else if(SC3(SYS_write,fd,(long)&val,4)!=4) put("poke: write-Fehler\n");
-    else { put("poke "); puthex(addr); put(" <- "); puthex(val); putc1('\n'); }
-    SC1(SYS_close,fd);
+    volatile unsigned* m=map_phys(addr);
+    if(!m){ put("poke: mmap-Fehler (/dev/mem?)\n"); return; }
+    m[(addr & 0xFFFu)>>2]=val;
+    unmap_phys(m);
+    put("poke "); puthex(addr); put(" <- "); puthex(val); putc1('\n');
+}
+
+/* ---- Peripherie-Selbsttest der eigenen MMIO-Module 0x0200A..0x0200D ----
+   Prueft Registerlogik/Readback OHNE externe Bauteile. Mit angeschlossener
+   Hardware zeigen NeoPixel/DS18B20/Encoder/IR zusaetzlich echtes Verhalten. */
+static void cmd_periph(void){
+    /* Alle vier Module liegen in getrennten 4K-Seiten 0x0200A..0x0200D -> je eine
+       mmap-Seite. R()/W() greifen ueber den gemappten Zeiger zu (MMIO-sicher). */
+    volatile unsigned *WS=map_phys(0x0200A000u), *OW=map_phys(0x0200B000u),
+                      *QD=map_phys(0x0200C000u), *IR=map_phys(0x0200D000u);
+    if(!WS||!OW||!QD||!IR){ put("periph: mmap-Fehler (/dev/mem?)\n");
+        unmap_phys(WS);unmap_phys(OW);unmap_phys(QD);unmap_phys(IR); return; }
+    int allok=1, ok; unsigned s;
+    put("Peripherie-Selbsttest (Registerebene, ueber /dev/mem-mmap):\n");
+
+    /* WS2812: COUNT beschreiben und zuruecklesen */
+    WS[0x10>>2]=7; ok=((WS[0x14>>2]&0xF)==7); allok&=ok;
+    put(ok?"  [OK]   ":"  [FAIL] "); put("WS2812  @0x0200A  COUNT-Readback=7  STAT=");
+    puthex(WS[0x0C>>2]); put(" (bit0=busy)\n");
+    /* sichtbares Muster, falls ein NeoPixel an Pin 79 haengt */
+    WS[0x04>>2]=0; WS[0x00>>2]=0x00001000u; WS[0x10>>2]=1; WS[0x08>>2]=1; /* Pixel0 schwaches Gruen (GRB), START */
+
+    /* Quadratur-Encoder: Reset -> POS muss 0 sein */
+    QD[0x08>>2]=1; ok=(QD[0x00>>2]==0); allok&=ok;
+    put(ok?"  [OK]   ":"  [FAIL] "); put("Encoder @0x0200C  POS nach Reset=0  STAT=");
+    puthex(QD[0x04>>2]); put(" (bit0=A,bit1=B,bit2=Richtung)\n");
+
+    /* IR-NEC: ohne Signal kein Frame -> ready=0 und err=0 */
+    s=IR[0x04>>2]; ok=((s&1)==0)&&((s&4)==0); allok&=ok;
+    put(ok?"  [OK]   ":"  [FAIL] "); put("IR-NEC  @0x0200D  ready=0/err=0   STAT=");
+    puthex(s); putc1('\n');
+
+    /* 1-Wire: RESET ausloesen, kurz warten, busy muss wieder 0 sein */
+    OW[0x00>>2]=0; sleep_s(1);                /* op=RESET */
+    s=OW[0x04>>2]; ok=((s&1)==0); allok&=ok;
+    put(ok?"  [OK]   ":"  [FAIL] "); put("1-Wire  @0x0200B  busy=0 nach RESET STAT=");
+    puthex(s); put(" (bit1=presence)\n");
+
+    put(allok?"Ergebnis: ALLE Registertests OK.\n":"Ergebnis: mindestens ein Test FEHLER.\n");
+    put("Externe Bauteile: NeoPixel=Pin79, DS18B20=Pin80(+4,7k-Pullup), Encoder A/B=85/86, IR-RX=75\n");
+    unmap_phys(WS); unmap_phys(OW); unmap_phys(QD); unmap_phys(IR);
 }
 
 /* ---- microSD mounten (echtes VFAT-Dateisystem) ---- */
@@ -912,6 +970,7 @@ static const char* HELP =
 "  history         bisher getippte Befehle (Pfeil hoch/runter blaettert)\n"
 "  peek ADR [N]    N 32-bit-Woerter ab ADR lesen (/dev/mem)\n"
 "  poke ADR WERT   32-bit-Wert nach ADR schreiben (/dev/mem)\n"
+"  periph          Selbsttest WS2812/1-Wire/Encoder/IR (MMIO 0x0200A..D)\n"
 "  mount           microSD-Karte unter "SD_MNT" einhaengen (VFAT)\n"
 "  umount          microSD-Karte wieder aushaengen\n"
 "  sync            Schreib-Puffer auf die Karte schreiben\n"
@@ -1192,6 +1251,7 @@ static int exec_builtin(int ac, char**argv){
     else if(streq(c,"cd"))                  cmd_cd(ac>1?argv[1]:0);
     else if(streq(c,"peek")){ if(ac>1) cmd_peek(argv[1], ac>2?atou(argv[2]):1); else put("peek: ADRESSE fehlt\n"); }
     else if(streq(c,"poke")){ if(ac>2) cmd_poke(argv[1],argv[2]); else put("poke: ADRESSE WERT fehlt\n"); }
+    else if(streq(c,"periph"))              cmd_periph();
     else if(streq(c,"mount"))               cmd_mount();
     else if(streq(c,"umount"))              cmd_umount();
     else if(streq(c,"sync"))                SC0(SYS_sync);
