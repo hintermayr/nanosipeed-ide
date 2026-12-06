@@ -45,7 +45,7 @@
 #define SYS_settimeofday 170
 #define SYS_chdir      49
 #define SYS_getcwd     17
-#define SYS_mmap      222   /* rv32/64: __NR3264_mmap; Offset in Bytes (seiten-aligned) */
+#define SYS_mmap      222   /* rv32: __NR3264_mmap == sys_mmap2 -> Offset in 4-KiB-SEITEN (s. map_phys) */
 #define SYS_munmap    215
 #define PROT_RW         3   /* PROT_READ|PROT_WRITE */
 #define MAP_SHARED      1
@@ -210,7 +210,12 @@ static long g_memfd = -1;
 static volatile unsigned* map_phys(unsigned phys){     /* mappt die 4K-Seite von phys */
     if(g_memfd<0) g_memfd=SC4(SYS_openat,AT_FDCWD,"/dev/mem",O_RDWR,0);
     if(g_memfd<0) return 0;
-    long r=SC6(SYS_mmap, 0, 0x1000, PROT_RW, MAP_SHARED, g_memfd, phys & ~0xFFFu);
+    /* ACHTUNG rv32: Syscall 222 ist hier sys_mmap2 (__SC_3264 waehlt auf 32-Bit
+       sys_mmap2, nicht sys_mmap). mmap2 erwartet das Offset-Argument als SEITEN-
+       Offset (in 4-KiB-Einheiten), NICHT in Bytes. Daher phys>>12 uebergeben;
+       mit dem Byte-Offset wuerde der Kernel phys als Seitennummer deuten
+       (-> physadr = phys<<12, Overflow) und mmap mit -EINVAL abweisen. */
+    long r=SC6(SYS_mmap, 0, 0x1000, PROT_RW, MAP_SHARED, g_memfd, phys >> 12);
     if(r<0 && r>-4096) return 0;                        /* -errno */
     return (volatile unsigned*)r;
 }
