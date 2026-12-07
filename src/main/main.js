@@ -79,8 +79,10 @@ app.on('window-all-closed', () => {
 });
 
 function send(channel, payload) {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send(channel, payload);
+  // An ALLE Fenster senden, damit auch losgelöste Konsolen-Fenster den
+  // seriellen Datenstrom und Log-Zeilen empfangen.
+  for (const w of BrowserWindow.getAllWindows()) {
+    if (w && !w.isDestroyed()) { try { w.webContents.send(channel, payload); } catch (_) {} }
   }
 }
 const log = (line) => send('log', line);
@@ -464,6 +466,12 @@ ipcMain.handle('linux:flash', async (_e, { mode }) => {
 
 ipcMain.handle('linux:deploy', async (_e, { port }) => {
   try {
+    // Der Seriell-Monitor haelt die Konsolen-UART (cat ${device}) offen -> deploy.sh
+    // (pyserial) wuerde sich mit ihm um dieselben Bytes streiten ("kein Shell-Prompt
+    // nach Login"). Darum vor dem Deploy pausieren und dem Port kurz Zeit zum Freigeben.
+    toolchain.stopSerial();
+    log('\n(Seriell-Monitor pausiert – deploy.sh nutzt die Konsole exklusiv.)\n');
+    await new Promise((r) => setTimeout(r, 400));
     const dir = path.join(linuxDir(), 'linux');
     // deploy.sh [image] [port]; Port nur mit explizitem Image-Arg ueberschreibbar.
     const args = (port && port.trim())
@@ -497,6 +505,64 @@ ipcMain.handle('serial:start', (_e, { device, baud }) => {
   return { ok: true };
 });
 ipcMain.handle('serial:stop', () => { toolchain.stopSerial(); return { ok: true }; });
+ipcMain.handle('serial:send', (_e, data) => { return { ok: toolchain.writeSerial(String(data == null ? '' : data)) }; });
+
+// IDE-Softwareversion (aus package.json)
+ipcMain.handle('app:version', () => app.getVersion());
+
+// Serielle Konsole in ein eigenes Fenster loslösen
+let consoleWindow = null;
+ipcMain.handle('console:detach', (_e, { port, baud } = {}) => {
+  if (consoleWindow && !consoleWindow.isDestroyed()) { consoleWindow.focus(); return { ok: true }; }
+  consoleWindow = new BrowserWindow({
+    width: 760, height: 560, minWidth: 420, minHeight: 320,
+    title: 'Serielle Konsole – NanoSipeed IDE',
+    backgroundColor: '#0f141c',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  consoleWindow.setMenuBarVisibility(false);
+  const q = `?port=${encodeURIComponent(port || '/dev/ttyUSB1')}&baud=${encodeURIComponent(baud || 1000000)}`;
+  consoleWindow.loadFile(path.join(__dirname, '..', 'renderer', 'console.html'), { search: q });
+  consoleWindow.on('closed', () => { consoleWindow = null; });
+  return { ok: true };
+});
+
+// MCU-Firmware separat vom IDE-Projekt speichern/laden (eigene .nsfw-Datei)
+ipcMain.handle('firmware:save', async (_e, payload) => {
+  try {
+    const mcu = (payload && payload.mcu) || 'pic8';
+    const res = await dialog.showSaveDialog(mainWindow, {
+      title: 'MCU-Firmware speichern',
+      defaultPath: `firmware-${mcu}.nsfw`,
+      filters: [{ name: 'NanoSipeed-Firmware', extensions: ['nsfw'] }, { name: 'Alle Dateien', extensions: ['*'] }],
+    });
+    if (res.canceled || !res.filePath) return { canceled: true };
+    const data = {
+      type: 'nanosipeed-firmware', version: (payload && payload.version) || '1.0.0',
+      mcu, source: (payload && payload.source) || '', hex: (payload && payload.hex) || '',
+      savedAt: new Date().toISOString(),
+    };
+    fs.writeFileSync(res.filePath, JSON.stringify(data, null, 2), 'utf8');
+    return { ok: true, path: res.filePath };
+  } catch (err) { return { error: err.message }; }
+});
+ipcMain.handle('firmware:load', async () => {
+  try {
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'MCU-Firmware laden', properties: ['openFile'],
+      filters: [{ name: 'NanoSipeed-Firmware', extensions: ['nsfw'] }, { name: 'Alle Dateien', extensions: ['*'] }],
+    });
+    if (res.canceled || !res.filePaths || !res.filePaths[0]) return { canceled: true };
+    const raw = fs.readFileSync(res.filePaths[0], 'utf8');
+    const data = JSON.parse(raw);
+    if (data.type !== 'nanosipeed-firmware') return { error: 'keine NanoSipeed-Firmware-Datei' };
+    return { ok: true, data };
+  } catch (err) { return { error: err.message }; }
+});
 
 ipcMain.handle('mcu:upload', async (_e, { device, programHex }) => {
   try {

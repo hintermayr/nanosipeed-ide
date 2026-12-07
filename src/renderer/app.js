@@ -567,8 +567,14 @@ $('#btn-pic16-sim').onclick = async () => {
   }
 };
 
-// ---------------------------------------------------------------- PIC16-Debugger
-const dbg = { sim: null, lines: [], bp: new Set(), running: false, timer: null };
+// ---------------------------------------------------------------- PIC-Debugger (PIC8/PIC16)
+const dbg = { sim: null, lines: [], bp: new Set(), running: false, timer: null, bits: 8, hasIrq: false };
+
+function dbgCfg() {
+  const mcu = ($('#dbg-mcu') && $('#dbg-mcu').value) || 'pic8';
+  if (mcu === 'pic16') return { mcu, asm: Pic16, sim: Pic16Sim, srcId: '#pic16-src', bits: 16, hasIrq: true };
+  return { mcu, asm: Pic8, sim: Pic8Sim, srcId: '#pic8-src', bits: 8, hasIrq: false };
+}
 
 function dbgRenderCode() {
   const box = $('#dbg-code');
@@ -604,17 +610,18 @@ function dbgHighlight() {
 function dbgRenderState() {
   if (!dbg.sim) return;
   const s = dbg.sim.state;
+  const w = dbg.bits === 16 ? 4 : 2;
   const hx = (v, n) => '0x' + (v >>> 0).toString(16).toUpperCase().padStart(n, '0');
   $('#dbg-regs').innerHTML =
-    `<tr><td class="k">PC</td><td class="v">${hx(s.pc, 2)}</td><td class="k">W</td><td class="v">${hx(s.W, 4)}</td></tr>` +
+    `<tr><td class="k">PC</td><td class="v">${hx(s.pc, 2)}</td><td class="k">W</td><td class="v">${hx(s.W, w)}</td></tr>` +
     `<tr><td class="k">Z</td><td class="v">${s.Z}</td><td class="k">C</td><td class="v">${s.C}</td></tr>` +
-    `<tr><td class="k">SP</td><td class="v">${s.sp}</td><td class="k">Timer</td><td class="v">${hx(s.timer, 4)}</td></tr>` +
-    `<tr><td class="k">GIE/T0IE/T0IF</td><td class="v" colspan="3">${s.gie}/${s.t0ie}/${s.t0if}</td></tr>`;
+    `<tr><td class="k">SP</td><td class="v">${s.sp}</td><td class="k">Timer</td><td class="v">${hx(s.timer & (dbg.bits === 16 ? 0xffff : 0xff), w)}</td></tr>` +
+    (dbg.hasIrq ? `<tr><td class="k">GIE/T0IE/T0IF</td><td class="v" colspan="3">${s.gie}/${s.t0ie}/${s.t0if}</td></tr>` : '');
   let dm = '';
   for (let i = 0; i < 16; i += 2) {
     const a = s.dmem[i], b = s.dmem[i + 1];
-    dm += `<tr><td class="k">${i}</td><td class="v ${a ? 'nz' : ''}">${hx(a, 4)}</td>` +
-          `<td class="k">${i + 1}</td><td class="v ${b ? 'nz' : ''}">${hx(b, 4)}</td></tr>`;
+    dm += `<tr><td class="k">${i}</td><td class="v ${a ? 'nz' : ''}">${hx(a, w)}</td>` +
+          `<td class="k">${i + 1}</td><td class="v ${b ? 'nz' : ''}">${hx(b, w)}</td></tr>`;
   }
   $('#dbg-dmem').innerHTML = dm;
   let io = '<div class="dbg-leds">LEDs:';
@@ -631,14 +638,17 @@ function dbgRenderState() {
 }
 
 function dbgLoad() {
-  const r = Pic16.assemble($('#pic16-src').value);
+  const c = dbgCfg();
+  const src = $(c.srcId).value;
+  const r = c.asm.assemble(src);
   if (!r.ok) { $('#dbg-status').textContent = '✗ ' + r.error; return; }
   dbgPause();
-  dbg.lines = $('#pic16-src').value.split(/\r?\n/);
-  dbg.sim = Pic16Sim.create();
+  dbg.lines = src.split(/\r?\n/);
+  dbg.bits = c.bits; dbg.hasIrq = c.hasIrq;
+  dbg.sim = c.sim.create();
   dbg.sim.load(r.prog, r.map);
   dbgRenderCode(); dbgHighlight(); dbgRenderState();
-  $('#dbg-status').textContent = `${r.words} Befehle geladen`;
+  $('#dbg-status').textContent = `${r.words} Befehle geladen (${c.mcu.toUpperCase()})`;
 }
 function dbgStep() {
   if (!dbg.sim) { dbgLoad(); return; }
@@ -668,7 +678,75 @@ if ($('#dbg-load')) {
   $('#dbg-step').onclick = dbgStep;
   $('#dbg-run').onclick = dbgRun;
   $('#dbg-pause').onclick = dbgPause;
+  if ($('#dbg-mcu')) $('#dbg-mcu').onchange = () => {
+    dbgPause(); dbg.sim = null; $('#dbg-code').innerHTML = '';
+    $('#dbg-regs').innerHTML = ''; $('#dbg-dmem').innerHTML = ''; $('#dbg-io').innerHTML = '';
+    $('#dbg-status').textContent = 'MCU gewechselt – „Laden/Reset" klicken';
+  };
 }
+
+// ---------------------------------------------------------------- C-Compiler
+if ($('#cc-src')) {
+  $('#cc-src').value = Pcc.EXAMPLES[0].code;
+  const ccSel = $('#cc-example');
+  Pcc.EXAMPLES.forEach((ex) => {
+    const o = document.createElement('option');
+    o.value = ex.id; o.textContent = ex.name; ccSel.appendChild(o);
+  });
+  ccSel.onchange = () => {
+    const ex = Pcc.EXAMPLES.find((e) => e.id === ccSel.value);
+    if (ex) { $('#cc-src').value = ex.code; $('#cc-asm-out').value = ''; }
+  };
+  const ccBits = () => (Number($('#cc-target').value) === 16 ? 16 : 8);
+  const ccCompile = () => {
+    const r = Pcc.compile($('#cc-src').value, { bits: ccBits() });
+    const st = $('#cc-status');
+    if (r.ok) { $('#cc-asm-out').value = r.asm; st.textContent = `✓ übersetzt (${ccBits()}-Bit)`; return r.asm; }
+    st.textContent = '✗ ' + r.error; return null;
+  };
+  $('#btn-cc-compile').onclick = ccCompile;
+  $('#btn-cc-dbg').onclick = () => {
+    const asm = $('#cc-asm-out').value.trim() || ccCompile();
+    if (!asm) return;
+    if (ccBits() === 16) { $('#pic16-src').value = asm; if ($('#dbg-mcu')) $('#dbg-mcu').value = 'pic16'; }
+    else { $('#pic8-src').value = asm; if ($('#dbg-mcu')) $('#dbg-mcu').value = 'pic8'; }
+    showTab('pdbg'); dbgLoad();
+  };
+  $('#btn-cc-asm').onclick = () => {
+    const asm = $('#cc-asm-out').value.trim() || ccCompile();
+    if (!asm) return;
+    if (ccBits() === 16) { $('#pic16-src').value = asm; $('#pic16-hex').value = ''; showTab('mcu16'); }
+    else { $('#pic8-src').value = asm; $('#pic8-hex').value = ''; showTab('mcu'); }
+  };
+}
+
+// ---------------------------------------------------------------- MCU-Firmware (separat vom IDE-Projekt)
+function wireFirmware(mcu, srcId, hexId, verId, assembleFn) {
+  const saveBtn = $(`#btn-${mcu}-fw-save`), loadBtn = $(`#btn-${mcu}-fw-load`);
+  if (!saveBtn || !api.firmwareSave) return;
+  const status = (msg) => { const s = $(`#${mcu}-status`); if (s) s.textContent = msg; };
+  saveBtn.onclick = async () => {
+    const hex = $(hexId).value.trim() || assembleFn() || '';
+    const payload = { mcu, version: $(verId).value.trim() || '1.0.0', source: $(srcId).value, hex };
+    const r = await api.firmwareSave(payload);
+    if (r && r.ok) status(`✓ Firmware gespeichert: ${r.path}`);
+    else if (r && r.canceled) status('Speichern abgebrochen.');
+    else status('✗ ' + ((r && r.error) || 'Fehler beim Speichern'));
+  };
+  loadBtn.onclick = async () => {
+    const r = await api.firmwareLoad();
+    if (!r || r.canceled) return;
+    if (!r.ok) { status('✗ ' + (r.error || 'Fehler beim Laden')); return; }
+    const d = r.data || {};
+    if (d.mcu && d.mcu !== mcu) { status(`✗ Firmware ist für ${String(d.mcu).toUpperCase()}, dieser Tab ist ${mcu.toUpperCase()}.`); return; }
+    if (d.source != null) $(srcId).value = d.source;
+    if (d.hex != null) $(hexId).value = d.hex;
+    if (d.version != null) $(verId).value = d.version;
+    status(`✓ Firmware geladen (v${d.version || '?'}).`);
+  };
+}
+wireFirmware('pic8', '#pic8-src', '#pic8-hex', '#pic8-fwver', () => pic8Assemble());
+wireFirmware('pic16', '#pic16-src', '#pic16-hex', '#pic16-fwver', () => pic16Assemble());
 
 // ---------------------------------------------------------------- Programmer
 $('#btn-detect').onclick = async () => { showTab('console'); await api.detectBoard(); };
@@ -721,8 +799,41 @@ $('#serial-connect').onclick = async () => {
   serialConnected = true;
   $('#serial-connect').textContent = 'Trennen';
 };
-api.onSerial((d) => { serialOut.textContent += d; serialOut.scrollTop = serialOut.scrollHeight; });
-api.onSerialEnd(() => { serialConnected = false; $('#serial-connect').textContent = 'Verbinden'; });
+const lxconOut = $('#lxcon-out');
+let lxconConnected = false;
+api.onSerial((d) => {
+  serialOut.textContent += d; serialOut.scrollTop = serialOut.scrollHeight;
+  if (lxconOut) { lxconOut.textContent += d; lxconOut.scrollTop = lxconOut.scrollHeight; }
+});
+api.onSerialEnd(() => {
+  serialConnected = false; $('#serial-connect').textContent = 'Verbinden';
+  lxconConnected = false; if ($('#lxcon-connect')) $('#lxcon-connect').textContent = 'Verbinden';
+});
+
+// ----------------------------------------------- Serielle Linux-Konsole (interaktiv + loslösbar)
+if ($('#lxcon-connect')) {
+  const lxSend = () => {
+    const tail = $('#lxcon-cr').checked ? '\r' : '';
+    api.serialSend($('#lxcon-in').value + tail);
+    $('#lxcon-in').value = '';
+  };
+  $('#lxcon-connect').onclick = async () => {
+    if (lxconConnected || serialConnected) { await api.stopSerial(); return; }
+    const device = $('#lxcon-port').value.trim();
+    if (!device) return;
+    const baud = Number($('#lxcon-baud').value) || 1000000;
+    await api.startSerial({ device, baud });
+    lxconConnected = true;
+    $('#lxcon-connect').textContent = 'Trennen';
+  };
+  $('#lxcon-clear').onclick = () => { if (lxconOut) lxconOut.textContent = ''; };
+  $('#lxcon-send').onclick = lxSend;
+  $('#lxcon-in').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); lxSend(); } });
+  $('#lxcon-detach').onclick = () => {
+    if (!api.detachConsole) return;
+    api.detachConsole({ port: $('#lxcon-port').value.trim(), baud: Number($('#lxcon-baud').value) || 1000000 });
+  };
+}
 
 // ----------------------------------------------- Emulator-Datenspeicher (seriell)
 let storageFile = null; // { path, name, size }
@@ -935,3 +1046,8 @@ editor.setState(Project.exampleBlinky());
 loadUI();               // Dock-Höhe & Zoom aus letzter Sitzung wiederherstellen
 refreshSerial();
 detectToolchain();
+
+// IDE-Softwareversion in der Kopfzeile anzeigen
+if (api.appVersion) {
+  api.appVersion().then((v) => { const el = $('#app-version'); if (el && v) el.textContent = 'v' + v; }).catch(() => {});
+}

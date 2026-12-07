@@ -9,7 +9,7 @@
 <body>
   <!-- Toolbar -->
   <header id="toolbar">
-    <div class="brand">⬡ NanoSipeed&nbsp;IDE <span class="sub">Tang Nano 20K</span></div>
+    <div class="brand">⬡ NanoSipeed&nbsp;IDE <span class="sub">Tang Nano 20K</span><span class="sub" id="app-version" title="Software-Version der IDE"></span></div>
     <div class="group">
       <button id="btn-new" title="Leeres Projekt">Neu</button>
       <select id="example-select" title="Beispiel laden"><option value="">Beispiel ▾</option></select>
@@ -65,6 +65,7 @@
           <button data-tab="linux">Linux</button>
           <button data-tab="mcu">MCU (PIC8)</button>
           <button data-tab="mcu16">MCU16 (CAN)</button>
+          <button data-tab="cc">C-Compiler</button>
           <button data-tab="pdbg">PIC-Debugger</button>
           <button data-tab="prog">Programmer</button>
           <button data-tab="serial">Seriell-Monitor</button>
@@ -195,6 +196,13 @@
               <button id="btn-pic8-sim">▶ Simulieren</button>
               <span id="pic8-status" class="hint"></span>
             </div>
+            <div class="row">
+              <span class="hint">Firmware:</span>
+              <label>Version <input id="pic8-fwver" value="1.0.0" style="width:70px" title="Firmware-Version (unabhängig von der IDE-Version)"></label>
+              <button id="btn-pic8-fw-save" title="Firmware als eigene Datei speichern">💾 Firmware speichern</button>
+              <button id="btn-pic8-fw-load" title="Firmware aus Datei laden">📂 Firmware laden</button>
+              <span class="hint">eigene <code>.nsfw</code>-Datei, unabhängig vom IDE-Projekt</span>
+            </div>
             <div id="pic8-split">
               <div class="rv-col"><div class="collabel">Assembler (bearbeitbar)</div><textarea id="pic8-src" spellcheck="false"></textarea></div>
               <div class="rv-col"><div class="collabel">program.hex</div><textarea id="pic8-hex" spellcheck="false" placeholder="aus „Assemblieren“"></textarea></div>
@@ -221,16 +229,55 @@
               <button id="btn-pic16-upload" title="Programm über UART laden (Taster0 am Board gedrückt halten)">⬆ Upload (UART)</button>
               <span class="hint">Taster&nbsp;0 am Board gedrückt halten, dann Upload – lädt ohne Neusynthese.</span>
             </div>
+            <div class="row">
+              <span class="hint">Firmware:</span>
+              <label>Version <input id="pic16-fwver" value="1.0.0" style="width:70px" title="Firmware-Version (unabhängig von der IDE-Version)"></label>
+              <button id="btn-pic16-fw-save" title="Firmware als eigene Datei speichern">💾 Firmware speichern</button>
+              <button id="btn-pic16-fw-load" title="Firmware aus Datei laden">📂 Firmware laden</button>
+              <span class="hint">eigene <code>.nsfw</code>-Datei, unabhängig vom IDE-Projekt</span>
+            </div>
             <div id="pic16-split">
               <div class="rv-col"><div class="collabel">Assembler (16-Bit, bearbeitbar)</div><textarea id="pic16-src" spellcheck="false"></textarea></div>
               <div class="rv-col"><div class="collabel">program.hex</div><textarea id="pic16-hex" spellcheck="false" placeholder="aus „Assemblieren“"></textarea></div>
             </div>
           </div>
 
+          <div class="tabpane" data-pane="cc">
+            <div class="row">
+              <strong>C-Compiler</strong>
+              <label>Ziel
+                <select id="cc-target">
+                  <option value="8">PIC8 (8-Bit)</option>
+                  <option value="16">PIC16 (16-Bit)</option>
+                </select>
+              </label>
+              Beispiel: <select id="cc-example"></select>
+              <button id="btn-cc-compile" class="accent">⚙ Übersetzen</button>
+              <button id="btn-cc-dbg" title="Erzeugten Assembler in den Debugger laden">→ Debugger</button>
+              <button id="btn-cc-asm" title="Erzeugten Assembler in den MCU-Tab übernehmen">→ Assembler-Tab</button>
+              <span id="cc-status" class="hint"></span>
+            </div>
+            <p class="hint">C-Subset für die PIC-Akku-Architektur (16 globale Zellen, Akku W).
+              Unterstützt <code>int/char/unsigned/void</code>, Funktionen ohne Parameter mit <code>return</code>,
+              <code>if/else</code>, <code>while</code>, <code>for</code>, <code>break/continue</code>,
+              <code>= += -= &amp;= |= ^= ++ --</code>, <code>+ - &amp; | ^ &lt;&lt;</code> (rechts Konstante), Vergleiche in Bedingungen,
+              <code>GPIO_OUT</code> (nur schreiben; <code>|=/&amp;=</code> mit Einzelbit → BSF/BCF), <code>GPIO_IN</code>, <code>TMR</code> (nur lesen).</p>
+            <div id="cc-split">
+              <div class="rv-col"><div class="collabel">C-Quelltext (bearbeitbar)</div><textarea id="cc-src" spellcheck="false"></textarea></div>
+              <div class="rv-col"><div class="collabel">erzeugter Assembler</div><textarea id="cc-asm-out" spellcheck="false" placeholder="aus „Übersetzen“"></textarea></div>
+            </div>
+          </div>
+
           <div class="tabpane" data-pane="pdbg">
             <div class="row">
-              <strong>PIC16-Debugger</strong>
-              <button id="dbg-load" class="accent" title="Assembler aus dem MCU16-Tab laden">⟲ Laden/Reset</button>
+              <strong>PIC-Debugger</strong>
+              <label>MCU
+                <select id="dbg-mcu">
+                  <option value="pic8">PIC8</option>
+                  <option value="pic16">PIC16</option>
+                </select>
+              </label>
+              <button id="dbg-load" class="accent" title="Assembler aus dem gewählten MCU-Tab laden">⟲ Laden/Reset</button>
               <button id="dbg-step" title="Einzelschritt">⏭ Schritt</button>
               <button id="dbg-run" title="Laufen bis Breakpoint/HALT">▶ Laufen</button>
               <button id="dbg-pause" title="Anhalten">⏸ Pause</button>
@@ -277,6 +324,22 @@
               <button id="btn-linux-deploy" class="accent">③ Kartenfrei deployen (Image → Board, Warm-Reboot)</button>
             </div>
             <p class="hint"><b>Erstes Mal:</b> ① Kernel bauen → ② Bitstream bauen → „Bitstream → SPI-Flash" → microSD (FAT32) mit <code>IMAGE</code>+<code>BOARD.DTB</code> ins Board → Reset. <b>Danach</b> genügt: ① Kernel bauen → ③ Kartenfrei deployen (die Karte bleibt im Board, Warm-Reboot aktiviert das neue Image, ~19&nbsp;KiB/s). Der Kernel-Baum (linux-6.6.52, ~1,6&nbsp;GB) wird beim ersten „Kernel bauen" geladen.</p>
+
+            <h3 style="margin:14px 0 2px">Serielle Linux-Konsole</h3>
+            <p class="hint">Interaktive Konsole über die Konsolen-UART (Standard 1&nbsp;Mbaud). Einloggen (<code>root</code> / <code>mammut</code>) und die Shell bedienen. „⧉ Loslösen" öffnet die Konsole in einem eigenen Fenster.</p>
+            <div class="row">
+              <label>Port <input id="lxcon-port" value="/dev/ttyUSB1" style="width:120px"></label>
+              <label>Baud <input id="lxcon-baud" type="number" value="1000000" style="width:100px"></label>
+              <button id="lxcon-connect" class="accent">Verbinden</button>
+              <button id="lxcon-clear">Leeren</button>
+              <button id="lxcon-detach" title="Konsole in eigenem Fenster öffnen">⧉ Loslösen</button>
+            </div>
+            <pre id="lxcon-out" class="serial-console"></pre>
+            <div class="row">
+              <input id="lxcon-in" type="text" placeholder="Eingabe + Enter senden …" style="flex:1" autocomplete="off" spellcheck="false" />
+              <label title="CR-Zeilenende anhängen"><input id="lxcon-cr" type="checkbox" checked /> Enter=CR</label>
+              <button id="lxcon-send">Senden</button>
+            </div>
           </div>
 
           <div class="tabpane" data-pane="serial">
@@ -378,6 +441,8 @@
   <script src="pic8.js"></script>
   <script src="pic16.js"></script>
   <script src="pic16sim.js"></script>
+  <script src="pic8sim.js"></script>
+  <script src="pcc.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

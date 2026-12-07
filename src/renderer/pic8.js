@@ -75,10 +75,12 @@ function assemble(src) {
     words.push(((OPCODES[ins.mnem] << 8) | (operand & 0xff)) & 0xffff);
   }
 
+  const prog = words.slice();                 // reine Programmwörter (ohne Padding) für den Debugger
+  const map = insns.map((ins) => ins.line);   // Befehlsadresse -> Quellzeile (1-basiert)
   // auf 256 Wörter mit NOP auffüllen (sauberes $readmemh, keine X)
   while (words.length < 256) words.push(0x0000);
   const hex = words.map((w) => w.toString(16).padStart(4, '0')).join('\n') + '\n';
-  return { ok: true, hex, words: insns.length };
+  return { ok: true, hex, words: insns.length, prog, map, labels };
 }
 
 function resolve(tok, labels) {

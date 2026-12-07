@@ -429,11 +429,15 @@ function listSerial() {
 function startSerial({ device, baud }, onData, onEnd) {
   stopSerial();
   baud = baud || 115200;
-  // stty konfiguriert die Schnittstelle, cat liest den Datenstrom.
-  serialChild = spawn('bash', [
-    '-c',
-    `stty -F ${device} ${baud} raw -echo && exec cat ${device}`,
-  ]);
+  // stty konfiguriert die Schnittstelle. Ein cat liest das Gerät (RX -> stdout),
+  // ein zweiter cat schreibt stdin (TX -> Gerät) – so wird die Konsole interaktiv.
+  // detached:true legt eine eigene Prozessgruppe an (sauberes Beenden beider cats).
+  serialChild = spawn('bash', ['-c',
+    `stty -F ${device} ${baud} raw -echo -ixon -ixoff\n` +
+    `cat ${device} & RXPID=$!\n` +
+    `cat > ${device}\n` +
+    `kill $RXPID 2>/dev/null`,
+  ], { detached: true });
   serialChild.stdout.on('data', (d) => onData(d.toString()));
   serialChild.stderr.on('data', (d) => onData(d.toString()));
   serialChild.on('close', () => { serialChild = null; onEnd && onEnd(); });
@@ -441,9 +445,18 @@ function startSerial({ device, baud }, onData, onEnd) {
   return true;
 }
 
+// Bytes/Text an das offene serielle Gerät senden (interaktive Konsole).
+function writeSerial(data) {
+  if (serialChild && serialChild.stdin && serialChild.stdin.writable) {
+    try { serialChild.stdin.write(data); return true; } catch (_) {}
+  }
+  return false;
+}
+
 function stopSerial() {
   if (serialChild) {
-    try { serialChild.kill('SIGTERM'); } catch (_) {}
+    try { process.kill(-serialChild.pid, 'SIGTERM'); }
+    catch (_) { try { serialChild.kill('SIGTERM'); } catch (__) {} }
     serialChild = null;
   }
 }
@@ -605,6 +618,6 @@ function storageUpload({ device, baud, filePath, data, waitReady, timeoutMs, mod
 
 module.exports = {
   detect, detectRiscv, build, buildFirmware, flash, runScript, simulate, simulateFiles, detectBoard,
-  listSerial, startSerial, stopSerial, uploadProgram, storageUpload, analyze,
+  listSerial, startSerial, stopSerial, writeSerial, uploadProgram, storageUpload, analyze,
   DEVICE, FAMILY, BOARD, TOOLS, SIM_TOOLS,
 };

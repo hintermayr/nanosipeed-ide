@@ -218,6 +218,12 @@ body.wavewin { height: 100vh; display: flex; flex-direction: column; padding: 10
 
 /* RISC-V / MCU */
 #riscv-split, #pic8-split, #pic16-split { display: flex; gap: 10px; height: calc(100% - 92px); }
+#cc-split { display: flex; gap: 10px; height: calc(100% - 118px); }
+.serial-console {
+  height: 300px; overflow: auto; background: #0f141c; padding: 8px; border-radius: 6px;
+  color: #9fd0e8; font-family: "JetBrains Mono", Consolas, monospace; font-size: 12px;
+  white-space: pre-wrap; word-break: break-all; margin: 6px 0;
+}
 .rv-col { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .collabel { font-size: 11px; color: #8b97a8; margin-bottom: 4px; }
 .rv-col textarea {

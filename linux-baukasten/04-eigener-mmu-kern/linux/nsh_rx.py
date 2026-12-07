@@ -49,10 +49,15 @@ def main():
         # Boot/Login abwarten
         if b"login:" not in buf:
             read_for(b"login:", 40)
-        p.write(a.user.encode() + b"\r"); read_for(b"Password", 4)
+        p.write(a.user.encode() + b"\r"); read_for(b"Password", 5)
         p.write(a.pw.encode() + b"\r")
-        if not read_for(b"nanosipeed:/#", 6):
-            print("FEHLER: kein Shell-Prompt nach Login"); sys.exit(2)
+        got = read_for(b"nanosipeed:/#", 12)       # frischer Boot kann traege sein
+        if not got:
+            p.write(b"\r"); got = read_for(b"nanosipeed:/#", 6)   # Prompt-Redraw anstossen
+        if not got:
+            print("FEHLER: kein Shell-Prompt nach Login "
+                  "(Port frei? Seriell-Monitor getrennt? Board fertig gebootet?)")
+            sys.exit(2)
 
     # --- rx ausloesen und auf READY warten ---
     p.write(b"rx " + a.dest.encode() + b"\r")
