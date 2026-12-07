@@ -516,18 +516,24 @@ function mcuDebug({ device, cmd, readLen = 0, timeoutMs = 1500 }) {
     let done = false;
     const finish = (err) => {
       if (done) return; done = true;
-      try { child.kill('SIGTERM'); } catch (e) { /* egal */ }
+      // Ganze Prozessgruppe beenden (Bash + Hintergrund-cat), sonst bleibt der
+      // cat als verwaister Leser auf dem Port liegen und stiehlt künftige Antworten.
+      try { process.kill(-child.pid, 'SIGTERM'); }
+      catch (e) { try { child.kill('SIGTERM'); } catch (__) { /* egal */ } }
       if (err) reject(err);
       else resolve(Array.from(Buffer.concat(chunks)).slice(0, readLen || undefined));
     };
     // Leser zuerst starten, dann Befehl schreiben, damit keine Antwortbytes verloren gehen.
+    // trap sichert das Aufräumen des cat auch bei SIGTERM der Gruppe ab.
     const script =
+      `trap 'kill $RXPID 2>/dev/null' EXIT TERM INT\n` +
       `stty -F ${device} 115200 cs8 -cstopb -parenb -crtscts raw -echo -ixon -ixoff\n` +
       `cat ${device} & RXPID=$!\n` +
       `printf '\\xB7\\x${cmd.toString(16).padStart(2, '0')}' > ${device}\n` +
       `sleep ${Math.max(0.1, timeoutMs / 1000)}\n` +
       `kill $RXPID 2>/dev/null`;
-    const child = spawn('bash', ['-c', script]);
+    // detached:true -> eigene Prozessgruppe, damit process.kill(-pid) beide cats trifft.
+    const child = spawn('bash', ['-c', script], { detached: true });
     child.stdout.on('data', (d) => {
       chunks.push(d);
       if (readLen && Buffer.concat(chunks).length >= readLen) finish(null);
