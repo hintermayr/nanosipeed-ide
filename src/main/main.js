@@ -345,10 +345,12 @@ ipcMain.handle('pic16:sim', async (_e, { testbench, programHex }) => {
 ipcMain.handle('pic8:build', async (_e, { cst, programHex }) => {
   try {
     const core = fs.readFileSync(path.join(__dirname, '..', 'cores', 'pic8.v'), 'utf8');
+    const utx = fs.readFileSync(path.join(__dirname, '..', 'cores', 'uart_tx.v'), 'utf8');
+    const urx = fs.readFileSync(path.join(__dirname, '..', 'cores', 'uart_rx.v'), 'utf8');
     const fsFile = await toolchain.build(
       {
         dir: buildDir(),
-        files: [{ name: 'pic8.v', content: core }],
+        files: [{ name: 'pic8.v', content: core }, { name: 'uart_tx.v', content: utx }, { name: 'uart_rx.v', content: urx }],
         extra: [{ name: 'program.hex', content: programHex || '' }],
         top: 'pic8_top',
         cst,
@@ -366,10 +368,12 @@ ipcMain.handle('pic8:build', async (_e, { cst, programHex }) => {
 ipcMain.handle('pic8:sim', async (_e, { testbench, programHex }) => {
   try {
     const core = fs.readFileSync(path.join(__dirname, '..', 'cores', 'pic8.v'), 'utf8');
+    const utx = fs.readFileSync(path.join(__dirname, '..', 'cores', 'uart_tx.v'), 'utf8');
+    const urx = fs.readFileSync(path.join(__dirname, '..', 'cores', 'uart_rx.v'), 'utf8');
     const vcd = await toolchain.simulateFiles(
       {
         dir: buildDir(),
-        sources: [{ name: 'pic8.v', content: core }, { name: 'tb.v', content: testbench }],
+        sources: [{ name: 'pic8.v', content: core }, { name: 'uart_tx.v', content: utx }, { name: 'uart_rx.v', content: urx }, { name: 'tb.v', content: testbench }],
         extra: [{ name: 'program.hex', content: programHex || '' }],
         toolchainPath: config.toolchainPath,
       },
@@ -564,12 +568,22 @@ ipcMain.handle('firmware:load', async () => {
   } catch (err) { return { error: err.message }; }
 });
 
-ipcMain.handle('mcu:upload', async (_e, { device, programHex }) => {
+ipcMain.handle('mcu:upload', async (_e, { device, programHex, mcu, arm }) => {
   try {
-    await toolchain.uploadProgram({ device, programHex }, log);
+    await toolchain.uploadProgram({ device, programHex, mcu, arm }, log);
     return { ok: true };
   } catch (err) {
     log(`\n✗ Upload-Fehler: ${err.message}\n`);
+    return { ok: false, error: err.message };
+  }
+});
+
+// On-Chip-Debug: Einzelbefehl an den MCU-Monitor senden, optional Dump lesen.
+ipcMain.handle('mcu:debug', async (_e, { device, cmd, readLen }) => {
+  try {
+    const data = await toolchain.mcuDebug({ device, cmd, readLen });
+    return { ok: true, data };
+  } catch (err) {
     return { ok: false, error: err.message };
   }
 });

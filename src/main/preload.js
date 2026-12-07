@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld('api', {
   firmwareLoad: () => ipcRenderer.invoke('firmware:load'),
   appVersion: () => ipcRenderer.invoke('app:version'),
   uploadMcu: (payload) => ipcRenderer.invoke('mcu:upload', payload),
+  mcuDebug: (payload) => ipcRenderer.invoke('mcu:debug', payload),
   pickStorageFile: () => ipcRenderer.invoke('storage:pickFile'),
   storageUpload: (payload) => ipcRenderer.invoke('storage:upload', payload),
   onLog: (cb) => ipcRenderer.on('log', (_e, line) => cb(line)),

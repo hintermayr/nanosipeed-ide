@@ -568,7 +568,8 @@ $('#btn-pic16-sim').onclick = async () => {
 };
 
 // ---------------------------------------------------------------- PIC-Debugger (PIC8/PIC16)
-const dbg = { sim: null, lines: [], bp: new Set(), running: false, timer: null, bits: 8, hasIrq: false };
+const dbg = { sim: null, lines: [], bp: new Set(), running: false, timer: null, bits: 8, hasIrq: false,
+  mode: 'sim', mcu: 'pic8', map: null, boardState: null, boardHalted: false, boardBusy: false };
 
 function dbgCfg() {
   const mcu = ($('#dbg-mcu') && $('#dbg-mcu').value) || 'pic8';
@@ -599,7 +600,9 @@ function dbgRenderCode() {
 }
 
 function dbgHighlight() {
-  const cur = dbg.sim ? dbg.sim.line() : null;
+  const cur = dbg.mode === 'board'
+    ? (dbg.map && dbg.boardState ? dbg.map[dbg.boardState.pc] : null)
+    : (dbg.sim ? dbg.sim.line() : null);
   $$('#dbg-code .dbg-line').forEach((r) => r.classList.remove('cur'));
   if (cur) {
     const row = $(`#dbg-code .dbg-line[data-line="${cur}"]`);
@@ -608,8 +611,9 @@ function dbgHighlight() {
 }
 
 function dbgRenderState() {
-  if (!dbg.sim) return;
-  const s = dbg.sim.state;
+  const board = dbg.mode === 'board';
+  const s = board ? dbg.boardState : (dbg.sim && dbg.sim.state);
+  if (!s) return;
   const w = dbg.bits === 16 ? 4 : 2;
   const hx = (v, n) => '0x' + (v >>> 0).toString(16).toUpperCase().padStart(n, '0');
   $('#dbg-regs').innerHTML =
@@ -624,6 +628,14 @@ function dbgRenderState() {
           `<td class="k">${i + 1}</td><td class="v ${b ? 'nz' : ''}">${hx(b, w)}</td></tr>`;
   }
   $('#dbg-dmem').innerHTML = dm;
+  if (board) {
+    // LEDs/Taster sind am echten Board sichtbar/bedienbar – keine Nachbildung.
+    $('#dbg-io').innerHTML = '<div class="hint">LEDs &amp; Taster am Board (physisch). ' +
+      (dbg.boardHalted ? '● angehalten' : '▶ läuft') + '</div>';
+    $('#dbg-status').textContent = 'Board ' + dbg.mcu.toUpperCase() +
+      (dbg.boardHalted ? ' · angehalten' : ' · läuft');
+    return;
+  }
   let io = '<div class="dbg-leds">LEDs:';
   for (let i = 5; i >= 0; i--) io += `<span class="dbg-led ${(s.leds >> i) & 1 ? 'on' : ''}"></span>`;
   io += `</div><div class="dbg-btns">Taster:` +
@@ -638,28 +650,32 @@ function dbgRenderState() {
 }
 
 function dbgLoad() {
+  if (dbg.mode === 'board') return dbgBoardLoad();
   const c = dbgCfg();
   const src = $(c.srcId).value;
   const r = c.asm.assemble(src);
   if (!r.ok) { $('#dbg-status').textContent = '✗ ' + r.error; return; }
   dbgPause();
   dbg.lines = src.split(/\r?\n/);
-  dbg.bits = c.bits; dbg.hasIrq = c.hasIrq;
+  dbg.bits = c.bits; dbg.hasIrq = c.hasIrq; dbg.mcu = c.mcu;
   dbg.sim = c.sim.create();
   dbg.sim.load(r.prog, r.map);
   dbgRenderCode(); dbgHighlight(); dbgRenderState();
   $('#dbg-status').textContent = `${r.words} Befehle geladen (${c.mcu.toUpperCase()})`;
 }
 function dbgStep() {
+  if (dbg.mode === 'board') return dbgBoardStep();
   if (!dbg.sim) { dbgLoad(); return; }
   dbg.sim.step(); dbgHighlight(); dbgRenderState();
 }
 function dbgPause() {
+  if (dbg.mode === 'board') return dbgBoardPause();
   dbg.running = false;
   if (dbg.timer) { clearInterval(dbg.timer); dbg.timer = null; }
   dbgRenderState();
 }
 function dbgRun() {
+  if (dbg.mode === 'board') return dbgBoardRun();
   if (!dbg.sim) { dbgLoad(); if (!dbg.sim) return; }
   if (dbg.running) return;
   dbg.running = true;
@@ -673,15 +689,112 @@ function dbgRun() {
     dbgHighlight(); dbgRenderState();
   }, 16);
 }
+
+// ---- On-Chip-Debug (echte Hardware über UART) ----
+const DBG_CMD = { HALT: 0x01, RUN: 0x02, STEP: 0x03, DUMP: 0x04, LOAD: 0x05, RESET: 0x06 };
+function dbgDev() { return ($('#dbg-dev') && $('#dbg-dev').value.trim()) || '/dev/ttyUSB1'; }
+
+function dbgParseDump(b, bits) {
+  if (!b || b.length < (bits === 16 ? 37 : 20)) return null;
+  const dmem = [];
+  if (bits === 16) {
+    for (let i = 0; i < 16; i++) dmem.push((b[5 + i * 2] << 8) | b[6 + i * 2]);
+    return { W: (b[0] << 8) | b[1], pc: b[2], Z: b[3] & 1, C: (b[3] >> 1) & 1, sp: b[4], timer: 0, dmem, leds: 0, buttons: 0, gie: 0, t0ie: 0, t0if: 0, halted: dbg.boardHalted, steps: '—' };
+  }
+  for (let i = 0; i < 16; i++) dmem.push(b[4 + i]);
+  return { W: b[0], pc: b[1], Z: b[2] & 1, C: (b[2] >> 1) & 1, sp: b[3], timer: 0, dmem, leds: 0, buttons: 0, gie: 0, t0ie: 0, t0if: 0, halted: dbg.boardHalted, steps: '—' };
+}
+
+async function dbgBoardDump() {
+  const readLen = dbg.bits === 16 ? 37 : 20;
+  const res = await api.mcuDebug({ device: dbgDev(), cmd: DBG_CMD.DUMP, readLen });
+  if (!res.ok) { $('#dbg-status').textContent = '✗ ' + res.error; return false; }
+  const st = dbgParseDump(res.data, dbg.bits);
+  if (!st) { $('#dbg-status').textContent = `✗ Dump unvollständig (${res.data ? res.data.length : 0} Byte)`; return false; }
+  dbg.boardState = st;
+  dbgHighlight(); dbgRenderState();
+  return true;
+}
+
+async function dbgBoardLoad() {
+  if (dbg.boardBusy) return;
+  const c = dbgCfg();
+  const src = $(c.srcId).value;
+  const r = c.asm.assemble(src);
+  if (!r.ok) { $('#dbg-status').textContent = '✗ ' + r.error; return; }
+  dbg.boardBusy = true;
+  try {
+    dbg.lines = src.split(/\r?\n/);
+    dbg.bits = c.bits; dbg.hasIrq = c.hasIrq; dbg.mcu = c.mcu; dbg.map = r.map;
+    dbgRenderCode();
+    $('#dbg-status').textContent = 'lade Programm aufs Board …';
+    const up = await api.uploadMcu({ device: dbgDev(), programHex: r.hex, mcu: c.mcu, arm: true });
+    if (!up.ok) { $('#dbg-status').textContent = '✗ Upload: ' + up.error; return; }
+    dbg.boardHalted = true;
+    await new Promise((res) => setTimeout(res, 300));
+    await dbgBoardDump();
+    $('#dbg-status').textContent = `Board ${c.mcu.toUpperCase()} · geladen, angehalten`;
+  } finally { dbg.boardBusy = false; }
+}
+
+async function dbgBoardCmd(cmd) {
+  const res = await api.mcuDebug({ device: dbgDev(), cmd });
+  if (!res.ok) $('#dbg-status').textContent = '✗ ' + res.error;
+  return res.ok;
+}
+
+async function dbgBoardStep() {
+  if (dbg.boardBusy) return;
+  dbg.boardBusy = true;
+  try {
+    if (!await dbgBoardCmd(DBG_CMD.STEP)) return;
+    dbg.boardHalted = true;
+    await dbgBoardDump();
+  } finally { dbg.boardBusy = false; }
+}
+
+async function dbgBoardRun() {
+  if (dbg.boardBusy) return;
+  dbg.boardBusy = true;
+  try {
+    if (!await dbgBoardCmd(DBG_CMD.RUN)) return;
+    dbg.boardHalted = false;
+    dbgRenderState();
+  } finally { dbg.boardBusy = false; }
+}
+
+async function dbgBoardPause() {
+  if (dbg.boardBusy) return;
+  dbg.boardBusy = true;
+  try {
+    if (!await dbgBoardCmd(DBG_CMD.HALT)) return;
+    dbg.boardHalted = true;
+    await dbgBoardDump();
+  } finally { dbg.boardBusy = false; }
+}
+
 if ($('#dbg-load')) {
   $('#dbg-load').onclick = dbgLoad;
   $('#dbg-step').onclick = dbgStep;
   $('#dbg-run').onclick = dbgRun;
   $('#dbg-pause').onclick = dbgPause;
-  if ($('#dbg-mcu')) $('#dbg-mcu').onchange = () => {
-    dbgPause(); dbg.sim = null; $('#dbg-code').innerHTML = '';
+  const dbgResetView = (msg) => {
+    dbg.sim = null; dbg.boardState = null; $('#dbg-code').innerHTML = '';
     $('#dbg-regs').innerHTML = ''; $('#dbg-dmem').innerHTML = ''; $('#dbg-io').innerHTML = '';
-    $('#dbg-status').textContent = 'MCU gewechselt – „Laden/Reset" klicken';
+    $('#dbg-status').textContent = msg;
+  };
+  if ($('#dbg-mcu')) $('#dbg-mcu').onchange = () => {
+    dbgPause(); dbgResetView('MCU gewechselt – „Laden/Reset" klicken');
+  };
+  if ($('#dbg-mode')) $('#dbg-mode').onchange = () => {
+    dbg.mode = $('#dbg-mode').value;
+    const board = dbg.mode === 'board';
+    if ($('#dbg-devwrap')) $('#dbg-devwrap').style.display = board ? '' : 'none';
+    if ($('#dbg-hint')) $('#dbg-hint').textContent = board
+      ? 'Board-Modus: Programm wird über UART geladen & der echte Chip Schritt für Schritt ausgeführt. Breakpoints nur im Simulator.'
+      : 'Klick auf eine Zeilennummer = Breakpoint. Taster unten umschaltbar.';
+    dbg.running = false; if (dbg.timer) { clearInterval(dbg.timer); dbg.timer = null; }
+    dbgResetView(board ? 'Board-Modus – „Laden/Reset" lädt das Programm auf den Chip' : 'Simulator – „Laden/Reset" klicken');
   };
 }
 

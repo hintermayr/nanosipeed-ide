@@ -464,24 +464,30 @@ function stopSerial() {
 // ---- UART-Bootloader: Programm hochladen ------------------------------------
 // Erwartet programHex (256 Wörter à 8 Hex-Ziffern). Sendet 0xA5,0x5A + 1024 Byte
 // (je Wort 4 Byte, MSB zuerst) über die serielle Schnittstelle an den Bootloader.
-function buildUploadBuffer(programHex) {
+// bytesPerWord: PIC16 = 4 (32-bit-Wörter), PIC8 = 2 (16-bit-Wörter). MSB zuerst.
+// arm: stellt dem Datenstrom den Debug-Befehl 0xB7,0x05 (LOAD) voran, der den
+//      Bootloader ohne Taster0 scharfschaltet und die CPU danach anhält.
+function buildUploadBuffer(programHex, bytesPerWord = 4, arm = false) {
   const words = String(programHex || '')
     .split(/\s+/)
     .filter(Boolean)
     .map((w) => parseInt(w, 16) >>> 0);
-  const bytes = [0xa5, 0x5a];
+  const bytes = [];
+  if (arm) bytes.push(0xb7, 0x05);
+  bytes.push(0xa5, 0x5a);
   for (let i = 0; i < 256; i++) {
     const w = i < words.length ? words[i] : 0;
-    bytes.push((w >>> 24) & 0xff, (w >>> 16) & 0xff, (w >>> 8) & 0xff, w & 0xff);
+    for (let b = bytesPerWord - 1; b >= 0; b--) bytes.push((w >>> (b * 8)) & 0xff);
   }
   return Buffer.from(bytes);
 }
 
-function uploadProgram({ device, programHex }, log) {
+function uploadProgram({ device, programHex, mcu, arm }, log) {
   return new Promise((resolve, reject) => {
     if (!device) return reject(new Error('Keine serielle Schnittstelle gewählt.'));
-    const buf = buildUploadBuffer(programHex);
-    log && log(`Upload: ${buf.length} Byte an ${device} (115200 Baud)\n`);
+    const bpw = mcu === 'pic8' ? 2 : 4;
+    const buf = buildUploadBuffer(programHex, bpw, !!arm);
+    log && log(`Upload: ${buf.length} Byte an ${device} (115200 Baud, ${mcu || 'pic16'})\n`);
     // stty konfiguriert 8N1 roh ohne Flusskontrolle; cat schreibt den Datenstrom.
     const child = spawn('bash', [
       '-c',
@@ -496,6 +502,39 @@ function uploadProgram({ device, programHex }, log) {
     });
     child.stdin.write(buf);
     child.stdin.end();
+  });
+}
+
+// ---- On-Chip-Debug: 2-Byte-Befehl 0xB7,<cmd> senden, optional Antwort lesen -----
+// cmd: Byte (0x01 HALT .. 0x06 RESET). readLen: erwartete Antwortbytes (DUMP=20/37).
+// Öffnet den Port roh, liest den Rückkanal als Buffer und gibt die Bytes als Array
+// zurück. Pro Aufruf eine kurze Verbindung – der Chip hält seinen Zustand selbst.
+function mcuDebug({ device, cmd, readLen = 0, timeoutMs = 1500 }) {
+  return new Promise((resolve, reject) => {
+    if (!device) return reject(new Error('Keine serielle Schnittstelle gewählt.'));
+    const chunks = [];
+    let done = false;
+    const finish = (err) => {
+      if (done) return; done = true;
+      try { child.kill('SIGTERM'); } catch (e) { /* egal */ }
+      if (err) reject(err);
+      else resolve(Array.from(Buffer.concat(chunks)).slice(0, readLen || undefined));
+    };
+    // Leser zuerst starten, dann Befehl schreiben, damit keine Antwortbytes verloren gehen.
+    const script =
+      `stty -F ${device} 115200 cs8 -cstopb -parenb -crtscts raw -echo -ixon -ixoff\n` +
+      `cat ${device} & RXPID=$!\n` +
+      `printf '\\xB7\\x${cmd.toString(16).padStart(2, '0')}' > ${device}\n` +
+      `sleep ${Math.max(0.1, timeoutMs / 1000)}\n` +
+      `kill $RXPID 2>/dev/null`;
+    const child = spawn('bash', ['-c', script]);
+    child.stdout.on('data', (d) => {
+      chunks.push(d);
+      if (readLen && Buffer.concat(chunks).length >= readLen) finish(null);
+    });
+    child.on('error', (e) => finish(e));
+    child.on('close', () => finish(null));
+    setTimeout(() => finish(null), timeoutMs + 500);
   });
 }
 
@@ -618,6 +657,6 @@ function storageUpload({ device, baud, filePath, data, waitReady, timeoutMs, mod
 
 module.exports = {
   detect, detectRiscv, build, buildFirmware, flash, runScript, simulate, simulateFiles, detectBoard,
-  listSerial, startSerial, stopSerial, writeSerial, uploadProgram, storageUpload, analyze,
+  listSerial, startSerial, stopSerial, writeSerial, uploadProgram, mcuDebug, storageUpload, analyze,
   DEVICE, FAMILY, BOARD, TOOLS, SIM_TOOLS,
 };

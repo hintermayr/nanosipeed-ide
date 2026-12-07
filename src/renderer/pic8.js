@@ -110,6 +110,11 @@ function cst() {
   C.push('IO_PORT "btn[0]" IO_TYPE=LVCMOS33;');
   C.push('IO_LOC  "btn[1]" 87;');
   C.push('IO_PORT "btn[1]" IO_TYPE=LVCMOS33;');
+  // UART für On-Chip-Debug + Programm-Laden (Pin 69 TX, 70 RX)
+  C.push('IO_LOC  "uart" 69;');
+  C.push('IO_PORT "uart" IO_TYPE=LVCMOS33;');
+  C.push('IO_LOC  "uartrx" 70;');
+  C.push('IO_PORT "uartrx" IO_TYPE=LVCMOS33 PULL_MODE=UP;');
   return C.join('\n') + '\n';
 }
 
@@ -120,8 +125,8 @@ function testbench(cycles) {
     'module tb;',
     '  reg clk27 = 0;',
     "  reg [1:0] btn = 2'b11;",
-    '  wire [5:0] led;',
-    '  pic8_top dut (.clk27(clk27), .led(led), .btn(btn));',
+    '  wire [5:0] led; wire uart;',
+    '  pic8_top dut (.clk27(clk27), .led(led), .btn(btn), .uart(uart), .uartrx(1\'b1));',
     '  always #18.5 clk27 = ~clk27;',
     '  initial begin',
     '    $dumpfile("sim.vcd");',

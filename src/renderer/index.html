@@ -277,11 +277,20 @@
                   <option value="pic16">PIC16</option>
                 </select>
               </label>
-              <button id="dbg-load" class="accent" title="Assembler aus dem gewählten MCU-Tab laden">⟲ Laden/Reset</button>
+              <label>Modus
+                <select id="dbg-mode">
+                  <option value="sim">Simulator</option>
+                  <option value="board">Board (Hardware)</option>
+                </select>
+              </label>
+              <label id="dbg-devwrap" style="display:none">Port
+                <input id="dbg-dev" type="text" value="/dev/ttyUSB1" size="12" />
+              </label>
+              <button id="dbg-load" class="accent" title="Programm laden/zurücksetzen">⟲ Laden/Reset</button>
               <button id="dbg-step" title="Einzelschritt">⏭ Schritt</button>
               <button id="dbg-run" title="Laufen bis Breakpoint/HALT">▶ Laufen</button>
               <button id="dbg-pause" title="Anhalten">⏸ Pause</button>
-              <span class="hint">Klick auf eine Zeilennummer = Breakpoint. Taster unten umschaltbar.</span>
+              <span id="dbg-hint" class="hint">Klick auf eine Zeilennummer = Breakpoint. Taster unten umschaltbar.</span>
               <span id="dbg-status" class="hint"></span>
             </div>
             <div id="dbg-split">
