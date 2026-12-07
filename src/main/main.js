@@ -31,6 +31,11 @@ function buildDir() {
   return path.join(app.getPath('userData'), 'build');
 }
 
+// Linux-Baukasten (eigener RV32IMA-Kern) im Repo – Quelle der Build-/Deploy-Skripte.
+function linuxDir() {
+  return path.join(app.getAppPath(), 'linux-baukasten', '04-eigener-mmu-kern');
+}
+
 function createWindow() {
   const b = config.bounds || {};
   mainWindow = new BrowserWindow({
@@ -411,6 +416,64 @@ ipcMain.handle('prog:detect', async () => {
   try {
     const found = await toolchain.detectBoard({ toolchainPath: config.toolchainPath }, log);
     return { ok: found };
+  } catch (err) {
+    log(`\n✗ Fehler: ${err.message}\n`);
+    return { ok: false, error: err.message };
+  }
+});
+
+// --- Linux-Baukasten: Kernel bauen, Bitstream bauen, flashen, kartenfrei deployen ---
+ipcMain.handle('linux:buildKernel', async () => {
+  try {
+    const dir = path.join(linuxDir(), 'linux');
+    await toolchain.runScript(
+      { script: path.join(dir, 'build-kernel.sh'), cwd: dir, toolchainPath: config.toolchainPath },
+      log
+    );
+    return { ok: true };
+  } catch (err) {
+    log(`\n✗ Fehler: ${err.message}\n`);
+    return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.handle('linux:buildBitstream', async () => {
+  try {
+    const dir = linuxDir();
+    await toolchain.runScript(
+      { script: path.join(dir, 'build_sd_linux.sh'), cwd: dir, toolchainPath: config.toolchainPath },
+      log
+    );
+    return { ok: true };
+  } catch (err) {
+    log(`\n✗ Fehler: ${err.message}\n`);
+    return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.handle('linux:flash', async (_e, { mode }) => {
+  try {
+    const fsFile = path.join(linuxDir(), 'sd_linux.fs');
+    await toolchain.flash({ fsFile, mode, toolchainPath: config.toolchainPath }, log);
+    return { ok: true };
+  } catch (err) {
+    log(`\n✗ Fehler: ${err.message}\n`);
+    return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.handle('linux:deploy', async (_e, { port }) => {
+  try {
+    const dir = path.join(linuxDir(), 'linux');
+    // deploy.sh [image] [port]; Port nur mit explizitem Image-Arg ueberschreibbar.
+    const args = (port && port.trim())
+      ? ['linux-6.6.52/arch/riscv/boot/Image', port.trim()]
+      : [];
+    await toolchain.runScript(
+      { script: path.join(dir, 'deploy.sh'), args, cwd: dir, toolchainPath: config.toolchainPath },
+      log
+    );
+    return { ok: true };
   } catch (err) {
     log(`\n✗ Fehler: ${err.message}\n`);
     return { ok: false, error: err.message };

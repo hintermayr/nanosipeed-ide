@@ -62,6 +62,7 @@
           <button data-tab="macros">Eigene Makros</button>
           <button data-tab="sim">Simulator / Debugger</button>
           <button data-tab="riscv">RISC-V</button>
+          <button data-tab="linux">Linux</button>
           <button data-tab="mcu">MCU (PIC8)</button>
           <button data-tab="mcu16">MCU16 (CAN)</button>
           <button data-tab="pdbg">PIC-Debugger</button>
@@ -258,6 +259,24 @@
               <button id="btn-prog-rom">⬇ SPI-Flash (dauerhaft)</button>
               <button id="btn-open-build">📁 Build-Ordner öffnen</button></div>
             <p class="hint">openFPGALoader -b tangnano20k. SRAM ist bis zum Ausschalten aktiv; SPI-Flash bleibt nach dem Neustart erhalten.</p>
+          </div>
+
+          <div class="tabpane" data-pane="linux">
+            <h2 style="margin:4px 0 2px">Linux – eigener RV32IMA-Kern</h2>
+            <p class="hint">Baut &amp; deployt das selbstgebaute Linux aus <code>linux-baukasten/04-eigener-mmu-kern</code>. Lange Vorgänge (Kernel, Bitstream, Deploy) streamen live in die <b>Konsole</b>.</p>
+            <div class="row">
+              <button id="btn-linux-kernel" class="accent">① Kernel bauen (Image)</button>
+              <button id="btn-linux-bitstream">② Linux-Bitstream bauen (sd_linux.fs)</button>
+            </div>
+            <div class="row">
+              <button id="btn-linux-flash-sram" class="accent">⚡ Bitstream → SRAM (flüchtig)</button>
+              <button id="btn-linux-flash-rom">⬇ Bitstream → SPI-Flash (dauerhaft)</button>
+            </div>
+            <div class="row">
+              <label>Serieller Port <input id="linux-port" value="/dev/ttyUSB1" style="width:130px"></label>
+              <button id="btn-linux-deploy" class="accent">③ Kartenfrei deployen (Image → Board, Warm-Reboot)</button>
+            </div>
+            <p class="hint"><b>Erstes Mal:</b> ① Kernel bauen → ② Bitstream bauen → „Bitstream → SPI-Flash" → microSD (FAT32) mit <code>IMAGE</code>+<code>BOARD.DTB</code> ins Board → Reset. <b>Danach</b> genügt: ① Kernel bauen → ③ Kartenfrei deployen (die Karte bleibt im Board, Warm-Reboot aktiviert das neue Image, ~19&nbsp;KiB/s). Der Kernel-Baum (linux-6.6.52, ~1,6&nbsp;GB) wird beim ersten „Kernel bauen" geladen.</p>
           </div>
 
           <div class="tabpane" data-pane="serial">

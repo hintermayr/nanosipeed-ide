@@ -676,6 +676,26 @@ $('#btn-open-build').onclick = () => { if (api.openBuildFolder) api.openBuildFol
 $('#btn-prog-sram').onclick = () => doFlash('sram');
 $('#btn-prog-rom').onclick = () => doFlash('flash');
 
+// ---------------------------------------------------------------- Linux
+if ($('#btn-linux-kernel')) {
+  const linuxRun = async (label, fn, okMsg) => {
+    showTab('console');
+    logLine(`\n──────── ${label} ────────\n`);
+    const r = await fn();
+    logLine(r && r.ok ? `\n✓ ${okMsg}\n` : `\n✗ Fehlgeschlagen: ${(r && r.error) || 'unbekannt'}\n`);
+  };
+  $('#btn-linux-kernel').onclick = () =>
+    linuxRun('Linux-Kernel bauen (Image)', () => api.linuxBuildKernel(), 'Kernel-Image gebaut.');
+  $('#btn-linux-bitstream').onclick = () =>
+    linuxRun('Linux-Bitstream bauen (sd_linux.fs)', () => api.linuxBuildBitstream(), 'sd_linux.fs gebaut.');
+  $('#btn-linux-flash-sram').onclick = () =>
+    linuxRun('Linux-Bitstream → SRAM', () => api.linuxFlash({ mode: 'sram' }), 'Board programmiert (SRAM).');
+  $('#btn-linux-flash-rom').onclick = () =>
+    linuxRun('Linux-Bitstream → SPI-Flash', () => api.linuxFlash({ mode: 'flash' }), 'Board programmiert (SPI-Flash).');
+  $('#btn-linux-deploy').onclick = () =>
+    linuxRun('Kartenfrei deployen (Image → Board)', () => api.linuxDeploy({ port: $('#linux-port').value }), 'Deploy fertig, Board bootet das neue Image.');
+}
+
 // ---------------------------------------------------------------- Seriell-Monitor
 const serialOut = $('#serial-out');
 async function refreshSerial() {

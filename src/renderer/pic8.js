@@ -1,4 +1,9 @@
 'use strict';
+// In eine IIFE gekapselt: klassische <script> teilen sich EINEN globalen
+// lexikalischen Scope -> top-level `const` (OPCODES/EXAMPLES/assemble/...) kollidierten
+// mit pic16.js/project.js ("already declared") und liessen die ganze Datei scheitern,
+// wodurch window.Pic8 fehlte und app.js danach abbrach. Lokal gekapselt, Export per window.
+(function () {
 /*
  * PIC8 – Assembler + Hilfsgeneratoren für den 8-Bit-Mikrocontroller.
  * Instruktionswort: [15:8]=Opcode, [7:0]=Operand. Muss zu src/cores/pic8.v passen.
@@ -219,3 +224,4 @@ off:    CLRW               ; LEDs aus
 ];
 
 window.Pic8 = { OPCODES, assemble, cst, testbench, EXAMPLES };
+})();

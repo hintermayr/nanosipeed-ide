@@ -260,6 +260,28 @@ async function analyze({ dir, files, extra = [], top = 'top', cst, toolchainPath
 }
 
 /**
+ * Führt ein Shell-Skript (bash) im angegebenen Arbeitsverzeichnis aus und streamt
+ * die Ausgabe live ins Log. Für den Linux-Baukasten (build-kernel.sh,
+ * build_sd_linux.sh, deploy.sh). Setzt TC = Verzeichnis mit yosys/openFPGALoader
+ * aus dem konfigurierten Toolchain-Pfad, damit die Skripte ihre Werkzeuge finden
+ * (sie nutzen intern $TC/yosys usw.; ohne Angabe greift ihr Default ~/oss-cad-suite/bin).
+ */
+async function runScript({ script, args = [], cwd, toolchainPath }, log) {
+  if (!fs.existsSync(script)) {
+    throw new Error(`Skript nicht gefunden: ${script}`);
+  }
+  const env = buildEnv(toolchainPath);
+  if (toolchainPath) {
+    env.TC = fs.existsSync(path.join(toolchainPath, 'bin', 'yosys'))
+      ? path.join(toolchainPath, 'bin')
+      : toolchainPath;
+  }
+  const code = await run('bash', [script, ...args], { cwd, env }, log);
+  if (code !== 0) throw new Error(`${path.basename(script)} endete mit Code ${code}`);
+  return true;
+}
+
+/**
  * Flash with openFPGALoader. mode 'sram' = volatile (bis zum Ausschalten),
  * mode 'flash' = dauerhaft im SPI-Flash.
  */
@@ -582,7 +604,7 @@ function storageUpload({ device, baud, filePath, data, waitReady, timeoutMs, mod
 }
 
 module.exports = {
-  detect, detectRiscv, build, buildFirmware, flash, simulate, simulateFiles, detectBoard,
+  detect, detectRiscv, build, buildFirmware, flash, runScript, simulate, simulateFiles, detectBoard,
   listSerial, startSerial, stopSerial, uploadProgram, storageUpload, analyze,
   DEVICE, FAMILY, BOARD, TOOLS, SIM_TOOLS,
 };

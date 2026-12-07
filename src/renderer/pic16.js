@@ -1,4 +1,8 @@
 'use strict';
+// In eine IIFE gekapselt (siehe pic8.js): vermeidet Kollision der top-level `const`
+// (OPCODES/EXAMPLES/assemble/...) mit pic8.js/project.js im gemeinsamen Script-Scope,
+// die sonst window.Pic16 fehlen liess und app.js abstuerzen liess.
+(function () {
 /*
  * PIC16 – Assembler + Hilfsgeneratoren für den 16-Bit-Mikrocontroller.
  * Instruktionswort (32 bit): [31:24]=Opcode, [15:0]=Operand (16-bit Literal/Adresse).
@@ -407,3 +411,4 @@ d:      DECF  1
 ];
 
 window.Pic16 = { OPCODES, assemble, cst, testbench, EXAMPLES };
+})();
