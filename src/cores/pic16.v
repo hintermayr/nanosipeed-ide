@@ -58,7 +58,9 @@ module pic16_top #(parameter DIVISOR = 234) (   // 27 MHz / 234 ≈ 115200 Baud 
     // ---- Debug-Protokoll (2-Byte-Rahmen 0xB7,<cmd> über uartrx) ----
     localparam [7:0] ATTN  = 8'hB7;
     localparam [7:0] C_HALT=8'h01, C_RUN=8'h02, C_STEP=8'h03,
-                     C_DUMP=8'h04, C_LOAD=8'h05, C_RESET=8'h06;
+                     C_DUMP=8'h04, C_LOAD=8'h05, C_RESET=8'h06,
+                     C_BPCLR=8'h07, C_BPSET=8'h08;   // Breakpoints löschen / setzen (+Adr-Byte)
+    localparam BPN = 8;          // Anzahl Hardware-Breakpoints
 
     localparam [7:0] GPIO_OUT=8'h10, GPIO_IN=8'h11, TMR=8'h12, UART_TX=8'h13,
         UART_ST=8'h14, UART_RX=8'h15, UART_RST=8'h16, INTCON=8'h17,
@@ -147,15 +149,30 @@ module pic16_top #(parameter DIVISOR = 234) (   // 27 MHz / 234 ≈ 115200 Baud 
     localparam [5:0] DUMP_LAST = 6'd36;
     localparam T_IDLE=2'd0, T_START=2'd1, T_BUSY=2'd2, T_DRAIN=2'd3;
     reg  [1:0] txst = T_IDLE;
-    // CPU läuft, wenn nicht im Bootloader-Reset und (frei laufend ODER mitten im
-    // Befehl ODER Einzelschritt angefordert).
-    wire       run_en = !cpu_rst && (!halted || (state != 1'b0) || step_pulse);
-    // Dump-Byte-Auswahl: W(hi,lo), PC, STATUS{Cf,Zf}, SP, dmem[0..15] (je hi,lo) = 37 Byte
+
+    // ---- Hardware-Breakpoints ----
+    reg  [7:0] bp_addr [0:BPN-1];       // Breakpoint-Adressen
+    reg [BPN-1:0] bp_en = 0;            // gültig-Bits
+    reg  [2:0] bp_wr = 0;               // Schreibindex fürs nächste C_BPSET
+    reg        dbg_bparg = 1'b0;        // nächstes Byte = Breakpoint-Adresse
+    reg        resumed = 1'b0;          // nach RUN ersten Befehl nicht sofort breaken
+    wire [BPN-1:0] bp_m;
+    genvar gi;
+    generate for (gi = 0; gi < BPN; gi = gi + 1)
+        assign bp_m[gi] = bp_en[gi] && (bp_addr[gi] == pc);
+    endgenerate
+    wire bp_hit  = |bp_m;
+    wire bp_fire = !cpu_rst && !halted && (state == 1'b0) && !resumed && bp_hit;
+
+    // CPU läuft, wenn nicht im Bootloader-Reset, kein Breakpoint zündet und (frei
+    // laufend ODER mitten im Befehl ODER Einzelschritt angefordert).
+    wire       run_en = !cpu_rst && !bp_fire && (!halted || (state != 1'b0) || step_pulse);
+    // Dump-Byte-Auswahl: W(hi,lo), PC, STATUS{halted,Cf,Zf}, SP, dmem[0..15] (je hi,lo) = 37 Byte
     wire [4:0] dcell = (didx - 6'd5) >> 1;
     wire [7:0] dbyte = (didx == 6'd0) ? W[15:8]
                      : (didx == 6'd1) ? W[7:0]
                      : (didx == 6'd2) ? pc
-                     : (didx == 6'd3) ? {6'b0, Cf, Zf}
+                     : (didx == 6'd3) ? {5'b0, halted, Cf, Zf}
                      : (didx == 6'd4) ? {5'b0, sp}
                      : (didx[0])      ? dmem[dcell][15:8] : dmem[dcell][7:0];
 
@@ -274,19 +291,23 @@ module pic16_top #(parameter DIVISOR = 234) (   // 27 MHz / 234 ≈ 115200 Baud 
             pc <= 8'd0; state <= 1'b0; sp <= 3'd0; W <= 16'd0; Zf <= 1'b0; Cf <= 1'b0;
             leds_r <= 6'd0; gie <= 1'b0; t0ie <= 1'b0; t0if <= 1'b0;
             irq_per <= 16'd0; pwm_duty <= 8'd0; uart_rnew <= 1'b0; rx_newframe <= 1'b0;
+            resumed <= 1'b0;
         end else begin
+        // --- Breakpoint erreicht: CPU anhalten (PC steht auf dem BP-Befehl) ---
+        if (bp_fire) halted <= 1'b1;
         if (reset_req) begin
             reset_req <= 1'b0;
             pc <= 8'd0; state <= 1'b0; sp <= 3'd0; W <= 16'd0; Zf <= 1'b0; Cf <= 1'b0;
-            gie <= 1'b0; t0ie <= 1'b0; t0if <= 1'b0;
+            gie <= 1'b0; t0ie <= 1'b0; t0if <= 1'b0; resumed <= 1'b0;
         end else if (run_en) begin
         case (state)
         1'b0:
             if (gie && t0ie && t0if) begin
                 // Interrupt annehmen: Rücksprung sichern, zum ISR-Vektor, GIE aus
                 stackmem[sp] <= pc; sp <= sp + 3'd1; pc <= ISR_VECTOR; gie <= 1'b0;
+                resumed <= 1'b0;
             end else begin
-                ir <= pmem[pc]; state <= 1'b1;
+                ir <= pmem[pc]; state <= 1'b1; resumed <= 1'b0;
             end
         1'b1: begin
             state <= 1'b0;
@@ -336,13 +357,20 @@ module pic16_top #(parameter DIVISOR = 234) (   // 27 MHz / 234 ≈ 115200 Baud 
                 dbg_esc <= 1'b0;
                 case (uart_rx_w)
                     C_HALT:  halted <= 1'b1;
-                    C_RUN:   halted <= 1'b0;
+                    C_RUN:   begin halted <= 1'b0; resumed <= 1'b1; end
                     C_STEP:  if (halted) step_pulse <= 1'b1;
                     C_DUMP:  dump_req <= 1'b1;
                     C_LOAD:  begin dbg_load <= 1'b1; halted <= 1'b1; end
                     C_RESET: begin reset_req <= 1'b1; halted <= 1'b1; end
+                    C_BPCLR: begin bp_en <= {BPN{1'b0}}; bp_wr <= 3'd0; end
+                    C_BPSET: dbg_bparg <= 1'b1;   // nächstes Byte = Adresse
                     default: ;
                 endcase
+            end else if (dbg_bparg) begin
+                dbg_bparg <= 1'b0;
+                bp_addr[bp_wr] <= uart_rx_w;
+                bp_en[bp_wr]   <= 1'b1;
+                bp_wr <= bp_wr + 3'd1;
             end else if (uart_rx_w == ATTN) begin
                 dbg_esc <= 1'b1;
             end else begin

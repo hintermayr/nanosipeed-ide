@@ -577,12 +577,37 @@ $('#btn-pic16-sim').onclick = async () => {
 
 // ---------------------------------------------------------------- PIC-Debugger (PIC8/PIC16)
 const dbg = { sim: null, lines: [], bp: new Set(), running: false, timer: null, bits: 8, hasIrq: false,
-  mode: 'sim', mcu: 'pic8', map: null, boardState: null, boardHalted: false, boardBusy: false };
+  mode: 'sim', mcu: 'pic8', map: null, lineToAddr: null, boardState: null, boardHalted: false,
+  boardBusy: false, boardPoll: null };
 
 function dbgCfg() {
   const mcu = ($('#dbg-mcu') && $('#dbg-mcu').value) || 'pic8';
   if (mcu === 'pic16') return { mcu, asm: Pic16, sim: Pic16Sim, srcId: '#pic16-src', bits: 16, hasIrq: true };
   return { mcu, asm: Pic8, sim: Pic8Sim, srcId: '#pic8-src', bits: 8, hasIrq: false };
+}
+
+// Liefert Quelltext + Assemblat je nach Quellauswahl (Assembler-Editor oder
+// kompilierter C-Code für die gewählte MCU). { ok, src, r } oder { ok:false, error }.
+function dbgResolveSource(c) {
+  let src;
+  if (dbgSrcMode() === 'c') {
+    if (!window.Pcc || !$('#cc-src')) return { ok: false, error: 'C-Compiler nicht verfügbar' };
+    const cc = Pcc.compile($('#cc-src').value, { bits: c.bits });
+    if (!cc.ok) return { ok: false, error: 'C: ' + cc.error };
+    src = cc.asm;
+  } else {
+    src = $(c.srcId).value;
+  }
+  const r = c.asm.assemble(src);
+  if (!r.ok) return { ok: false, error: r.error };
+  return { ok: true, src, r };
+}
+
+// Aus der Adress->Zeile-Map (map[addr]=zeile) die Umkehrung bauen (zeile->adr).
+function dbgBuildLineMap(map) {
+  const l2a = {};
+  if (map) map.forEach((line, addr) => { if (l2a[line] == null) l2a[line] = addr; });
+  return l2a;
 }
 
 function dbgRenderCode() {
@@ -660,16 +685,16 @@ function dbgRenderState() {
 function dbgLoad() {
   if (dbg.mode === 'board') return dbgBoardLoad();
   const c = dbgCfg();
-  const src = $(c.srcId).value;
-  const r = c.asm.assemble(src);
-  if (!r.ok) { $('#dbg-status').textContent = '✗ ' + r.error; return; }
+  const rs = dbgResolveSource(c);
+  if (!rs.ok) { $('#dbg-status').textContent = '✗ ' + rs.error; return; }
   dbgPause();
-  dbg.lines = src.split(/\r?\n/);
+  dbg.lines = rs.src.split(/\r?\n/);
   dbg.bits = c.bits; dbg.hasIrq = c.hasIrq; dbg.mcu = c.mcu;
+  dbg.map = rs.r.map; dbg.lineToAddr = dbgBuildLineMap(rs.r.map);
   dbg.sim = c.sim.create();
-  dbg.sim.load(r.prog, r.map);
+  dbg.sim.load(rs.r.prog, rs.r.map);
   dbgRenderCode(); dbgHighlight(); dbgRenderState();
-  $('#dbg-status').textContent = `${r.words} Befehle geladen (${c.mcu.toUpperCase()})`;
+  $('#dbg-status').textContent = `${rs.r.words} Befehle geladen (${c.mcu.toUpperCase()}${dbgSrcMode() === 'c' ? ' · aus C' : ''})`;
 }
 function dbgStep() {
   if (dbg.mode === 'board') return dbgBoardStep();
@@ -699,18 +724,22 @@ function dbgRun() {
 }
 
 // ---- On-Chip-Debug (echte Hardware über UART) ----
-const DBG_CMD = { HALT: 0x01, RUN: 0x02, STEP: 0x03, DUMP: 0x04, LOAD: 0x05, RESET: 0x06 };
+const DBG_CMD = { HALT: 0x01, RUN: 0x02, STEP: 0x03, DUMP: 0x04, LOAD: 0x05, RESET: 0x06, BPCLR: 0x07, BPSET: 0x08 };
 function dbgDev() { return ($('#dbg-dev') && $('#dbg-dev').value.trim()) || '/dev/ttyUSB1'; }
+function dbgSrcMode() { return ($('#dbg-src') && $('#dbg-src').value) || 'asm'; }
 
+// STATUS-Byte: Bit0=Z, Bit1=C, Bit2=halted (vom Core gemeldet).
 function dbgParseDump(b, bits) {
   if (!b || b.length < (bits === 16 ? 37 : 20)) return null;
   const dmem = [];
   if (bits === 16) {
     for (let i = 0; i < 16; i++) dmem.push((b[5 + i * 2] << 8) | b[6 + i * 2]);
-    return { W: (b[0] << 8) | b[1], pc: b[2], Z: b[3] & 1, C: (b[3] >> 1) & 1, sp: b[4], timer: 0, dmem, leds: 0, buttons: 0, gie: 0, t0ie: 0, t0if: 0, halted: dbg.boardHalted, steps: '—' };
+    const st = b[3];
+    return { W: (b[0] << 8) | b[1], pc: b[2], Z: st & 1, C: (st >> 1) & 1, sp: b[4], timer: 0, dmem, leds: 0, buttons: 0, gie: 0, t0ie: 0, t0if: 0, halted: !!(st & 4), steps: '—' };
   }
   for (let i = 0; i < 16; i++) dmem.push(b[4 + i]);
-  return { W: b[0], pc: b[1], Z: b[2] & 1, C: (b[2] >> 1) & 1, sp: b[3], timer: 0, dmem, leds: 0, buttons: 0, gie: 0, t0ie: 0, t0if: 0, halted: dbg.boardHalted, steps: '—' };
+  const st = b[2];
+  return { W: b[0], pc: b[1], Z: st & 1, C: (st >> 1) & 1, sp: b[3], timer: 0, dmem, leds: 0, buttons: 0, gie: 0, t0ie: 0, t0if: 0, halted: !!(st & 4), steps: '—' };
 }
 
 async function dbgBoardDump() {
@@ -720,28 +749,30 @@ async function dbgBoardDump() {
   const st = dbgParseDump(res.data, dbg.bits);
   if (!st) { $('#dbg-status').textContent = `✗ Dump unvollständig (${res.data ? res.data.length : 0} Byte)`; return false; }
   dbg.boardState = st;
+  dbg.boardHalted = st.halted;   // Halt-Zustand kommt jetzt direkt vom Core
   dbgHighlight(); dbgRenderState();
   return true;
 }
 
 async function dbgBoardLoad() {
   if (dbg.boardBusy) return;
+  dbgStopPoll();
   const c = dbgCfg();
-  const src = $(c.srcId).value;
-  const r = c.asm.assemble(src);
-  if (!r.ok) { $('#dbg-status').textContent = '✗ ' + r.error; return; }
+  const rs = dbgResolveSource(c);
+  if (!rs.ok) { $('#dbg-status').textContent = '✗ ' + rs.error; return; }
   dbg.boardBusy = true;
   try {
-    dbg.lines = src.split(/\r?\n/);
-    dbg.bits = c.bits; dbg.hasIrq = c.hasIrq; dbg.mcu = c.mcu; dbg.map = r.map;
+    dbg.lines = rs.src.split(/\r?\n/);
+    dbg.bits = c.bits; dbg.hasIrq = c.hasIrq; dbg.mcu = c.mcu;
+    dbg.map = rs.r.map; dbg.lineToAddr = dbgBuildLineMap(rs.r.map);
     dbgRenderCode();
     $('#dbg-status').textContent = 'lade Programm aufs Board …';
-    const up = await api.uploadMcu({ device: dbgDev(), programHex: r.hex, mcu: c.mcu, arm: true });
+    const up = await api.uploadMcu({ device: dbgDev(), programHex: rs.r.hex, mcu: c.mcu, arm: true });
     if (!up.ok) { $('#dbg-status').textContent = '✗ Upload: ' + up.error; return; }
     dbg.boardHalted = true;
     await new Promise((res) => setTimeout(res, 300));
     await dbgBoardDump();
-    $('#dbg-status').textContent = `Board ${c.mcu.toUpperCase()} · geladen, angehalten`;
+    $('#dbg-status').textContent = `Board ${c.mcu.toUpperCase()} · geladen, angehalten${dbgSrcMode() === 'c' ? ' · aus C' : ''}`;
   } finally { dbg.boardBusy = false; }
 }
 
@@ -752,6 +783,7 @@ async function dbgBoardCmd(cmd) {
 }
 
 async function dbgBoardStep() {
+  await dbgEndPoll();
   if (dbg.boardBusy) return;
   dbg.boardBusy = true;
   try {
@@ -762,16 +794,32 @@ async function dbgBoardStep() {
 }
 
 async function dbgBoardRun() {
+  await dbgEndPoll();
   if (dbg.boardBusy) return;
   dbg.boardBusy = true;
   try {
+    // Breakpoints in die Hardware laden: alle löschen, dann die gesetzten (max. 8).
+    await api.mcuDebug({ device: dbgDev(), cmd: DBG_CMD.BPCLR });
+    const addrs = [];
+    dbg.bp.forEach((line) => {
+      const a = dbg.lineToAddr ? dbg.lineToAddr[line] : null;
+      if (a != null && addrs.indexOf(a) < 0) addrs.push(a);
+    });
+    for (const a of addrs.slice(0, 8)) {
+      await api.mcuDebug({ device: dbgDev(), cmd: DBG_CMD.BPSET, arg: a });
+    }
     if (!await dbgBoardCmd(DBG_CMD.RUN)) return;
     dbg.boardHalted = false;
     dbgRenderState();
+    $('#dbg-status').textContent = `Board ${dbg.mcu.toUpperCase()} · läuft` +
+      (addrs.length ? ` · ${addrs.length} Breakpoint(s)` : '');
   } finally { dbg.boardBusy = false; }
+  // Mit Breakpoints: zyklisch pollen, bis der Core selbst anhält.
+  if (dbg.bp.size > 0) dbgStartPoll();
 }
 
 async function dbgBoardPause() {
+  await dbgEndPoll();
   if (dbg.boardBusy) return;
   dbg.boardBusy = true;
   try {
@@ -779,6 +827,41 @@ async function dbgBoardPause() {
     dbg.boardHalted = true;
     await dbgBoardDump();
   } finally { dbg.boardBusy = false; }
+}
+
+// ---- Breakpoint-Polling im Board-Modus ----
+// Der Core hält bei PC==Breakpoint selbst an; der Host erkennt das über das
+// halted-Bit im DUMP. boardBusy dient als gemeinsame Sperre, damit nie zwei
+// cat-Leser gleichzeitig auf dem Port liegen.
+function dbgStartPoll() {
+  dbgStopPoll();
+  dbg.boardPoll = setInterval(async () => {
+    if (dbg.boardBusy) return;
+    dbg.boardBusy = true;
+    try {
+      const readLen = dbg.bits === 16 ? 37 : 20;
+      const res = await api.mcuDebug({ device: dbgDev(), cmd: DBG_CMD.DUMP, readLen, timeoutMs: 400 });
+      if (res.ok) {
+        const st = dbgParseDump(res.data, dbg.bits);
+        if (st) {
+          dbg.boardState = st; dbg.boardHalted = st.halted;
+          dbgHighlight(); dbgRenderState();
+          if (st.halted) {
+            dbgStopPoll();
+            $('#dbg-status').textContent = `Board ${dbg.mcu.toUpperCase()} · Breakpoint erreicht (PC ${st.pc})`;
+          }
+        }
+      }
+    } finally { dbg.boardBusy = false; }
+  }, 300);
+}
+function dbgStopPoll() {
+  if (dbg.boardPoll) { clearInterval(dbg.boardPoll); dbg.boardPoll = null; }
+}
+// Polling beenden und auf einen evtl. laufenden Poll-Dump warten (Port freigeben).
+async function dbgEndPoll() {
+  dbgStopPoll();
+  for (let i = 0; i < 12 && dbg.boardBusy; i++) await new Promise((r) => setTimeout(r, 40));
 }
 
 if ($('#dbg-load')) {
@@ -792,14 +875,19 @@ if ($('#dbg-load')) {
     $('#dbg-status').textContent = msg;
   };
   if ($('#dbg-mcu')) $('#dbg-mcu').onchange = () => {
-    dbgPause(); dbgResetView('MCU gewechselt – „Laden/Reset" klicken');
+    dbgStopPoll(); dbgPause(); dbgResetView('MCU gewechselt – „Laden/Reset" klicken');
+  };
+  if ($('#dbg-src')) $('#dbg-src').onchange = () => {
+    dbgStopPoll(); dbgPause();
+    dbgResetView((dbgSrcMode() === 'c' ? 'C-Code' : 'Assembler') + ' gewählt – „Laden/Reset" klicken');
   };
   if ($('#dbg-mode')) $('#dbg-mode').onchange = () => {
+    dbgStopPoll();
     dbg.mode = $('#dbg-mode').value;
     const board = dbg.mode === 'board';
     if ($('#dbg-devwrap')) $('#dbg-devwrap').style.display = board ? '' : 'none';
     if ($('#dbg-hint')) $('#dbg-hint').textContent = board
-      ? 'Board-Modus: Programm wird über UART geladen & der echte Chip Schritt für Schritt ausgeführt. Breakpoints nur im Simulator.'
+      ? 'Board-Modus: Programm per UART laden, echter Chip Schritt für Schritt. Breakpoints (Klick auf Zeilennummer) werden in die Hardware geladen – „Laufen" hält am Breakpoint an.'
       : 'Klick auf eine Zeilennummer = Breakpoint. Taster unten umschaltbar.';
     dbg.running = false; if (dbg.timer) { clearInterval(dbg.timer); dbg.timer = null; }
     dbgResetView(board ? 'Board-Modus – „Laden/Reset" lädt das Programm auf den Chip' : 'Simulator – „Laden/Reset" klicken');

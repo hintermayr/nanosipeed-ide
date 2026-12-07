@@ -579,9 +579,9 @@ ipcMain.handle('mcu:upload', async (_e, { device, programHex, mcu, arm }) => {
 });
 
 // On-Chip-Debug: Einzelbefehl an den MCU-Monitor senden, optional Dump lesen.
-ipcMain.handle('mcu:debug', async (_e, { device, cmd, readLen }) => {
+ipcMain.handle('mcu:debug', async (_e, { device, cmd, arg, readLen }) => {
   try {
-    const data = await toolchain.mcuDebug({ device, cmd, readLen });
+    const data = await toolchain.mcuDebug({ device, cmd, arg, readLen });
     return { ok: true, data };
   } catch (err) {
     return { ok: false, error: err.message };

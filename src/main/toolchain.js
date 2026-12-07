@@ -509,7 +509,7 @@ function uploadProgram({ device, programHex, mcu, arm }, log) {
 // cmd: Byte (0x01 HALT .. 0x06 RESET). readLen: erwartete Antwortbytes (DUMP=20/37).
 // Öffnet den Port roh, liest den Rückkanal als Buffer und gibt die Bytes als Array
 // zurück. Pro Aufruf eine kurze Verbindung – der Chip hält seinen Zustand selbst.
-function mcuDebug({ device, cmd, readLen = 0, timeoutMs = 1500 }) {
+function mcuDebug({ device, cmd, arg = null, readLen = 0, timeoutMs = 1500 }) {
   return new Promise((resolve, reject) => {
     if (!device) return reject(new Error('Keine serielle Schnittstelle gewählt.'));
     const chunks = [];
@@ -529,7 +529,9 @@ function mcuDebug({ device, cmd, readLen = 0, timeoutMs = 1500 }) {
       `trap 'kill $RXPID 2>/dev/null' EXIT TERM INT\n` +
       `stty -F ${device} 115200 cs8 -cstopb -parenb -crtscts raw -echo -ixon -ixoff\n` +
       `cat ${device} & RXPID=$!\n` +
-      `printf '\\xB7\\x${cmd.toString(16).padStart(2, '0')}' > ${device}\n` +
+      `printf '\\xB7\\x${cmd.toString(16).padStart(2, '0')}` +
+        (arg != null ? `\\x${(arg & 0xff).toString(16).padStart(2, '0')}` : '') +
+        `' > ${device}\n` +
       `sleep ${Math.max(0.1, timeoutMs / 1000)}\n` +
       `kill $RXPID 2>/dev/null`;
     // detached:true -> eigene Prozessgruppe, damit process.kill(-pid) beide cats trifft.

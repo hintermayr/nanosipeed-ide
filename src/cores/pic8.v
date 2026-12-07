@@ -10,8 +10,11 @@
 //                    ohne Neusynthese/Flashen.
 //   Debug-Monitor:   Befehle als 2-Byte-Rahmen 0xB7,<cmd> vom Host:
 //                    0x01 HALT  0x02 RUN  0x03 STEP (ein Befehl)  0x04 DUMP
-//                    0x05 LOAD (Bootloader scharf + anhalten)  0x06 RESET.
-//                    DUMP sendet 20 Byte: W, PC, STATUS{Cf,Zf}, SP, dann dmem[0..15].
+//                    0x05 LOAD (Bootloader scharf + anhalten)  0x06 RESET
+//                    0x07 BPCLR (alle Breakpoints löschen)  0x08 BPSET,<adr>.
+//                    DUMP sendet 20 Byte: W, PC, STATUS{halted,Cf,Zf}, SP, dmem[0..15].
+//                    Breakpoints: bis zu 8 PC-Adressen; RUN hält automatisch an,
+//                    wenn der PC eine davon erreicht (STATUS-Bit 2 = halted).
 `default_nettype none
 
 module pic8_top #(parameter DIVISOR = 234) (   // 27 MHz / 234 ≈ 115200 Baud
@@ -35,7 +38,9 @@ module pic8_top #(parameter DIVISOR = 234) (   // 27 MHz / 234 ≈ 115200 Baud
     // ---- Debug-Protokoll ----
     localparam [7:0] ATTN  = 8'hB7;
     localparam [7:0] C_HALT=8'h01, C_RUN=8'h02, C_STEP=8'h03,
-                     C_DUMP=8'h04, C_LOAD=8'h05, C_RESET=8'h06;
+                     C_DUMP=8'h04, C_LOAD=8'h05, C_RESET=8'h06,
+                     C_BPCLR=8'h07, C_BPSET=8'h08;   // Breakpoints löschen / setzen (+Adr-Byte)
+    localparam BPN = 8;          // Anzahl Hardware-Breakpoints
 
     // ---- Speicher (RAM, per $readmemh vorbelegt, per Bootloader überschreibbar) ----
     reg [15:0] rom [0:255];
@@ -76,6 +81,23 @@ module pic8_top #(parameter DIVISOR = 234) (   // 27 MHz / 234 ≈ 115200 Baud
     reg        reset_req = 1'b0; // Puls -> CPU-Register nullen
     reg        dump_req = 1'b0;
 
+    // ---- Hardware-Breakpoints ----
+    reg  [7:0] bp_addr [0:BPN-1];       // Breakpoint-Adressen
+    reg [BPN-1:0] bp_en = 0;            // gültig-Bits
+    reg  [2:0] bp_wr = 0;               // Schreibindex fürs nächste C_BPSET
+    reg        dbg_bparg = 1'b0;        // nächstes Byte = Breakpoint-Adresse
+    reg        resumed = 1'b0;          // nach RUN ersten Befehl nicht sofort breaken
+    // PC trifft einen aktiven Breakpoint?
+    wire [BPN-1:0] bp_m;
+    genvar gi;
+    generate for (gi = 0; gi < BPN; gi = gi + 1)
+        assign bp_m[gi] = bp_en[gi] && (bp_addr[gi] == pc);
+    endgenerate
+    wire bp_hit  = |bp_m;
+    // Beim Befehlsanfang (FETCH) anhalten – bevor der Breakpoint-Befehl läuft.
+    // (cpu_rst wird separat in run_en und im Reset-Zweig berücksichtigt.)
+    wire bp_fire = !halted && (state == 1'b0) && !resumed && bp_hit;
+
     // ---- Bootloader ----
     localparam BRUN=2'd0, BWAIT=2'd1, BRECV=2'd2;
     localparam [27:0] BABORT_LIMIT = 28'd135000000;   // ~5 s @27 MHz
@@ -113,14 +135,14 @@ module pic8_top #(parameter DIVISOR = 234) (   // 27 MHz / 234 ≈ 115200 Baud
 
     // CPU läuft, wenn nicht im Bootloader-Reset und (frei laufend ODER mitten im
     // Befehl ODER ein Einzelschritt angefordert wurde).
-    wire run_en = !cpu_rst && (!halted || (state != 1'b0) || step_pulse);
+    wire run_en = !cpu_rst && !bp_fire && (!halted || (state != 1'b0) || step_pulse);
 
     // ---- Dump-Byte-Auswahl (20 Byte) ----
     localparam [4:0] DUMP_LAST = 5'd19;
     reg  [4:0] didx = 0;
     wire [7:0] dbyte = (didx == 5'd0) ? W
                      : (didx == 5'd1) ? pc
-                     : (didx == 5'd2) ? {6'b0, Cf, Zf}
+                     : (didx == 5'd2) ? {5'b0, halted, Cf, Zf}
                      : (didx == 5'd3) ? {5'b0, sp}
                      : dmem[didx - 5'd4];
     localparam T_IDLE=2'd0, T_START=2'd1, T_BUSY=2'd2, T_DRAIN=2'd3;
@@ -135,17 +157,20 @@ module pic8_top #(parameter DIVISOR = 234) (   // 27 MHz / 234 ≈ 115200 Baud
 
         if (cpu_rst) begin
             pc <= 8'd0; state <= 1'b0; sp <= 3'd0; W <= 8'd0;
-            Zf <= 1'b0; Cf <= 1'b0; leds_r <= 6'd0;
+            Zf <= 1'b0; Cf <= 1'b0; leds_r <= 6'd0; resumed <= 1'b0;
         end else begin
+            // --- Breakpoint erreicht: CPU anhalten (PC steht auf dem BP-Befehl) ---
+            if (bp_fire) halted <= 1'b1;
             // --- CPU-Reset auf Befehl ---
             if (reset_req) begin
                 reset_req <= 1'b0;
-                pc <= 8'd0; state <= 1'b0; sp <= 3'd0; W <= 8'd0; Zf <= 1'b0; Cf <= 1'b0;
+                pc <= 8'd0; state <= 1'b0; sp <= 3'd0; W <= 8'd0; Zf <= 1'b0; Cf <= 1'b0; resumed <= 1'b0;
             end else if (run_en) begin
                 case (state)
                 1'b0: begin                       // FETCH
                     ir <= rom[pc];
                     state <= 1'b1;
+                    resumed <= 1'b0;              // ab jetzt greifen Breakpoints wieder
                 end
                 1'b1: begin                       // EXEC
                     state <= 1'b0;
@@ -191,13 +216,20 @@ module pic8_top #(parameter DIVISOR = 234) (   // 27 MHz / 234 ≈ 115200 Baud
                     dbg_esc <= 1'b0;
                     case (urx_data)
                         C_HALT:  halted <= 1'b1;
-                        C_RUN:   halted <= 1'b0;
+                        C_RUN:   begin halted <= 1'b0; resumed <= 1'b1; end
                         C_STEP:  if (halted) step_pulse <= 1'b1;
                         C_DUMP:  dump_req <= 1'b1;
                         C_LOAD:  begin dbg_load <= 1'b1; halted <= 1'b1; end
                         C_RESET: begin reset_req <= 1'b1; halted <= 1'b1; end
+                        C_BPCLR: begin bp_en <= {BPN{1'b0}}; bp_wr <= 3'd0; end
+                        C_BPSET: dbg_bparg <= 1'b1;   // nächstes Byte = Adresse
                         default: ;
                     endcase
+                end else if (dbg_bparg) begin
+                    dbg_bparg <= 1'b0;
+                    bp_addr[bp_wr] <= urx_data;
+                    bp_en[bp_wr]   <= 1'b1;
+                    bp_wr <= bp_wr + 3'd1;            // läuft bei BPN=8 sauber um
                 end else if (urx_data == ATTN) begin
                     dbg_esc <= 1'b1;
                 end
