@@ -488,7 +488,11 @@ $('#btn-pic8-build').onclick = async () => {
   showTab('console');
   logLine('\n──────── PIC8 bauen ────────\n');
   const res = await api.buildPic8({ cst: Pic8.cst(), programHex: hex });
-  if (res.ok) logLine('\nBitstream fertig. Jetzt „Flash (SRAM)“ oder „In Flash“.\n');
+  if (res.ok) logLine(
+    '\n✓ Bitstream fertig (PIC8-Core inkl. Debug-Monitor + Bootloader).\n'
+    + 'Jetzt OBEN in der Kopfzeile flashen:  ⚡ Flash (SRAM) (flüchtig)  oder  ⬇ In Flash (dauerhaft).\n'
+    + 'Den Core musst du nur EINMAL flashen. Danach das Programm im Tab „PIC-Debugger“ (Modus „Board“)\n'
+    + 'per „Laden“ über UART aufspielen und Schritt für Schritt debuggen – ohne erneutes Flashen.\n');
   else logLine(`\nPIC8-Build fehlgeschlagen: ${res.error}\n`);
 };
 $('#btn-pic8-sim').onclick = async () => {
@@ -547,7 +551,11 @@ $('#btn-pic16-build').onclick = async () => {
   showTab('console');
   logLine('\n──────── PIC16 bauen ────────\n');
   const res = await api.buildPic16({ cst: Pic16.cst(), programHex: hex });
-  if (res.ok) logLine('\nBitstream fertig. Jetzt „Flash (SRAM)“ oder „In Flash“.\n');
+  if (res.ok) logLine(
+    '\n✓ Bitstream fertig (PIC16-Core inkl. Debug-Monitor + Bootloader).\n'
+    + 'Jetzt OBEN in der Kopfzeile flashen:  ⚡ Flash (SRAM) (flüchtig)  oder  ⬇ In Flash (dauerhaft).\n'
+    + 'Den Core musst du nur EINMAL flashen. Danach das Programm per „UART laden“ (Taster 0) oder\n'
+    + 'im Tab „PIC-Debugger“ (Modus „Board“) über „Laden“ aufspielen – ohne erneutes Flashen.\n');
   else logLine(`\nPIC16-Build fehlgeschlagen: ${res.error}\n`);
 };
 $('#btn-pic16-sim').onclick = async () => {
