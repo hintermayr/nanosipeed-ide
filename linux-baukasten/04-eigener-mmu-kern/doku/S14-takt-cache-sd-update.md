@@ -370,8 +370,34 @@ Testbench (200 005 Zufallsfälle gegen `a/b` und `a%b`) und am Board.
 
 > ⚠️ **Nur wenige MHz pro Umbau.** Der Gewinn war real, aber klein: Viele Pfade
 > clustern bei ~66–69 MHz. Jedes Retiming hebt nur den gerade längsten Pfad; der
-> nächste (Multiplizierer, MMU) wartet schon dahinter. Der Weg über 48 MHz hinaus
-> ist ein langer Stapellauf kleiner Schritte, kein einzelner Hebel.
+> nächste wartet schon dahinter. Der Weg über 48 MHz hinaus ist ein langer
+> Stapellauf kleiner Schritte, kein einzelner Hebel.
+
+### Welcher Pfad kommt als Nächstes? Erst messen, dann bauen
+
+Die naheliegende Vermutung für den nächstlängsten Pfad war der **Multiplizierer** –
+immerhin drei parallele 32×32-Produkte (MUL/MULH/MULHSU/MULHU), kombinatorisch bis
+in den Registerfile-Writeback. Also umgebaut: die drei Multiplizierer durch *einen*
+gemeinsamen 33×33-signed-Multiplizierer ersetzt (vorzeichen- bzw. null-erweiterte
+Operanden decken alle vier Varianten ab) und das Produkt zusätzlich über einen
+Extra-Takt registriert (MUL wird so zum Zwei-Takt-Befehl).
+
+**Das Ergebnis war lehrreich – und ernüchternd:** Der geroutete Fmax *stieg nicht*
+(65,5 statt 68,6 MHz, der Unterschied ist Placement-Rauschen), dafür erschienen neue
+Hold-Verletzungen und MUL kostete einen Takt mehr. Der Blick in den
+nextpnr-Critical-Path-Report verriet, warum: Der längste Pfad läuft gar nicht durch
+den Multiplizierer, sondern durch die **32-Bit-Addier-/Subtrahier-Carry-Kette der
+Haupt-ALU** (`x_rs1 + opnd_b` bzw. `x_rs1 - x_rs2`) – vom Registerfile-Lesen durch
+die Ripple-Carry-Addition. Der Multiplizierer taucht im kritischen Pfad überhaupt
+nicht auf. Der Umbau wurde folgerichtig wieder verworfen.
+
+> 💡 **Lehre: Den kritischen Pfad liest man aus dem Report, man rät ihn nicht.** Der
+> „offensichtliche“ Verdächtige (der breite Multiplizierer) war unschuldig; der
+> wahre Engpass war die schmale, aber *lange* Carry-Kette des Addierers. Der nächste
+> echte Schritt über 48 MHz hinaus hieße also: die **Haupt-ALU pipelinen** – und die
+> sitzt mitten in der Einzeltakt-Schleife (ihr Ergebnis speist Sprung, Writeback und
+> Speicheradresse im selben Takt), ein deutlich invasiverer Eingriff als der
+> Dividierer.
 
 ### Das Ergebnis – die neue ehrliche Grenze
 

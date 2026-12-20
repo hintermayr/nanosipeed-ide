@@ -194,7 +194,7 @@ _MAMMUT_PHOTO_URI = None
 def mammut_photo_uri():
     global _MAMMUT_PHOTO_URI
     if _MAMMUT_PHOTO_URI is None:
-        p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mammut-titel.png")
+        p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mammut_bw.png")
         with open(p, "rb") as f:
             _MAMMUT_PHOTO_URI = "data:image/png;base64," + base64.b64encode(f.read()).decode("ascii")
     return _MAMMUT_PHOTO_URI
