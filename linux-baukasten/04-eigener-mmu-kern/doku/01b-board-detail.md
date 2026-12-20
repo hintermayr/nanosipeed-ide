@@ -16,30 +16,27 @@ programmiert.
 
 ## 1b.2 Der Blockschaltplan
 
-```
-                       ┌──────────────────── Tang Nano 20K ────────────────────┐
-                       │                                                        │
-   USB-C ──► 5V ──► [Regler 3V3/1V2] ──► Versorgung aller Bausteine            │
-     │                                                                          │
-     └──► [BL616 Debug-MCU] ──┬── JTAG ──────────► FPGA (Konfiguration)         │
-          (USB-Bridge)        └── UART ──────────► FPGA Pin 69/70 (Konsole)     │
-                                                                                │
-   27-MHz-Oszillator ─────────────────────────────► FPGA Pin 4 (clk27)         │
-                                                                                │
-   ┌──────────────── GW2AR-18C (im Gehäuse) ───────────────┐                   │
-   │   ┌───────────┐          ┌──────────────┐             │                   │
-   │   │  FPGA-    │◄────────►│  8 MB SDRAM   │  (magische  │                   │
-   │   │  Logik    │  O_sdram │  2M × 32 Bit  │   Pins)     │                   │
-   │   └─────┬─────┘          └──────────────┘             │                   │
-   │         │ GPIO / dedizierte Pins                      │                   │
-   └─────────┼──────────────────────────────────────────────┘                 │
-             │                                                                  │
-   ┌─────────┼───────────┬──────────┬──────────┬──────────┬──────────┐        │
-   │ HDMI    │ 6 LEDs     │ 2 Tasten │ microSD  │ 2× 20-Pin│ RGB-LED  │        │
-   │ (TMDS)  │ (Pin15-20) │ (Reset/  │ (SPI/SD) │ Header   │ (WS2812) │        │
-   │         │            │  User)   │          │ (GPIO)   │          │        │
-   └─────────┴────────────┴──────────┴──────────┴──────────┴──────────┘        │
-                       └────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TB
+  USB["USB-C"] --> REG["Spannungsregler · 3V3 und 1V2"] --> PWR["Versorgung aller Bausteine"]
+  USB --> MCU["BL616 Debug-MCU · USB-Bridge"]
+  MCU -->|JTAG| CFG["FPGA-Konfiguration"]
+  MCU -->|UART| CON["Konsole · FPGA Pin 69 und 70"]
+  OSC["27-MHz-Oszillator"] -->|clk27| CLKPIN["FPGA Pin 4"]
+  subgraph PKG["GW2AR-18C · im Gehaeuse"]
+    FPGA["FPGA-Logik"] <-->|O_sdram| SDRAM["8 MB SDRAM · 2M x 32 Bit"]
+  end
+  CFG --> FPGA
+  CLKPIN --> FPGA
+  FPGA -->|GPIO und dedizierte Pins| PER
+  subgraph PER["Peripherie am Board"]
+    HDMI["HDMI · TMDS"]
+    LED["6 LEDs · Pin 15 bis 20"]
+    BTN["2 Tasten · Reset und User"]
+    SD["microSD · SPI und SD"]
+    HDR["2x 20-Pin Header · GPIO"]
+    RGB["RGB-LED · WS2812"]
+  end
 ```
 
 ## 1b.3 Das FPGA: GW2AR-18C

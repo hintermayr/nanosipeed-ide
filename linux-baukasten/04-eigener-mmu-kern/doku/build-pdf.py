@@ -221,7 +221,7 @@ def impressum_html(num):
     a = ACCENT[num]
     return (f'<section class="chapter impressum">'
             f'<h1>Impressum</h1>'
-            f'<p><strong>{html.escape(AUTHOR_NAME)}</strong> &bdquo;{html.escape(AUTHOR_ALIAS)}&ldquo;<br>'
+            f'<p><strong>{html.escape(AUTHOR_NAME)}</strong><br>'
             f'E-Mail: {html.escape(AUTHOR_MAIL)}</p>'
             f'<p>Band {num} der Reihe <em>&bdquo;Vom Transistor zum Linux &ndash; ein FPGA-Selbstbau&ldquo;</em>.</p>'
             f'<p>Dieses Buch dokumentiert einen vollständig selbst gebauten RISC-V-Prozessor '
