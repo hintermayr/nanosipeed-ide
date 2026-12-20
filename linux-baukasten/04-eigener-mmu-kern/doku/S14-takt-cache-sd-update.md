@@ -391,13 +391,26 @@ Haupt-ALU** (`x_rs1 + opnd_b` bzw. `x_rs1 - x_rs2`) – vom Registerfile-Lesen d
 die Ripple-Carry-Addition. Der Multiplizierer taucht im kritischen Pfad überhaupt
 nicht auf. Der Umbau wurde folgerichtig wieder verworfen.
 
-> 💡 **Lehre: Den kritischen Pfad liest man aus dem Report, man rät ihn nicht.** Der
-> „offensichtliche“ Verdächtige (der breite Multiplizierer) war unschuldig; der
-> wahre Engpass war die schmale, aber *lange* Carry-Kette des Addierers. Der nächste
-> echte Schritt über 48 MHz hinaus hieße also: die **Haupt-ALU pipelinen** – und die
-> sitzt mitten in der Einzeltakt-Schleife (ihr Ergebnis speist Sprung, Writeback und
-> Speicheradresse im selben Takt), ein deutlich invasiverer Eingriff als der
-> Dividierer.
+Also der nächste Versuch: die **Haupt-ALU pipelinen** – ihr Ergebnis in einem
+Extra-Takt (`S_ALU`) registrieren, damit der Writeback-Mux aus dem ALU-Pfad fällt.
+Auch das **half nicht, sondern schadete**: Fmax sank auf **61,4 MHz**, und jeder
+ALU-Befehl (die häufigsten überhaupt) kostete nun einen Takt mehr. Der Blick in den
+Report erklärt auch das: Der kritische Pfad ist ein *einziger* Register-zu-Register-
+Sprung **Registerfile-Lesen → Operanden-Mux → Addierer → Ergebnis-Register** – und
+er wird nicht von der Carry-Kette dominiert (nur ein paar Carry-Stufen tauchen auf),
+sondern vom **Routing zum Registerfile-Leseport und den Mux-LUT-Ebenen davor**. Ein
+Register *hinter* den Addierer zu hängen verkürzt diesen Sprung nicht, wenn der
+Engpass *davor* liegt. Beide Umbauten wurden verworfen.
+
+> 💡 **Zwei Lehren.** (1) **Den kritischen Pfad liest man aus dem Report, man rät ihn
+> nicht.** Der „offensichtliche“ Verdächtige (der breite Multiplizierer) war
+> unschuldig. (2) **Ausgangs-Registern hilft nur, wenn der Engpass *hinter* dem
+> Register liegt.** Hier sitzt er davor (Regfile-Lese-Routing + Mux-Ebenen), also
+> brachte das Pipelinen nichts. Der einzige echte Weg über 48 MHz hinaus wäre eine
+> **echte Pipeline** – getrennte Fetch-/Decode-/Execute-/Writeback-Stufen mit
+> registriertem Registerfile-Lesen und Forwarding-Logik. Das ist kein Retiming mehr,
+> sondern eine neue Mikroarchitektur (vgl. die 132-MHz-Diskussion): viel Arbeit,
+> Ausgang offen, mit spürbarem IPC-Risiko. 48 MHz bleibt der vernünftige Halt.
 
 ### Das Ergebnis – die neue ehrliche Grenze
 
