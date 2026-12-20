@@ -21,7 +21,7 @@
     cpus {
         #address-cells = <1>;
         #size-cells = <0>;
-        timebase-frequency = <36000000>;   // mtime zählt 1/Takt @ 36 MHz (Grenztest; MUSS = Systemtakt)
+        timebase-frequency = <48000000>;   // mtime tickt in der CPU-Domaene @ 48 MHz (MUSS = CPU-Takt)
 
         cpu0: cpu@0 {
             device_type = "cpu";
@@ -29,7 +29,7 @@
             reg = <0>;
             riscv,isa = "rv32ima";          // OHNE C! Kern kann keine Compressed-Befehle
             mmu-type = "riscv,sv32";
-            clock-frequency = <36000000>;
+            clock-frequency = <48000000>;
 
             cpu0_intc: interrupt-controller {
                 #interrupt-cells = <1>;

@@ -14,7 +14,10 @@ die nicht in der CPU-Logik liegt, sondern im SDRAM**. Dieses Kapitel reizt die
 Grenze systematisch aus, erklärt, warum sie dort steht, und baut dann zwei
 Werkzeuge, die direkt aus dem Experiment entstanden sind: ein **„Seriell → SD"-
 Update** (DTB/Kernel aktualisieren, ohne die Karte umzustecken) und einen **L1-
-Cache** (mehr Rechenleistung beim selben Takt).
+Cache** (mehr Rechenleistung beim selben Takt). Zum Schluss (S14.6) **umgehen wir
+die Wand sogar** – indem CPU und SDRAM getrennte Takte bekommen und eine CDC-Brücke
+dazwischen vermittelt; die CPU läuft dann mit **48 MHz** (+33 %), während das SDRAM
+bei bewährten 36 bleibt.
 
 ## S14.1 Drei Dinge, die „Maximaltakt" heißen
 
@@ -288,4 +291,105 @@ gezeigt.
   Leselatenz synchroner BRAMs war die Ursache.
 * Wer **über 36 MHz** hinaus will, muss das SDRAM-Timing selbst angehen
   (Abtastphase, CAS-Latenz) oder CPU und SDRAM in getrennte Taktdomänen legen –
-  eine lohnende, aber deutlich größere Baustelle.
+  eine lohnende, aber deutlich größere Baustelle. **Genau die gehen wir in S14.6
+  an – und landen bei 48 MHz CPU.**
+
+## S14.6 Die Wand umgehen: zwei Taktdomänen und eine CDC-Brücke
+
+Die ehrliche Grenze aus S14.5 lautete: Die CPU-Logik hätte Luft (Fmax ~66 MHz),
+nur das *gemeinsame* SDRAM hält bei 36. Die Konsequenz ist naheliegend, aber
+aufwendig: **Man gibt der CPU einen eigenen, schnellen Takt und lässt nur den
+SDRAM-Controller im langsamen 36-MHz-Takt laufen.** Dazwischen muss eine Brücke
+die Daten sauber über die Taktgrenze reichen – eine *Clock-Domain-Crossing*-Logik
+(CDC).
+
+### Der Plan – und zwei Hindernisse
+
+```text
+   clk_cpu (schnell, 48 MHz)          clk_mem (langsam, 36 MHz)
+ ┌───────────────────────────┐      ┌──────────────────────────┐
+ │  CPU + L1-Cache + MMIO     │      │  sdram32-Controller      │
+ │           │ c_* (req/rdy)  │      │        │ m_* (req/rdy)   │
+ │           ▼                │      │        ▼                 │
+ │      ┌─────────── cdc_sdram.v (asynchron) ───────────┐       │
+ │      │  Toggle-Handshake + Double-Flop-Synchronizer  │       │
+ └──────┴───────────────────────────────────────────────┴──────┘
+```
+
+Zwei Dinge standen im Weg:
+
+1. **Der GW2AR hat nur zwei rPLL-Sites.** Eine erzeugt bereits `clk_mem` (36 MHz)
+   samt phasenverschobenem `sdramclk` (CLKOUTP). Für einen *zweiten*, schnellen
+   CPU-Takt braucht man die zweite PLL – die aber war vom HDMI-Video-Takt belegt.
+   Lösung: Ein Parameter `USE_HDMI` schaltet `console_hdmi` samt Video-PLL per
+   `generate` ab und gibt die zweite Site frei:
+
+   ```verilog
+   generate if (USE_HDMI) begin : g_hdmi
+       console_hdmi u_hdmi (...);          // belegt die 2. PLL
+   end else begin : g_nohdmi
+       assign console_rdata = 32'd0;       // sauberer Tie-off
+       assign tmds_* = 1'b0; assign vid_lock = 1'b0;
+   end endgenerate
+   ```
+
+   Danach: PLL 1 → `clk_mem` 36 MHz, PLL 2 (`pll_cpu`) → `clk_cpu` 48 MHz
+   (`IDIV_SEL(8) FBDIV_SEL(15) ODIV_SEL(16)`, VCO 768 MHz, PFD 3 MHz).
+
+2. **Zwei Takte brauchen zwei Resets.** Erst wenn *beide* PLLs eingerastet sind
+   (`both_locked = pll_lock & pll_cpu_lock`), laufen zwei getrennte Power-on-Reset-
+   Zähler an – einer im `clk_mem`-Takt (`resetn_mem`), einer im `clk_cpu`-Takt
+   (`resetn`). So startet jede Domäne sauber mit ihrem eigenen synchronen Reset.
+
+### Die Brücke: ein Toggle-Handshake
+
+Ein voller asynchroner FIFO wäre Overkill – die CPU hat immer nur *eine* SDRAM-
+Transaktion offen (single-outstanding). Es genügt ein **Toggle-Handshake** mit
+Double-Flop-Synchronizern (`cdc_sdram.v`):
+
+* **CPU-Seite** (`clk_cpu`): rastet Adresse/Schreibdaten in Halte-Register, kippt
+  *ein* Request-Toggle-Bit `req_tgl`.
+* **MEM-Seite** (`clk_mem`): synchronisiert `req_tgl` über zwei Flipflops, fährt
+  *eine* `sdram32`-Transaktion, rastet die Lesedaten, kippt `ack_tgl`.
+* **CPU-Seite**: synchronisiert `ack_tgl`, gibt `c_ready` mit gültigem `c_rdata`
+  aus.
+
+Weil die Nutzdaten in Halte-Registern *stabil stehen*, während nur das eine
+Toggle-Bit die Grenze quert, ist kein Mehrbit-Wort je „halb“ übernommen – die
+klassische CDC-Falle ist umgangen.
+
+### Noch ein paar MHz aus dem Dividierer
+
+48 MHz lagen über dem gerouteten Fmax des Ausgangs-Designs (~66 MHz mit wenig
+Marge). Der kritischste Pfad war der **Radix-2-Dividierer**: eine 33-Bit-
+Ripple-Carry-Subtraktion pro Iteration. Sie wurde auf **zwei Phasen** aufgeteilt –
+untere 17 Bit in einem Takt, obere 16 Bit mit übernommenem Borrow im nächsten (64
+statt 32 Iterationen). Der kombinatorische Pfad halbiert sich; der Fmax stieg von
+**66 auf 68,6 MHz**. Verifiziert gegen das ursprüngliche Verhalten per iverilog-
+Testbench (200 005 Zufallsfälle gegen `a/b` und `a%b`) und am Board.
+
+> ⚠️ **Nur wenige MHz pro Umbau.** Der Gewinn war real, aber klein: Viele Pfade
+> clustern bei ~66–69 MHz. Jedes Retiming hebt nur den gerade längsten Pfad; der
+> nächste (Multiplizierer, MMU) wartet schon dahinter. Der Weg über 48 MHz hinaus
+> ist ein langer Stapellauf kleiner Schritte, kein einzelner Hebel.
+
+### Das Ergebnis – die neue ehrliche Grenze
+
+* **CPU 48 MHz / SDRAM 36 MHz** bootet reproduzierbar (3/3 im SRAM-Test *und*
+  dauerhaft aus dem Flash) bis zum antwortenden `nanosipeed login:` – korrekte
+  Prüfsumme `0x4CF65100`, keine Traps. Das sind **+33 % CPU-Takt** gegenüber dem
+  gemeinsamen 36-MHz-Design.
+* **54 MHz bleiben marginal** (Marge 68,6/54 ≈ 1,27, hing im Test) – 48 MHz ist
+  der sichere Deckel ohne weiteren Retiming-Stapellauf.
+* Die **DTB-Zeitbasis muss jetzt 48 MHz** sein (`mtime`/CLINT tickt in der CPU-
+  Domäne), die Konsole läuft bei `clk_cpu/27` = **1 777 778 Bd**. Beides stellt der
+  Serial→SD-Writer aus S14.3 ohne Kartenwechsel ein.
+* **Praxis-Falle beim Verifizieren:** Nach `openFPGALoader -r` (lädt aus dem Flash)
+  erst **~3 s setteln lassen**, dann die Konsole mitschneiden – sonst überlagert die
+  JTAG-Reset-Aktivität die Leitung und man liest lauter Garbage, obwohl der Boot in
+  Wahrheit sauber ist.
+
+> 🏁 **Die wirklich ehrliche Grenze.** Nicht die Gatter und nicht mehr das SDRAM
+> allein, sondern das **Zusammenspiel vieler fast gleich langer Pfade bei ~68 MHz**
+> deckelt den CPU-Takt. 48 MHz ist der Punkt, an dem der Aufwand pro gewonnenem MHz
+> steil ansteigt – ein guter Ort zum Innehalten.

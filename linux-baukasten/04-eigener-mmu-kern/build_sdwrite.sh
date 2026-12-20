@@ -40,7 +40,7 @@ sed -E 's/\.FCLKIN\("27"\), \.IDIV_SEL\([0-9]+\), \.FBDIV_SEL\([0-9]+\), \.ODIV_
 grep -q 'IDIV_SEL(0), .FBDIV_SEL(0), .ODIV_SEL(32)' "$TMPTOP" || { echo "ABBRUCH: PLL-Ersetzung fehlgeschlagen."; exit 1; }
 
 # SRC wie build_sd_linux.sh, nur das Top durch die 27-MHz-Kopie ersetzt.
-SRC="$TMPTOP soc_sdlinux_top.v uart2_mmio.v sd_mac.v rv32ima_mmu_core.v clint.v plic.v sdram32.v l1cache.v \
+SRC="$TMPTOP soc_sdlinux_top.v uart2_mmio.v sd_mac.v rv32ima_mmu_core.v clint.v plic.v sdram32.v l1cache.v cdc_sdram.v \
      console_hdmi.v eth_mac.v coproc_soc.v coproc.v rv32i_core.v \
      ws2812_mmio.v onewire_mmio.v quad_mmio.v irnec_mmio.v \
      ../../src/cores/uart_tx.v ../../src/cores/uart_rx.v ../../src/cores/sd_spi.v \

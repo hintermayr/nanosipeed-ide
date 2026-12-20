@@ -27,7 +27,7 @@ echo "== 0b/3  Co-Prozessor-Firmware (coproc_crt0.S + coproc_fw.c, SHA-256) baue
 python3 -I "$MK/bin2hex.py" coproc_fw.bin coproc_fw.hex >/dev/null
 echo "   Co-Prozessor-Firmware: $(wc -c < coproc_fw.bin) Bytes (muss < 8192 fuer ROM)"
 
-SRC="soc_sdram_sd_board.v soc_sdlinux_top.v uart2_mmio.v sd_mac.v rv32ima_mmu_core.v clint.v plic.v sdram32.v l1cache.v \
+SRC="soc_sdram_sd_board.v soc_sdlinux_top.v uart2_mmio.v sd_mac.v rv32ima_mmu_core.v clint.v plic.v sdram32.v l1cache.v cdc_sdram.v \
      console_hdmi.v eth_mac.v coproc_soc.v coproc.v rv32i_core.v \
      ws2812_mmio.v onewire_mmio.v quad_mmio.v irnec_mmio.v \
      ../../src/cores/uart_tx.v ../../src/cores/uart_rx.v ../../src/cores/sd_spi.v \
@@ -36,7 +36,7 @@ SRC="soc_sdram_sd_board.v soc_sdlinux_top.v uart2_mmio.v sd_mac.v rv32ima_mmu_co
 
 echo "== 1/3  Synthese =="
 "$TC/yosys" -q -p "read_verilog -sv $SRC; synth_gowin -top soc_sdram_sd_board -json sd_linux.json"
-echo "== 2/3  Place & Route (OHNE ioreg_in_iob, Timing-Ziel 45 MHz fuer 40,5-MHz-Takt) =="
+echo "== 2/3  Place & Route (OHNE ioreg_in_iob, Timing-Ziel 45 MHz fuer CPU-Takt) =="
 # nextpnr beendet sich mit Exit 1, sobald es HOLD-Verletzungen meldet. Beim Co-Prozessor
 # sind das FEHLALARME am Pfad raddr_r -> Scratch-/Ausgabepuffer-BRAM-Adresse: die FSM
 # schreibt diese Puffer nur im A_READ-Takt (scr_we/out_we), waehrend raddr_r schon einen

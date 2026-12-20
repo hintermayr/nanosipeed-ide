@@ -18,10 +18,16 @@ module soc_sdlinux_top #(
     parameter T_RCD = 2, parameter T_RP = 2, parameter CL = 2,
     parameter T_RFC = 4, parameter T_MRD = 2, parameter INIT_WAIT = 8,
     parameter REF_INTERVAL = 128,
+    // HDMI-Textkonsole optional: sie belegt die 2. rPLL (Video-Pixeltakt). Im
+    // Zwei-Takt-Betrieb (CPU- + SDRAM-PLL) sind beide rPLLs vergeben -> HDMI aus.
+    // Die Boot-/Linux-Konsole laeuft ohnehin ueber UART, nicht ueber HDMI.
+    parameter USE_HDMI = 1,
     parameter BRAM_INIT = "firmware.hex"
 ) (
-    input  wire        clk,
+    input  wire        clk,             // schnelle CPU-/Cache-/MMIO-Taktdomaene
     input  wire        resetn,
+    input  wire        clk_mem,         // langsame SDRAM-Taktdomaene (36 MHz, bewiesen)
+    input  wire        resetn_mem,      // Reset in der SDRAM-Taktdomaene
     input  wire        clk27,           // Referenz fuer den HDMI-Video-PLL
     output wire        uart_txd,
     input  wire        uart_rxd,
@@ -155,15 +161,24 @@ module soc_sdlinux_top #(
     // HDMI/DVI-Textkonsole + PS/2-Tastatur (@0x0200_8000). Die SBI-Firmware
     // spiegelt die Konsolenausgabe hierher und liest Tastendruecke hieraus.
     wire [31:0] console_rdata;
-    console_hdmi u_console (
-        .clk(clk), .resetn(resetn), .clk27(clk27),
-        .wen(is_console && sc_access && is_write), .ren(is_console && sc_access && !is_write),
-        .addr(mem_addr), .wdata(mem_wdata), .rdata(console_rdata),
-        .tmds_clk_p(tmds_clk_p), .tmds_clk_n(tmds_clk_n),
-        .tmds_d0_p(tmds_d0_p), .tmds_d0_n(tmds_d0_n),
-        .tmds_d1_p(tmds_d1_p), .tmds_d1_n(tmds_d1_n),
-        .tmds_d2_p(tmds_d2_p), .tmds_d2_n(tmds_d2_n),
-        .ps2_clk(ps2_clk), .ps2_data(ps2_data), .vid_lock(vid_lock));
+    generate if (USE_HDMI) begin : g_hdmi
+        console_hdmi u_console (
+            .clk(clk), .resetn(resetn), .clk27(clk27),
+            .wen(is_console && sc_access && is_write), .ren(is_console && sc_access && !is_write),
+            .addr(mem_addr), .wdata(mem_wdata), .rdata(console_rdata),
+            .tmds_clk_p(tmds_clk_p), .tmds_clk_n(tmds_clk_n),
+            .tmds_d0_p(tmds_d0_p), .tmds_d0_n(tmds_d0_n),
+            .tmds_d1_p(tmds_d1_p), .tmds_d1_n(tmds_d1_n),
+            .tmds_d2_p(tmds_d2_p), .tmds_d2_n(tmds_d2_n),
+            .ps2_clk(ps2_clk), .ps2_data(ps2_data), .vid_lock(vid_lock));
+    end else begin : g_nohdmi
+        // HDMI aus -> Video-PLL entfaellt (frei fuer die CPU-PLL). Ausgaenge tie-off.
+        assign console_rdata = 32'd0;
+        assign {tmds_clk_p,tmds_clk_n,tmds_d0_p,tmds_d0_n,
+                tmds_d1_p,tmds_d1_n,tmds_d2_p,tmds_d2_n} = 8'd0;
+        assign vid_lock = 1'b0;
+        assign ps2_clk = 1'bz; assign ps2_data = 1'bz;
+    end endgenerate
 
     // Ethernet-SPI-Master zum W5500 (DIV=4 -> SPI ~sysclk/8 ~5 MHz @40,5 MHz)
     wire [31:0] eth_rdata;
@@ -277,17 +292,33 @@ module soc_sdlinux_top #(
     end
     wire [31:0] sc_rdata_mux = sel_ram ? bram_do : sc_rdata;
 
-    // ================= 32-Bit-SDRAM =================
-    wire          sd_req, sd_we; wire [3:0] sd_wmask;
+    // ================= 32-Bit-SDRAM in eigener langsamer Taktdomaene =================
+    // Der Cache laeuft in der schnellen CPU-Domaene (clk), sdram32 in der langsamen,
+    // bewiesen-stabilen SDRAM-Domaene (clk_mem, 36 MHz). Dazwischen die CDC-Bruecke:
+    //   cache(clk) <-> u_cdc <-> sdram32(clk_mem).
+    // So klopft nur der langsame Teil ans SDRAM; der Kern darf hoeher takten, ohne das
+    // SDRAM-Read-Capture-Fenster zu verkuerzen.
+    wire          sd_req, sd_we; wire [3:0] sd_wmask;   // CPU-Domaene: Cache <-> CDC
     wire [AW-1:0] sd_waddr; wire [31:0] sd_wdata32;
     wire          sd_ready; wire [31:0] sd_rdata;
+    wire          m_req, m_we; wire [3:0] m_wmask;      // MEM-Domaene: CDC <-> sdram32
+    wire [AW-1:0] m_addr; wire [31:0] m_wdata;
+    wire          m_ready; wire [31:0] m_rdata;
+
+    cdc_sdram #(.AW(AW)) u_cdc (
+        .clk(clk), .resetn(resetn),
+        .c_req(sd_req), .c_we(sd_we), .c_wmask(sd_wmask), .c_addr(sd_waddr), .c_wdata(sd_wdata32),
+        .c_ready(sd_ready), .c_rdata(sd_rdata),
+        .mclk(clk_mem), .mresetn(resetn_mem),
+        .m_req(m_req), .m_we(m_we), .m_wmask(m_wmask), .m_addr(m_addr), .m_wdata(m_wdata),
+        .m_ready(m_ready), .m_rdata(m_rdata));
 
     sdram32 #(.ROWBITS(ROWBITS), .COLBITS(COLBITS), .BABITS(BABITS),
               .T_RCD(T_RCD), .T_RP(T_RP), .CL(CL), .T_RFC(T_RFC), .T_MRD(T_MRD),
               .INIT_WAIT(INIT_WAIT), .REF_INTERVAL(REF_INTERVAL)) u_sdram (
-        .clk(clk), .resetn(resetn),
-        .req(sd_req), .we(sd_we), .wmask(sd_wmask), .addr(sd_waddr), .wdata(sd_wdata32),
-        .ready(sd_ready), .rdata(sd_rdata),
+        .clk(clk_mem), .resetn(resetn_mem),
+        .req(m_req), .we(m_we), .wmask(m_wmask), .addr(m_addr), .wdata(m_wdata),
+        .ready(m_ready), .rdata(m_rdata),
         .sd_cke(sd_cke), .sd_cs_n(sd_cs_n), .sd_ras_n(sd_ras_n), .sd_cas_n(sd_cas_n),
         .sd_we_n(sd_we_n), .sd_ba(sd_ba), .sd_a(sd_a), .sd_dqm(sd_dqm), .sd_dq(sd_dq));
 

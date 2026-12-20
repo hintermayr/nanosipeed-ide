@@ -155,6 +155,14 @@ module rv32ima_mmu_core #(
 
     reg [32:0] dvd_rem; reg [31:0] dvd_quo,dvd_div; reg [5:0] dvd_cnt;
     reg dvd_neg_q,dvd_neg_r,dvd_is_rem; reg [4:0] dvd_rd; reg [32:0] r2; reg [31:0] q2;
+    // FMAX: Dividierer-Subtraktion ueber ZWEI Takte gesplittet (17-Bit-Low + 16-Bit-High
+    // mit durchgereichtem Borrow) -> halbe Carry-Kette pro Takt. DIV/REM: 64 statt 32 Takte.
+    reg        div_ph;          // 0 = Phase A (Low-Haelfte), 1 = Phase B (High-Haelfte)
+    reg [32:0] dA_r2;           // geschobener Rest, in Phase A gelatcht
+    reg [31:0] dA_q2;           // geschobener Quotient
+    reg [16:0] dA_dlo;          // Low-Haelften-Differenz (Bit[16:0])
+    reg        dA_bl;           // Borrow aus der Low-Haelfte
+    reg        dB_bh; reg [15:0] dB_dhi;   // Phase-B-Zwischenwerte (High-Haelfte, kombinatorisch)
     wire sg=(f3==3'b100)||(f3==3'b110);
     wire [31:0] ua=(sg&&x_rs1[31])?(~x_rs1+1'b1):x_rs1;
     wire [31:0] ub=(sg&&x_rs2[31])?(~x_rs2+1'b1):x_rs2;
@@ -424,7 +432,7 @@ module rv32ima_mmu_core #(
                     end else begin
                         dvd_rem<=33'd0; dvd_quo<=ua; dvd_div<=ub; dvd_cnt<=6'd32;
                         dvd_neg_q<=sg&&(x_rs1[31]^x_rs2[31]); dvd_neg_r<=sg&&x_rs1[31];
-                        dvd_is_rem<=f3[1]; dvd_rd<=rd; state<=S_DIV;
+                        dvd_is_rem<=f3[1]; dvd_rd<=rd; div_ph<=1'b0; state<=S_DIV;
                     end
                 end else if (trap_req) apply_trap;
                 else if (do_mret) begin
@@ -506,9 +514,21 @@ module rv32ima_mmu_core #(
             end
             S_DIV: begin
                 if (dvd_cnt!=6'd0) begin
-                    r2={dvd_rem[31:0],dvd_quo[31]}; q2={dvd_quo[30:0],1'b0};
-                    if (r2>={1'b0,dvd_div}) begin r2=r2-{1'b0,dvd_div}; q2[0]=1'b1; end
-                    dvd_rem<=r2; dvd_quo<=q2; dvd_cnt<=dvd_cnt-6'd1;
+                    if (!div_ph) begin
+                        // Phase A: Rest/Quotient schieben, Low-Haelfte (17 Bit) subtrahieren.
+                        r2={dvd_rem[31:0],dvd_quo[31]}; q2={dvd_quo[30:0],1'b0};
+                        dA_r2<=r2; dA_q2<=q2;
+                        {dA_bl,dA_dlo} <= {1'b0,r2[16:0]} - {1'b0,dvd_div[16:0]};  // 18-Bit-Subtraktion
+                        div_ph<=1'b1;
+                    end else begin
+                        // Phase B: High-Haelfte (16 Bit) mit Borrow-in; dB_bh=1 -> r2<dvd_div.
+                        // B = {1'b0,dvd_div} -> High-Haelfte B[32:17] = {1'b0,dvd_div[31:17]}.
+                        {dB_bh,dB_dhi} = {1'b0,dA_r2[32:17]} - {1'b0,dvd_div[31:17]} - {16'd0,dA_bl};
+                        q2 = dA_q2;
+                        if (!dB_bh) begin q2[0]=1'b1; dvd_rem<={dB_dhi,dA_dlo}; end
+                        else                          dvd_rem<=dA_r2;
+                        dvd_quo<=q2; dvd_cnt<=dvd_cnt-6'd1; div_ph<=1'b0;
+                    end
                 end else begin
                     if (dvd_rd!=5'd0) begin
                         if (dvd_is_rem) regs[dvd_rd]<=dvd_neg_r?(~dvd_rem[31:0]+1'b1):dvd_rem[31:0];
