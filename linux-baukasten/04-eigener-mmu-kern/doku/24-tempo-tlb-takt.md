@@ -502,3 +502,9 @@ UART bleibt am Leben.
 Gesamtbilanz über die drei Schritte: Boot **137 s → 34 s** (rund **4× schneller**),
 und die Shell ist ein kleiner Systeminspektor geworden. Derselbe Kern, dasselbe
 Linux – nur gründlich durchgemessen und an den richtigen Stellen geschärft.
+
+> ➜ **Wie weit geht der Takt wirklich?** Dass die Fmax jetzt bei 44 MHz liegt,
+> heißt noch nicht, dass der Kern mit 44 MHz läuft. [S14](S14-takt-cache-sd-update.md)
+> reizt die Grenze am Board aus (36 MHz ok, 40,5 MHz kippt), zeigt, dass die Wand
+> im **SDRAM** steht und nicht in der Logik, und baut zwei Werkzeuge dazu: ein
+> „Seriell → SD"-Update und einen L1-Cache.

@@ -61,16 +61,19 @@ module soc_sdram_sd_board #(
         if (pll_rst_cnt != 10'h3FF) pll_rst_cnt <= pll_rst_cnt + 10'd1;
         else pll_rst <= 1'b0;
     end
-    // Systemtakt 27 MHz (= 27 * (FBDIV+1)/(IDIV+1) = 27*1/1). VCO = 27*ODIV =
-    // 27*32 = 864 MHz (gueltiges 500..1250-MHz-Fenster fuer gowin_pack; ODIV=16 waere
-    // VCO=432 -> gowin_pack-Abbruch), PFD = 27/(IDIV+1) = 27 MHz (gesund). CLKOUTP
-    // (SDRAM-Takt) weiter 90 Grad phasenverschoben (PSDA "0100").
-    // GRUND fuer 27 statt 40,5 MHz: der volle Linux-SoC war bei 40,5 MHz nicht-
-    // deterministisch instabil (Kernel-Hänger ~1,5 s / Reboot nach login). 27 MHz gibt
-    // grosse Timing-Marge (Core-Setup + SDRAM-Timing konservativer) und war fuer den
-    // SDRAM schon validiert. DTB-Zeitbasis MUSS passend 27 MHz sein (eigenkern.dts).
+    // Systemtakt 36 MHz (= 27 * (FBDIV+1)/(IDIV+1) = 27*4/3). VCO = 36*16 = 576 MHz
+    // (gueltiges 500..1250-MHz-Fenster), PFD = 27/3 = 9 MHz (gesund). CLKOUTP
+    // (SDRAM-Takt) phasenverschoben (PSDA "0100"), laeuft mit 36 MHz mit.
+    // GRENZTEST 36 MHz (+33%): zwischen 33,75 (stabil bis Login, verifiziert) und
+    // 40,5 (reproduzierbar instabil: Illegal-Instruction-M-Trap beim Linux-Start,
+    // GW2AR-SDRAM-Read-Capture kippt Bytes). NUR FLUECHTIG IN SRAM TESTEN.
+    // DTB-Zeitbasis MUSS = Systemtakt sein. Teiler-Stufen (eigenkern.dts anpassen):
+    //   27    MHz: IDIV_SEL(0) FBDIV_SEL(0) ODIV_SEL(32)   (sd_linux_27mhz.fs)
+    //   33,75 MHz: IDIV_SEL(3) FBDIV_SEL(4) ODIV_SEL(16)   (stabil, sd_linux_3375.fs)
+    //   36    MHz: IDIV_SEL(2) FBDIV_SEL(3) ODIV_SEL(16)   (Test)
+    //   40,5  MHz: IDIV_SEL(1) FBDIV_SEL(2) ODIV_SEL(16)   (INSTABIL, nicht nutzen)
     rPLL #(
-        .FCLKIN("27"), .IDIV_SEL(0), .FBDIV_SEL(0), .ODIV_SEL(32),
+        .FCLKIN("27"), .IDIV_SEL(2), .FBDIV_SEL(3), .ODIV_SEL(16),
         .PSDA_SEL("0100"), .DYN_SDIV_SEL(2), .DEVICE("GW1N-9C")
     ) pll (
         .CLKIN(clk27), .CLKFB(1'b0), .RESET(1'b0), .RESET_P(pll_rst),

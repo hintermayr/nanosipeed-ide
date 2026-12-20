@@ -606,3 +606,50 @@ Adresse gehen – `machine.mem32` garantiert das (es gibt auch `mem8`/`mem16`). 
 spart man den ganzen Build-Schritt: man kann ein Register im laufenden Betrieb antippen,
 Werte beobachten und so die Hardware **live** erforschen. Für Produktivcode nimmt man
 später wieder C (A15), für schnelles Ausprobieren ist `mem32` unschlagbar.
+
+---
+
+## Gruppe 8 – Takt, Speicher und SD-Update
+
+Die Aufgaben dieser Gruppe gehören zu [S14](S14-takt-cache-sd-update.md).
+
+### A17 – PLL-Teiler für einen Zieltakt rechnen *(mittel, konkret)*
+
+**Aufgabe.** Die rPLL liefert `CLKOUT = 27 MHz × (FBDIV+1)/(IDIV+1)`, die interne
+VCO `= CLKOUT × ODIV` muss im Fenster **500–1250 MHz** liegen. (a) Bestätige, dass
+`IDIV=2, FBDIV=3, ODIV=16` genau **36 MHz** ergibt, und prüfe, ob die VCO im Fenster
+liegt. (b) Welche Teiler ergeben **40,5 MHz**? (c) Warum ist 40,5 MHz trotz gültiger
+PLL-Rechnung am Board **nicht** nutzbar?
+
+**Lösung.** (a) `CLKOUT = 27 × 4/3 = 36 MHz`; `VCO = 36 × 16 = 576 MHz` → liegt im
+Fenster. ✅ (b) `40,5 = 27 × 3/2` → `IDIV=1, FBDIV=2, ODIV=16`; `VCO = 648 MHz`, auch
+gültig. (c) Die PLL ist nicht das Problem – die **SDRAM-Lesedatenabtastung** ist es:
+Bei 40,5 MHz wird das Abtastfenster zu knapp, einzelne Bytes im Befehlsstrom kippen,
+und Linux stirbt beim Start mit `mcause=0x2` (Illegal Instruction). Die Grenze liegt
+**außerhalb des FPGA** und taucht im `soc.clk`-Timing-Report nicht auf.
+
+### A18 – Drei Bedeutungen von „Maximaltakt" *(mittel, konzeptionell)*
+
+**Aufgabe.** Nenne die drei Zahlen, die in diesem Projekt alle „Maximaltakt" heißen,
+mit Größenordnung und Quelle – und sage, **welche** die reale Obergrenze bestimmt.
+
+**Lösung.** (1) *Generische Fabric-Fmax* (~100–200 MHz, Datenblatt, gilt für ein
+*beliebiges* einfaches Design, nicht unseres). (2) *Fmax dieses Designs* (~62 MHz,
+gerouteter `soc.clk` aus unserem nextpnr-Report). (3) *Was real mit SDRAM läuft*
+(36 MHz ok, 40,5 MHz kaputt, am Board gemessen). Die **dritte** Zahl bestimmt die
+Obergrenze; die Logik hätte Luft, das externe SDRAM nicht.
+
+### A19 – Warum der Cache ohne `fence.i` kohärent ist *(anspruchsvoll)*
+
+**Aufgabe.** Der L1-Cache arbeitet **write-through mit invalidate-on-write** und
+cacht Befehle *und* Daten gemeinsam. (a) Warum braucht dieser SoC trotz eingelagertem
+Code kein `fence.i`? (b) Warum gibt es kein DMA-Kohärenzproblem? (c) Hebt der Cache
+die 40,5-MHz-Wand an?
+
+**Lösung.** (a) Weil I- und D-Zugriffe im **selben** Cache liegen und jeder Store die
+betroffene Zeile sofort entwertet – ein danach geholter Befehl kommt frisch aus dem
+SDRAM. (b) Weil **nur die CPU** je ins SDRAM schreibt; SD/Ethernet nutzen MMIO-Puffer,
+es gibt **kein DMA ins SDRAM**, das stale Zeilen erzeugen könnte. (c) **Nein** – ein
+Miss liest weiter mit Systemtakt aus dem SDRAM; bei 40,5 MHz kippen dieselben Bytes,
+sie landen nur jetzt im Cache. Der Cache erhöht die Leistung beim selben Takt, nicht
+den Takt selbst.

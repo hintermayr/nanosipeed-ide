@@ -141,6 +141,7 @@ die Kapitel sind so geschrieben, dass man auch quer einsteigen kann. Diagramme
 - [CP3. Debuggen hardwarenah: ohne Debugger zur Ursache](CP3-c-debuggen.md)
 - [CP4. Übertragung zum Zielsystem: von der Firmware aufs Silizium](CP4-c-uebertragung-zielsystem.md)
 - [S13. MicroPython nutzen: REPL, eigene Skripte, Grenzen](S13-micropython-nutzen.md)
+- [S14. Taktgrenze ausreizen: SDRAM-Wand, Serial→SD-Update und L1-Cache](S14-takt-cache-sd-update.md)
 
 ### Teil VII – Erweiterungen (Peripherien & Stacks)
 - [E1. CAN-Bus & CANopen-Stack](E1-can-canopen.md)

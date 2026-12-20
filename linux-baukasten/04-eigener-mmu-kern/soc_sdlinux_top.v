@@ -11,7 +11,10 @@ module soc_sdlinux_top #(
     parameter CON_DIV    = 27,    // Konsolen-UART: 27 MHz / 27 = exakt 1.000.000 Baud
                                   // (schneller Deploy ueber die Konsole; uart2 bleibt UART_DIV=115200)
     parameter BRAM_WORDS = 32768,
-    parameter ROWBITS = 4, parameter COLBITS = 4, parameter BABITS = 2,
+    // Default = reale SDRAM-Geometrie des Boards (AW=21); der Board-Top uebergibt
+    // dieselben Werte. So ist auch die Default-Elaboration konsistent (kein
+    // out-of-bounds-Select im l1cache bei AW<11).
+    parameter ROWBITS = 11, parameter COLBITS = 8, parameter BABITS = 2,
     parameter T_RCD = 2, parameter T_RP = 2, parameter CL = 2,
     parameter T_RFC = 4, parameter T_MRD = 2, parameter INIT_WAIT = 8,
     parameter REF_INTERVAL = 128,
@@ -275,8 +278,8 @@ module soc_sdlinux_top #(
     wire [31:0] sc_rdata_mux = sel_ram ? bram_do : sc_rdata;
 
     // ================= 32-Bit-SDRAM =================
-    reg           sd_req, sd_we; reg [3:0] sd_wmask;
-    reg  [AW-1:0] sd_waddr; reg [31:0] sd_wdata32;
+    wire          sd_req, sd_we; wire [3:0] sd_wmask;
+    wire [AW-1:0] sd_waddr; wire [31:0] sd_wdata32;
     wire          sd_ready; wire [31:0] sd_rdata;
 
     sdram32 #(.ROWBITS(ROWBITS), .COLBITS(COLBITS), .BABITS(BABITS),
@@ -288,55 +291,25 @@ module soc_sdlinux_top #(
         .sd_cke(sd_cke), .sd_cs_n(sd_cs_n), .sd_ras_n(sd_ras_n), .sd_cas_n(sd_cas_n),
         .sd_we_n(sd_we_n), .sd_ba(sd_ba), .sd_a(sd_a), .sd_dqm(sd_dqm), .sd_dq(sd_dq));
 
-    localparam A_IDLE=0, A_REQ=1, A_RESP=2, A_LOW=3;
-    localparam [10:0] SDTO = 11'd1023;     // Takte bis Zwangsabschluss (>> normale ~20)
-    reg [1:0]  astate;
-    reg        sdram_ready; reg [31:0] sdram_rdata;
-    reg [10:0] to_cnt;                      // Timeout-Zaehler im A_REQ
-    reg [15:0] sdto_count;                  // Anzahl erzwungener Abschluesse (sticky)
-    reg [AW-1:0] sdto_addr;                 // letzte getimeoutete Wortadresse
-    reg        sdto_we;                     // war es ein Schreibzugriff?
+    // ===== L1-Cache statt direkter Einzelwort-SDRAM-FSM =====
+    // Unified Direct-Mapped Cache (4 KB) fuer den SDRAM-Bereich: Treffer aus BRAM
+    // statt vielzyklischem SDRAM-Zugriff -> mehr effektive Rechenleistung. Write-
+    // through + Invalidate -> kohaerent (nur die CPU schreibt ins SDRAM). Der Cache
+    // treibt denselben sdram32-Handshake (sd_req/sd_ready) wie die alte FSM und
+    // liefert sdram_ready/sdram_rdata + die Timeout-Diagnose (sdto_*).
     wire [AW-1:0] word_addr = mem_addr[AW+1:2];
-
-    always @(posedge clk) begin
-        if (!resetn) begin
-            astate<=A_IDLE; sd_req<=1'b0; sdram_ready<=1'b0;
-            to_cnt<=11'd0; sdto_count<=16'd0; sdto_addr<={AW{1'b0}}; sdto_we<=1'b0;
-        end else begin
-            sdram_ready <= 1'b0;
-            case (astate)
-                A_IDLE: begin
-                    sd_req <= 1'b0; to_cnt <= 11'd0;
-                    if (mem_valid && is_sdram) begin
-                        sd_req   <= 1'b1; sd_we <= is_write;
-                        sd_wmask <= is_write ? mem_wstrb : 4'hF;
-                        sd_waddr <= word_addr; sd_wdata32 <= mem_wdata;
-                        astate   <= A_REQ;
-                    end
-                end
-                A_REQ: begin
-                    to_cnt <= to_cnt + 11'd1;
-                    if (sd_ready) begin
-                        sdram_rdata <= sd_rdata; sd_req <= 1'b0; astate <= A_RESP;
-                    end else if (to_cnt >= SDTO) begin
-                        // HARDWARE-TIMEOUT: sdram32 antwortet nicht -> Zugriff erzwingen,
-                        // damit der Kern nicht ewig in S_FWAIT/Walk haengt (Wedge-Fix+Diagnose).
-                        sdram_rdata <= 32'hBADC0DE1; sd_req <= 1'b0; astate <= A_RESP;
-                        sdto_count  <= sdto_count + 16'd1;
-                        sdto_addr   <= sd_waddr; sdto_we <= sd_we;
-                    end
-                end
-                A_RESP: begin sdram_ready <= 1'b1; astate <= A_LOW; end
-                // BUGFIX Linux-Boot-Deadlock: genau EIN Gap-Takt, dann A_IDLE.
-                // Frueher `if(!mem_valid)`: beim Page-Walk setzt der Kern mem_valid<=0 und
-                // sofort wieder <=1 (do_dispatch) im selben Takt -> mem_valid bleibt high ->
-                // A_LOW sah die Deassertion NIE -> Deadlock (Kern S_FWAIT <-> Adapter A_LOW).
-                // Der eine A_LOW-Takt (mem_ready=1) genuegt als Doppelstart-Schutz: der Kern
-                // quittiert in diesem Takt, im folgenden A_IDLE-Takt ist mem_valid aktuell.
-                A_LOW:  astate <= A_IDLE;
-            endcase
-        end
-    end
+    wire          sdram_ready; wire [31:0] sdram_rdata;
+    wire [15:0]   sdto_count;  wire [AW-1:0] sdto_addr; wire sdto_we;
+    l1cache #(.AW(AW)) u_l1 (
+        .clk(clk), .resetn(resetn),
+        .req(mem_valid && is_sdram), .we(is_write), .wstrb(mem_wstrb),
+        .word_addr(word_addr), .wdata(mem_wdata),
+        .ready(sdram_ready), .rdata(sdram_rdata),
+        .sd_req(sd_req), .sd_we(sd_we), .sd_wmask(sd_wmask),
+        .sd_addr(sd_waddr), .sd_wdata(sd_wdata32),
+        .sd_ready(sd_ready), .sd_rdata(sd_rdata),
+        .sdto_count(sdto_count), .sdto_addr(sdto_addr), .sdto_we(sdto_we)
+    );
 
     assign mem_ready = sc_ready | sdram_ready;
     assign mem_rdata = sdram_ready ? sdram_rdata : sc_rdata_mux;
