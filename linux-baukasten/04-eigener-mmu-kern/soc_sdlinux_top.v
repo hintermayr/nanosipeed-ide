@@ -104,6 +104,7 @@ module soc_sdlinux_top #(
     wire is_ow    = (mem_addr[31:12] == 20'h0200B);   // 1-Wire-Busmaster (DS18B20)
     wire is_quad  = (mem_addr[31:12] == 20'h0200C);   // Quadratur-Encoder-Dekoder
     wire is_ir    = (mem_addr[31:12] == 20'h0200D);   // IR-NEC-Empfaenger
+    wire is_npu   = (mem_addr[31:12] == 20'h0200E);   // INT8-NPU-Beschleuniger (TFLite-Kernels)
     wire is_utx   = (mem_addr == 32'h0200_0008);
     wire is_ustat = (mem_addr == 32'h0200_000C);
     wire is_urx   = (mem_addr == 32'h0200_0014);
@@ -232,6 +233,15 @@ module soc_sdlinux_top #(
         .wen(is_ir && sc_access && is_write), .ren(is_ir && sc_access && !is_write),
         .addr(mem_addr), .wdata(mem_wdata), .rdata(ir_rdata), .ir_in(ir_in));
 
+    // INT8-NPU-Beschleuniger (MMIO) @ 0x0200E - rechnet quantisierte TFLite-Kernels
+    // (Conv/FC) auf den DSP-Bloecken; Linux orchestriert, pollt STATUS-done (npu_irq
+    // fuer spaeteres PLIC-Einhaengen herausgefuehrt). Rein additiv.
+    wire [31:0] npu_rdata; wire npu_irq;
+    npu_soc u_npu (
+        .clk(clk), .resetn(resetn),
+        .wen(is_npu && sc_access && is_write), .ren(is_npu && sc_access && !is_write),
+        .addr(mem_addr), .wdata(mem_wdata), .rdata(npu_rdata), .irq(npu_irq));
+
     // Boot-BRAM
     (* syn_ramstyle = "block_ram" *)
     reg [31:0] bram [0:BRAM_WORDS-1];
@@ -278,6 +288,7 @@ module soc_sdlinux_top #(
                     else if (is_ow)    sc_rdata <= ow_rdata;
                     else if (is_quad)  sc_rdata <= quad_rdata;
                     else if (is_ir)    sc_rdata <= ir_rdata;
+                    else if (is_npu)   sc_rdata <= npu_rdata;
                     else if (is_sdto)  sc_rdata <= mem_addr[2] ? {sdto_we, 10'b0, sdto_addr}
                                                                : {16'b0, sdto_count};
                     else if (is_wedge) sc_rdata <= mem_addr[2] ? wedge_pc

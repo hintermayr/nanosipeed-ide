@@ -52,7 +52,7 @@ BAND3 = [
     "E4-ethernet-tcpip","WIZ-ethernet-wiznet","WIZL-w5500-unter-linux","ECAT-ethercat-konzept","ECATS-ethercat-slave-fpga",
     "E5-socket-programmierung","E6-ssh-sicherheit","SSHK-ssh-krypto-grundlage",
     "CR-kryptoeinheit-sha256","CRP-krypto-programmierung","AESU-aes-einheit",
-    "S6-micropython","S13-micropython-nutzen","S10-eigene-peripherie","S14-takt-cache-sd-update",
+    "S6-micropython","S13-micropython-nutzen","S10-eigene-peripherie","S14-takt-cache-sd-update","S15-pipeline-kern-fmax",
     "K3-code-canopen","K7-code-periph","K8-code-sd-fat","K9-code-ethernet","K10-code-micropython",
     "K13-code-bitcoin-miner","K14-code-hdmi-tmds",
     "C-fehlerkatalog","C2-fehlerkatalog-erweitert","D-glossar","D2-glossar-erweitert",

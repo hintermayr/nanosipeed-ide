@@ -30,6 +30,7 @@ echo "   Co-Prozessor-Firmware: $(wc -c < coproc_fw.bin) Bytes (muss < 8192 fuer
 SRC="soc_sdram_sd_board.v soc_sdlinux_top.v uart2_mmio.v sd_mac.v rv32ima_mmu_core.v clint.v plic.v sdram32.v l1cache.v cdc_sdram.v \
      console_hdmi.v eth_mac.v coproc_soc.v coproc.v rv32i_core.v \
      ws2812_mmio.v onewire_mmio.v quad_mmio.v irnec_mmio.v \
+     ../kern_mit_neuraler_CPU/npu_mac.v ../kern_mit_neuraler_CPU/npu_requant.v ../kern_mit_neuraler_CPU/npu_mmio.v ../kern_mit_neuraler_CPU/npu_soc.v \
      ../../src/cores/uart_tx.v ../../src/cores/uart_rx.v ../../src/cores/sd_spi.v \
      ../../src/cores/text_gen.v ../../src/cores/tmds_encoder.v ../../src/cores/oser10x.v \
      ../../src/cores/ps2_host.v"
