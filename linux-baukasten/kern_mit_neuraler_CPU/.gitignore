@@ -5,3 +5,6 @@
 *.hex
 *.json
 *.fs
+*.tflite
+__pycache__/
+*.pyc
