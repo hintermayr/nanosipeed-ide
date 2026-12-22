@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# build-pdf.py – baut aus den Markdown-Kapiteln DREI Baende als je ein PDF.
+# build-pdf.py – baut aus den Markdown-Kapiteln VIER Baende als je ein PDF.
 # MD -> HTML (python-markdown) mit Mermaid-Diagrammen (mermaid.js) -> PDF (headless Chrome).
 # Band 1: Vom Transistor zur CPU   | Band 2: Linux fuer den FPGA-Prozessor
 # Band 3: Die Schnittstellen        | Autor: Mammut
@@ -59,6 +59,63 @@ BAND3 = [
     "UE3-uebungen-band3","INDEX-stichwortverzeichnis",
 ]
 
+BAND4 = [
+    "T0-einfuehrung-tensorflow",
+    "T1-modell-erstellen",
+    "T2-tflite-int8-quantisierung",
+    "T3-prozessor-architektur",
+    "T4-npu-hardware",
+    "T5-npu-treiber-cosim",
+    "T6-modell-aufs-board",
+    "T7-npu-studio-ide",
+    "T8-jupyter-lab",
+    "KT1-code-npu-material",
+    "KT2-backpropagation-herleitung",
+    "KT3-lineare-algebra-tensoren",
+    "KT4-faltung-im-detail",
+    "KT5-festkomma-arithmetik",
+    "KT6-dsp-bloecke-gw2ar",
+    "KT7-vollstaendige-listings",
+    "KT8-rechenuebungen",
+    "KT9-glossar",
+    "KT10-ausblick-echte-npus",
+    "KT11-mnist-bild-end-to-end",
+    "KT12-referenzgenerator",
+    "KT13-cosim-testbench-innen",
+    "KT14-crt0-linker-baremetal",
+    "KT15-tflite-referenz-kernel",
+    "KT16-fehlersuche-bitgenau",
+    "KT17-soc-speicherbus",
+    "KT18-trainingsexperimente",
+    "KT19-rechenuebungen-teil2",
+    "KT20-projektgeschichte",
+    "KT21-softmax-wahrscheinlichkeiten",
+    "KT22-modelle-bewerten",
+    "KT23-riscv-assembler",
+    "KT24-mmu-ermoeglicht-linux",
+    "KT25-zweites-modell-keyword",
+    "KT26-serielle-konsole-deploy",
+    "KT27-zahlensysteme-bits",
+    "KT28-faq",
+    "KT29-keras-api-ueberblick",
+    "KT30-gradientenabstieg-varianten",
+    "KT31-datenvorverarbeitung",
+    "KT32-trainingslog-gelesen",
+    "KT33-konfusionsmatrix-analyse",
+    "KT34-wie-ein-fpga-funktioniert",
+    "KT35-verifikationsstrategie",
+    "KT36-float-zu-fix-schichtdump",
+    "KT37-wahrscheinlichkeit-statistik",
+    "KT38-effiziente-architekturen",
+    "KT39-ki-am-rand",
+    "KT40-soc-peripherie",
+    "KT41-schwerere-aufgaben",
+    "KT42-eigenes-projekt-rezept",
+    "KT43-npu-erweitern",
+    "KT44-gesamtzusammenfassung",
+    "W1-workshop-npu",
+]
+
 VOLUMES = [
     (1, "Vom Transistor zur CPU", "Ich baue meinen Prozessor selbst",
      "Band1-Vom-Transistor-zur-CPU.pdf", BAND1),
@@ -66,6 +123,8 @@ VOLUMES = [
      "Von der Simulation bis zum Kernel", "Band2-Linux-fuer-den-FPGA-Prozessor.pdf", BAND2),
     (3, "Ich baue die Schnittstellen für meinen Prozessor und Linux",
      "Peripherie, Krypto, Netzwerk und Feldbus", "Band3-Die-Schnittstellen.pdf", BAND3),
+    (4, "TensorFlow Lite mit Mammut",
+     "Jetzt baue ich eine NPU zu meinem Linux-Prozessor", "Band4-TensorFlowLite-mit-Mammut.pdf", BAND4),
 ]
 
 MERMAID_RE = re.compile(r"```mermaid\n(.*?)\n```", re.DOTALL)
@@ -115,7 +174,7 @@ def chapter_title(name):
 AUTHOR_NAME = "Martin Hintermayr"
 AUTHOR_ALIAS = "Mammut"
 AUTHOR_MAIL = "mammut@mnet-online.de"
-ACCENT = {1: "#1a3a6b", 2: "#0f6b4f", 3: "#6b2d6b"}
+ACCENT = {1: "#1a3a6b", 2: "#0f6b4f", 3: "#6b2d6b", 4: "#0d8b8b"}  # Band 4: tuerkis
 
 # Titelbild: ein Mammut (passt zu "Mammut"), mit genau diesem Schriftzug.
 MAMMOTH_SVG = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 410" font-family="DejaVu Sans, Arial">
@@ -212,7 +271,7 @@ def cover_html(num, title, subtitle):
             f'<img src="{mammut_photo_uri()}" alt="Mammut">'
             f'<figcaption class="cover-wordmark">Mammut</figcaption>'
             f'</figure>'
-            f'<div class="cover-series">Vom Transistor zum Linux &middot; ein FPGA-Selbstbau in drei Bänden</div>'
+            f'<div class="cover-series">Vom Transistor zum Linux &middot; ein FPGA-Selbstbau in vier Bänden</div>'
             f'</div>'
             f'<div class="cover-bottom"></div>'
             f'</section>')

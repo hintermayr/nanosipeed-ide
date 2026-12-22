@@ -62,8 +62,13 @@ Punktprodukt).
 - **Flächen-Haken:** NPU + Forwarding-Pipeline-Kern passen zusammen nicht auf den GW2AR-18
   (LUT4 93 %). Für einen Board-Build mit NPU den Interlock-Kern nehmen oder den SoC
   verschlanken. Details in S16.
-- Das `npu?`-Debugkommando im NPU-Info-Tab setzt eine passende Firmware-Routine voraus;
-  ohne sie zeigt die Ansicht nur die ohnehin von der Firmware ausgegebenen Zeilen.
+- Das `npu?`-Debugkommando im NPU-Info-Tab wird von der **Monitor-Firmware**
+  `../../06_eigener_kern_doppelter_takt/npu_mon.c` beantwortet: `npu?` liest die
+  NPU-Register aus, `npu!` macht einen HW-Selbsttest (bekanntes Punktprodukt). Der
+  passende Bitstream entsteht mit `build_npu_mon.sh` (Top `soc_npu_board` = minimaler
+  Kern + UART + CLINT/PLIC + NPU). **Konsole dafür auf 115200 Baud** stellen (dieser
+  kleine Board-Top taktet mit 27 MHz, UART_DIV 234). Ohne diese Firmware zeigt die
+  Ansicht nur die ohnehin ausgegebenen Zeilen.
 
 ## Dateien
 

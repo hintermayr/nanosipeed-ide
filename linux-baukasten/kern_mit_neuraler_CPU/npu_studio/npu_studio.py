@@ -432,8 +432,10 @@ class NpuStudio(tk.Tk):
         self._w_npu_live = self._logbox(right, height=18)
         self._append("npu_live",
             "Diese Ansicht spiegelt NPU-/Inferenzzeilen aus der Konsole.\n"
-            "Verbinde im Tab 'Konsole'; ein 'npu?'-Kommando setzt eine passende\n"
-            "Firmware-Debugroutine voraus (sonst nur die ohnehin ausgegebenen Zeilen).\n\n")
+            "Verbinde im Tab 'Konsole'. 'npu?' liest die NPU-Register, 'npu!' macht\n"
+            "einen HW-Selbsttest – beides beantwortet die Monitor-Firmware npu_mon.c\n"
+            "(Bitstream: build_npu_mon.sh -> soc_npu_board, Konsole 115200 Baud).\n"
+            "Ohne diese Firmware erscheinen nur die ohnehin ausgegebenen Zeilen.\n\n")
 
     def _npu_query(self):
         if not self.ser:

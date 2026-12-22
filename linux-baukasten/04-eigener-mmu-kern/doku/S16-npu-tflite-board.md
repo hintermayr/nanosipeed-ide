@@ -201,6 +201,23 @@ Die ganze Werkzeugkette **vom `.tflite` bis zum INT8-Ergebnis** ist also in Simu
 bit-genau nachgewiesen – es fehlt die eine externe Zutat (ein TF-Installationsschritt für
 ein echtes Modell) und der Board-Lauf.
 
+### Auf dem Board nachschauen: die Monitor-Firmware
+
+Damit man den NPU auf echter Hardware anfassen kann, gibt es eine winzige Monitor-Firmware
+`npu_mon.c` (ein serieller Kommando-Interpreter) auf einem minimalen Board-Top
+`soc_npu_board` (Kern + UART + CLINT/PLIC + NPU, Bitstream via `build_npu_mon.sh`). Über
+die Konsole (115200 Baud) versteht sie zwei Kommandos:
+
+- `npu?` – liest die NPU-Register aus und gibt sie als parsebare `[NPU] …`-Zeilen aus
+  (STATUS, NCHUNK, CFG, ACC, RESULT, M0, BIAS, OUT_ZP, RQSHIFT, NBATCH);
+- `npu!` – rechnet ein bekanntes Punktprodukt `A=[1,2,3,4]·W=[1,1,1,1]` und erwartet
+  `acc=10, RESULT=10` – ein Ein-Zeilen-Beweis, dass der MMIO-Pfad zum DSP-MAC auf dem
+  Silizium wirklich funktioniert.
+
+Die IDE **NPU Studio** (`kern_mit_neuraler_CPU/npu_studio/`) schickt genau diese Kommandos
+aus ihrem „NPU-Info"-Tab und spiegelt die `[NPU]`-Antworten live – so wird aus „der NPU
+ist im Bitstream" ein sichtbares „der NPU rechnet".
+
 ## S16.5 – Zwei ehrliche Haken
 
 **(a) Geschwindigkeit: der NPU ist nicht der Flaschenhals.** Ein Profiling-Zähler am
