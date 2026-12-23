@@ -18,6 +18,7 @@ import sys
 import re
 import time
 import queue
+import struct
 import threading
 import subprocess
 import tkinter as tk
@@ -60,6 +61,32 @@ NPU_LINE_RE = re.compile(r"(logits=|argmax=|\[NPU\]|\[PROF\]|packed=|checksum=|N
 DEFAULT_BAUD = 1000000      # Konsole: CON_DIV=27 -> ~1 Mbaud @27 MHz (siehe sdput.py)
 DEFAULT_BOARD = "tangnano20k"
 DEFAULT_LOADER = os.path.expanduser("~/oss-cad-suite/bin/openFPGALoader")
+
+# --- Syntax-Highlighting fuer den Editor (leichtgewichtig, zeilenweise) --------
+PY_KEYWORDS = (
+    "False None True and as assert async await break class continue def del elif "
+    "else except finally for from global if import in is lambda nonlocal not or "
+    "pass raise return try while with yield").split()
+PY_BUILTINS = (
+    "print len range int float str bool list dict tuple set abs min max sum "
+    "enumerate zip map filter sorted reversed bytes bytearray hex bin ord chr "
+    "isinstance type open round pow divmod repr").split()
+# Ein Token pro Fund; die Reihenfolge der Gruppen legt die Prioritaet fest
+# (Kommentar/String vor Schluesselwort, damit 'def' in einem String nicht faerbt).
+HL_RE = re.compile(
+    r"(?P<com>\#[^\n]*)"
+    r"|(?P<str>'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\")"
+    r"|(?P<deco>@\w+)"
+    r"|(?P<num>\b0[xX][0-9a-fA-F]+\b|\b\d+\.?\d*\b)"
+    r"|(?P<name>\b[A-Za-z_]\w*\b)")
+HL_COLORS = {          # Tag -> Vordergrundfarbe (dunkles Editor-Theme #1d1f21)
+    "kw":      "#c678dd",   # Schluesselwoerter  (lila)
+    "str":     "#98c379",   # Zeichenketten      (gruen)
+    "com":     "#7f848e",   # Kommentare         (grau)
+    "num":     "#d19a66",   # Zahlen             (orange)
+    "builtin": "#61afef",   # Builtins/print     (blau)
+    "deco":    "#e5c07b",   # Dekoratoren        (gelb)
+}
 
 
 class NpuStudio(tk.Tk):
@@ -362,18 +389,38 @@ class NpuStudio(tk.Tk):
     def _toggle_serial(self):
         if self.ser:
             self._close_serial(); return
-        port = self.cmb_port.get().strip()
+        self._serial_open(self.cmb_port.get().strip(),
+                          self.var_baud.get().strip(), log="console")
+
+    def _serial_open(self, port, baud, log="console"):
+        """Oeffnet den Port und startet den Lese-Thread. Gemeinsam genutzt von
+        Konsole- und IDE-Tab (die IDE spricht ttyUSB1 @ 115200, die Konsole frei)."""
         if not port:
-            messagebox.showwarning("NPU Studio", "Keinen Port gewaehlt."); return
+            messagebox.showwarning("NPU Studio", "Keinen Port gewaehlt."); return False
         try:
-            self.ser = serial.Serial(port, int(self.var_baud.get()), timeout=0.1)
+            ser = serial.Serial(port, int(baud), timeout=0.1)
         except Exception as e:
-            messagebox.showerror("NPU Studio", f"Oeffnen fehlgeschlagen:\n{e}"); return
+            messagebox.showerror("NPU Studio", f"Oeffnen fehlgeschlagen:\n{e}"); return False
+        self._serial_attach(ser, port, baud, log); return True
+
+    def _serial_attach(self, ser, port, baud, log="console"):
+        """Uebernimmt einen bereits geoeffneten Port (z.B. nach dem MicroPython-
+        Upload, wo der Deploy-Thread den Port exklusiv brauchte) und startet den
+        Lese-Thread. Muss im Hauptthread laufen (aktualisiert die Buttons)."""
+        ser.timeout = 0.1
+        self.ser = ser
         self.ser_stop.clear()
         self.ser_reader = threading.Thread(target=self._serial_worker, daemon=True)
         self.ser_reader.start()
-        self.btn_conn.configure(text="Trennen")
-        self.post("console", f"[verbunden: {port} @ {self.var_baud.get()}]\n")
+        self._sync_conn(True)
+        self.post(log, f"[verbunden: {port} @ {baud}]\n")
+
+    def _sync_conn(self, connected):
+        txt = "Trennen" if connected else "Verbinden"
+        for name in ("btn_conn", "btn_ide_conn"):
+            w = getattr(self, name, None)
+            if w is not None:
+                w.configure(text=txt)
 
     def _close_serial(self):
         self.ser_stop.set()
@@ -383,7 +430,7 @@ class NpuStudio(tk.Tk):
         except Exception:
             pass
         self.ser = None
-        self.btn_conn.configure(text="Verbinden")
+        self._sync_conn(False)
         self.post("console", "[getrennt]\n")
 
     def _serial_worker(self):
@@ -467,14 +514,33 @@ class NpuStudio(tk.Tk):
         ttk.Button(bar, text="Speichern", command=self._ide_save).pack(side="left", padx=2)
         ttk.Button(bar, text="Speichern unter…", command=self._ide_saveas).pack(side="left", padx=2)
         ttk.Separator(bar, orient="vertical").pack(side="left", fill="y", padx=6)
-        self.btn_ide_conn = ttk.Button(bar, text="Verbinden", command=self._ide_connect)
-        self.btn_ide_conn.pack(side="left")
+        ttk.Button(bar, text="Prüfen", command=lambda: self._ide_check(announce=True)).pack(side="left", padx=2)
         ttk.Button(bar, text="▶ Ausführen (F5)", command=self._ide_run).pack(side="left", padx=2)
         ttk.Button(bar, text="Stop (Ctrl-C)", command=lambda: self._ide_ctrl(b"\x03")).pack(side="left", padx=2)
         ttk.Button(bar, text="Soft-Reset (Ctrl-D)", command=lambda: self._ide_ctrl(b"\x04")).pack(side="left", padx=2)
         ttk.Button(bar, text="NPU-Demo einfügen", command=self._ide_demo).pack(side="left", padx=8)
+
+        # --- zweite Leiste: Prozessor-Verbindung -------------------------------
+        # Wichtig: MicroPython (mp_board.fs) spricht ueber /dev/ttyUSB1 @ 115200.
+        # /dev/ttyUSB0 ist der JTAG-Kanal und laesst sich NICHT als UART oeffnen
+        # ("Could not configure port: Input/output error").
+        bar2 = ttk.Frame(f); bar2.pack(fill="x", padx=6, pady=(0, 4))
+        ttk.Label(bar2, text="Port:").pack(side="left")
+        self.var_ide_port = tk.StringVar(value="/dev/ttyUSB1")
+        ttk.Entry(bar2, textvariable=self.var_ide_port, width=14).pack(side="left", padx=2)
+        ttk.Label(bar2, text="Baud:").pack(side="left")
+        self.var_ide_baud = tk.StringVar(value="115200")
+        ttk.Entry(bar2, textvariable=self.var_ide_baud, width=8).pack(side="left", padx=2)
+        self.btn_ide_conn = ttk.Button(bar2, text="Verbinden", command=self._ide_connect)
+        self.btn_ide_conn.pack(side="left", padx=4)
+        self.btn_ide_deploy = ttk.Button(bar2, text="MicroPython laden",
+                                          command=self._ide_deploy_mp)
+        self.btn_ide_deploy.pack(side="left", padx=2)
+        ttk.Label(bar2, text="(lädt mp_board.fs + firmware.bin, dann verbunden)",
+                  foreground="#666").pack(side="left", padx=6)
         if not HAVE_SERIAL:
             self.btn_ide_conn.state(["disabled"])
+            self.btn_ide_deploy.state(["disabled"])
 
         # --- Hauptbereich: links Projektdateien, rechts Editor+Terminal ----
         main = ttk.Panedwindow(f, orient="horizontal"); main.pack(fill="both", expand=True, padx=6, pady=4)
@@ -489,6 +555,11 @@ class NpuStudio(tk.Tk):
 
         right = ttk.Panedwindow(main, orient="vertical"); main.add(right, weight=1)
         edframe = ttk.Labelframe(right, text="Editor")
+        # Statuszeile des Syntax-Checkers (oben im Editor-Rahmen)
+        self.lbl_ide_status = tk.Label(edframe, anchor="w", font=("monospace", 9),
+                                       background="#1d1f21", foreground="#7f848e",
+                                       text="(Syntaxpruefung: tippen oder 'Pruefen')")
+        self.lbl_ide_status.pack(side="bottom", fill="x")
         self.ide_editor = tk.Text(edframe, wrap="none", font=("monospace", 10), undo=True,
                                   background="#1d1f21", foreground="#e6e6e6",
                                   insertbackground="#e6e6e6", tabs=("1c",))
@@ -496,6 +567,12 @@ class NpuStudio(tk.Tk):
         self.ide_editor.configure(yscrollcommand=esb.set)
         esb.pack(side="right", fill="y"); self.ide_editor.pack(side="left", fill="both", expand=True)
         right.add(edframe, weight=3)
+        # Farb-Tags fuers Highlighting + Markierung der Fehlerzeile
+        for tag, col in HL_COLORS.items():
+            self.ide_editor.tag_configure(tag, foreground=col)
+        self.ide_editor.tag_configure("errline", background="#4b1f22")
+        self._ide_hl_job = None
+        self.ide_editor.bind("<KeyRelease>", self._ide_on_edit)
 
         tframe = ttk.Labelframe(right, text="Terminal (REPL / serieller Strom)")
         self._w_mpy_term = self._logbox(tframe, height=10)
@@ -509,6 +586,7 @@ class NpuStudio(tk.Tk):
 
         self.bind_all("<F5>", lambda _e: self._ide_run())
         self._ide_demo()                         # mit einem Beispiel im Editor starten
+        self._ide_refresh_syntax()               # erstes Einfaerben + Pruefen
         ex = os.path.join(HERE, "examples")      # Beispielordner gleich anzeigen
         if os.path.isdir(ex):
             self.ide_dir = ex
@@ -557,10 +635,12 @@ class NpuStudio(tk.Tk):
         self.ide_editor.delete("1.0", "end")
         self.ide_editor.insert("1.0", data)
         self.ide_path = path
+        self._ide_refresh_syntax()
 
     def _ide_new(self):
         self.ide_editor.delete("1.0", "end")
         self.ide_path = None
+        self._ide_refresh_syntax()
 
     def _ide_save(self):
         if not self.ide_path:
@@ -590,9 +670,90 @@ class NpuStudio(tk.Tk):
 
     # ---- Prozessor-Schnittstelle (geteilte serielle Verbindung) ----
     def _ide_connect(self):
-        # nutzt Port/Baud aus dem Konsole-Tab; selbe self.ser wie das Terminal dort
-        self._toggle_serial()
-        self.btn_ide_conn.configure(text="Trennen" if self.ser else "Verbinden")
+        # eigener Port/Baud (ttyUSB1 @ 115200) – teilt sich self.ser mit der Konsole
+        if self.ser:
+            self._close_serial(); return
+        self._serial_open(self.var_ide_port.get().strip(),
+                          self.var_ide_baud.get().strip(), log="mpy_term")
+
+    def _ide_deploy_mp(self):
+        """Bringt MicroPython aufs Board: laedt mp_board.fs fluechtig ins SRAM,
+        schickt firmware.bin ueber den boot_mp-Loader (SENDPY-Handshake) und
+        laesst den Port danach verbunden, sodass 'Ausfuehren' sofort geht.
+        (Der Upload-Thread braucht den Port exklusiv – darum erst nach dem
+        Senden via _serial_attach an die GUI uebergeben.)"""
+        if not HAVE_SERIAL:
+            return
+        if self.ser:
+            messagebox.showinfo("NPU Studio",
+                "Erst trennen – der Upload nutzt den Port exklusiv."); return
+        fs = os.path.abspath(os.path.join(
+            HERE, "..", "..", "06_eigener_kern_doppelter_takt", "mp_board.fs"))
+        fw = os.path.abspath(os.path.join(
+            HERE, "..", "..", "04-eigener-mmu-kern", "python", "micropython",
+            "ports", "nanosipeed", "build", "firmware.bin"))
+        missing = [p for p in (fs, fw) if not os.path.isfile(p)]
+        if missing:
+            messagebox.showwarning("NPU Studio",
+                "Datei fehlt (erst bauen):\n" + "\n".join(missing)); return
+        port = self.var_ide_port.get().strip()
+        try:
+            baud = int(self.var_ide_baud.get())
+        except ValueError:
+            messagebox.showwarning("NPU Studio", "Baud ungueltig."); return
+        loader = getattr(self, "var_loader", None)
+        loader = loader.get().strip() if loader else DEFAULT_LOADER
+        if not messagebox.askyesno("MicroPython laden",
+                f"mp_board.fs fluechtig ins SRAM laden und MicroPython ueber\n"
+                f"{port} @ {baud} hochladen? (dauert ~45 s)"):
+            return
+        self.btn_ide_deploy.state(["disabled"])
+
+        def worker():
+            try:
+                self.post("mpy_term",
+                          f"\n[1/3] Bitstream ins SRAM: {os.path.basename(fs)}\n")
+                try:
+                    p = subprocess.run([loader, "-b", DEFAULT_BOARD, fs],
+                                       capture_output=True, text=True)
+                except FileNotFoundError:
+                    self.post("mpy_term", f"[Fehler] openFPGALoader nicht gefunden: {loader}\n")
+                    return
+                if p.returncode != 0:
+                    self.post("mpy_term",
+                              f"[Fehler] openFPGALoader Exit {p.returncode}\n{p.stderr}\n")
+                    return
+                time.sleep(1.0)
+
+                try:
+                    ser = serial.Serial(port, baud, timeout=0.3)
+                except Exception as e:
+                    self.post("mpy_term", f"[Fehler] Port {port}: {e}\n")
+                    return
+                app = open(fw, "rb").read()
+                self.post("mpy_term",
+                          f"[2/3] warte auf SENDPY ({os.path.basename(fw)}, {len(app)} B) ...\n")
+                line = b""; deadline = time.time() + 8; got = False
+                while time.time() < deadline:
+                    c = ser.read(1)
+                    if not c:
+                        continue
+                    line = (line + c)[-40:]
+                    if b"SENDPY" in line:
+                        got = True; break
+                self.post("mpy_term",
+                          "[SENDPY erkannt]\n" if got else "[kein SENDPY – sende trotzdem]\n")
+                ser.write(struct.pack("<I", len(app))); ser.flush()
+                for i in range(0, len(app), 4096):
+                    ser.write(app[i:i + 4096]); ser.flush()
+                self.post("mpy_term",
+                          "[3/3] gesendet – warte auf MicroPython-Banner ...\n")
+                time.sleep(2.0)
+                # Port an die GUI uebergeben (Hauptthread) – ab jetzt liest der Reader
+                self.after(0, lambda: self._serial_attach(ser, port, baud, "mpy_term"))
+            finally:
+                self.after(0, lambda: self.btn_ide_deploy.state(["!disabled"]))
+        threading.Thread(target=worker, daemon=True).start()
 
     def _ide_ctrl(self, b):
         if not self.ser:
@@ -622,6 +783,11 @@ class NpuStudio(tk.Tk):
         code = self.ide_editor.get("1.0", "end-1c")
         if not code.strip():
             return
+        if not self._ide_check():                # Syntax zuerst pruefen
+            if not messagebox.askyesno("NPU Studio",
+                    "Der Code hat einen Syntaxfehler (siehe Statuszeile).\n"
+                    "Trotzdem ans Board senden?"):
+                return
         data = (code.replace("\r\n", "\n").replace("\n", "\r\n")).encode("utf-8")
 
         def worker():
@@ -647,6 +813,67 @@ class NpuStudio(tk.Tk):
             "print('acc     :', npu.acc([1,2,3,4],[1,1,1,1]))\n"
             "print('dot >>2 :', npu.dot([10,10,10,10],[1,1,1,1],2))\n"
             "print('cell x.5:', npu.cell([1,2,3,4],[1,1,1,1],0x40000000,0))\n")
+        self._ide_refresh_syntax()
+
+    # ---- Syntax-Highlighting + Checker -----------------------------------
+    def _ide_on_edit(self, _evt=None):
+        # entprellt: erst 250 ms nach der letzten Taste neu einfaerben/pruefen
+        if self._ide_hl_job is not None:
+            self.after_cancel(self._ide_hl_job)
+        self._ide_hl_job = self.after(250, self._ide_refresh_syntax)
+
+    def _ide_refresh_syntax(self):
+        self._ide_hl_job = None
+        self._ide_highlight()
+        self._ide_check()
+
+    def _ide_highlight(self):
+        ed = self.ide_editor
+        for tag in HL_COLORS:
+            ed.tag_remove(tag, "1.0", "end")
+        text = ed.get("1.0", "end-1c")
+        for ln, line in enumerate(text.split("\n"), start=1):
+            for m in HL_RE.finditer(line):
+                grp = m.lastgroup
+                if grp == "name":                       # Woerter: nur echte Keywords/Builtins
+                    w = m.group()
+                    if w in PY_KEYWORDS:
+                        grp = "kw"
+                    elif w in PY_BUILTINS:
+                        grp = "builtin"
+                    else:
+                        continue
+                ed.tag_add(grp, f"{ln}.{m.start()}", f"{ln}.{m.end()}")
+
+    def _ide_check(self, announce=False):
+        """Prueft den Editor-Inhalt mit dem CPython-Parser (compile(..., 'exec')).
+        Das deckt Syntaxfehler zuverlaessig ab; MicroPython teilt dieselbe
+        Grammatik. Markiert die Fehlerzeile und schreibt die Meldung in die
+        Statuszeile. Gibt True zurueck, wenn der Syntax passt."""
+        ed = self.ide_editor
+        ed.tag_remove("errline", "1.0", "end")
+        code = ed.get("1.0", "end-1c")
+        if not code.strip():
+            self.lbl_ide_status.configure(text="(leer)", foreground="#7f848e")
+            return True
+        try:
+            compile(code, self.ide_path or "<editor>", "exec")
+        except SyntaxError as e:
+            ln = e.lineno or 1
+            ed.tag_add("errline", f"{ln}.0", f"{ln}.end")
+            ed.see(f"{ln}.0")
+            self.lbl_ide_status.configure(
+                text=f"✗ Syntaxfehler Zeile {ln}: {e.msg}", foreground="#e06c75")
+            if announce:
+                messagebox.showerror("Syntaxfehler", f"Zeile {ln}: {e.msg}")
+            return False
+        except Exception as e:                           # z.B. null bytes
+            self.lbl_ide_status.configure(text=f"✗ {e}", foreground="#e06c75")
+            return False
+        self.lbl_ide_status.configure(text="✓ Syntax OK", foreground="#98c379")
+        if announce:
+            messagebox.showinfo("NPU Studio", "Syntax OK – keine Fehler gefunden.")
+        return True
 
     # ---- gemeinsame Helfer -----------------------------------------------
     def _logbox(self, parent, height=16):
