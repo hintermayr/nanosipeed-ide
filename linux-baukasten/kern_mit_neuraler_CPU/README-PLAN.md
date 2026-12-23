@@ -89,7 +89,7 @@ Die DSPs sind das eigentliche Kapital. Mit 16 INT8-MAC-Spuren bei ~45 MHz sind d
 | P4a+ | **Mehrschicht-Co-Sim** + **Fuzz**: zweischichtiges INT8-MLP (8→4 ReLU→2, eigene Quant pro Schicht) über `npu.h` durch den echten Kern, 60 Zufallsnetze | **fertig ✅** (= numpy-Referenz, 60/60) |
 | P4a++ | **Conv-Co-Sim** + **Fuzz**: mehrkanalige INT8-2D-Faltung (im2col im Treiber, Quant pro Ausgabekanal) durch den echten Kern, 20 Zufallsfaltungen | **fertig ✅** (= numpy-Referenz, 20/20) |
 | P4a+++ | **End-zu-Ende-CNN-Co-Sim** + **Fuzz**: komplettes winziges INT8-CNN (Conv→ReLU→MaxPool→Conv→ReLU→FC→Argmax) durch den echten Kern, 8 Zufallsnetze | **fertig ✅** (= numpy-Referenz, 8/8) |
-| P4b | TFLite-Micro + NPU-Kernel-Offload für Conv/FC + echtes (trainiertes) Modell | **Offload-Kernel (FC) ✅** (bit-genau, 20/20 Fuzz); echtes TFLite-Modell + Board offen |
+| P4b | TFLite-Micro + NPU-Kernel-Offload für Conv/FC + echtes (trainiertes) Modell | **Offload-Kernel FC + Conv ✅** (bit-genau, 20/20 + 20/20 Fuzz); echtes TFLite-Modell + Board offen |
 | P5 | Demo: Keyword-Spotting ODER MNIST, Ende-zu-Ende auf dem Board | offen |
 
 ## 5a. P2-Integration – wie sie verdrahtet ist
@@ -338,11 +338,19 @@ die HW) für ein Modell **16 → 8 ReLU → 4** und schreibt `tflm_data.h` + `tf
 zufällige Modelle bit-genau gegen die numpy-TFLite-Referenz (volle Abdeckung: ±127/−128-
 Sättigung, negative Zero-Points/ReLU-Böden, per-channel Mult, asymmetrische Eingabe).
 
+**Conv ebenso (`npu_conv_per_channel_int8`):** dasselbe Muster für
+`tflite::reference_integer_ops::ConvPerChannel` – im2col pro Ausgabepixel, `input_offset
+· Σ filter[oc]` je Kanal in den effektiven Bias gefaltet, per-channel Mult + ReLU-Clamp.
+`gen_tflm_conv.py` / `tflm_conv_test.c` / `tb_soc_tflm_conv.v`, Start:
+`./run_tflm_conv_cosim.sh` (fix `0xf5ee9d08`), Fuzz `./run_tflm_conv_fuzz.sh` = **20/20**
+(mehrkanalige Faltung 6×6×4 → 5×5×4, asymmetrische Eingabe, per-channel Mult). Damit ist
+**FC *und* Conv** – die beiden MAC-dominanten TFLite-Micro-Kernel – als bit-exakter
+NPU-Offload bewiesen.
+
 > **Noch offen an P4b:** ein *echtes, trainiertes* TFLite-Modell (braucht einmal TensorFlow
 > auf dem Host zum Export der Gewichte/Quant-Parameter – nicht installiert) und die
-> Ausführung auf Board-Linux. Der Offload-**Mechanismus** selbst ist damit aber bewiesen:
-> er ist ein bit-exakter Ersatz für TFLite-Micros FC-Kernel. Die Conv-Variante folgt
-> demselben Muster (im2col + per-channel, vgl. 5e) und ist straightforward nachzuziehen.
+> Ausführung auf Board-Linux. Der Offload-**Mechanismus** selbst ist damit aber vollständig
+> bewiesen: ein bit-exakter Ersatz für TFLite-Micros FC- **und** Conv-Kernel.
 
 ## 6. Bezug zum bestehenden Baukasten
 

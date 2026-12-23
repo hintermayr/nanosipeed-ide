@@ -61,4 +61,48 @@ static inline void npu_fully_connected_int8(
     }
 }
 
+// INT8-CONV_2D (per-channel), NPU-beschleunigt, 'valid'-Padding, frei waehlbarer
+// Stride. Dieselbe input_offset-Faltung wie FC: eine Faltung ist viele Punktprodukte
+// ueber im2col-Patches (Reihenfolge fy,fx,ic), und input_offset*sum(filter[oc]) ist
+// je Ausgabekanal konstant -> einmal pro Kanal in den effektiven Bias falten. Spiegelt
+// tflite::reference_integer_ops::ConvPerChannel.
+//   input  : ih*iw*ic INT8, HWC-Flachlayout (input[(y*iw+x)*ic + c])
+//   filter : oc*(fh*fw*ic) INT8, je Kanal flach in Reihenfolge (fy,fx,ic); fh*fw*ic
+//            MUSS Vielfaches von 4 sein (NPU packt 4 INT8/Wort)
+//   bias/out_mult/out_shift : je oc
+//   patch  : Scratch-Puffer >= fh*fw*ic INT8 (vom Aufrufer gestellt)
+//   output : oh*ow*oc INT8, HWC (output[(oy*ow+ox)*oc + k]); oh=(ih-fh)/stride+1 usw.
+static inline void npu_conv_per_channel_int8(
+        uintptr_t base, const npu_fc_params *p,
+        int ih, int iw, int ic, int fh, int fw, int oc_n, int stride,
+        const int8_t *input, const int8_t *filter, const int32_t *bias,
+        const int32_t *out_mult, const int32_t *out_shift,
+        int8_t *patch, int8_t *output) {
+    int L  = fh * fw * ic;
+    int oh = (ih - fh) / stride + 1;
+    int ow = (iw - fw) / stride + 1;
+    for (int oc = 0; oc < oc_n; oc++) {
+        const int8_t *w = filter + (int32_t)oc * L;
+        int32_t wsum = 0;
+        for (int d = 0; d < L; d++) wsum += w[d];
+        int32_t eff_bias = bias[oc] + p->input_offset * wsum;
+        npu_load_w(base, w, L);                                 // Filter je Kanal einmal
+        npu_set_quant(base, out_mult[oc], out_shift[oc], eff_bias, p->output_offset);
+        for (int oy = 0; oy < oh; oy++) {
+            for (int ox = 0; ox < ow; ox++) {
+                int k = 0;                                      // im2col-Patch (fy,fx,ic)
+                for (int fy = 0; fy < fh; fy++)
+                    for (int fx = 0; fx < fw; fx++)
+                        for (int c = 0; c < ic; c++)
+                            patch[k++] = input[((oy*stride + fy)*iw + (ox*stride + fx))*ic + c];
+                int8_t q = npu_run_a(base, patch, L);           // Dot + HW-Requant
+                int32_t v = q;
+                if (v < p->act_min) v = p->act_min;
+                if (v > p->act_max) v = p->act_max;
+                output[(oy*ow + ox)*oc_n + oc] = (int8_t)v;
+            }
+        }
+    }
+}
+
 #endif // NPU_TFLM_H
