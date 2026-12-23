@@ -89,7 +89,7 @@ Die DSPs sind das eigentliche Kapital. Mit 16 INT8-MAC-Spuren bei ~45 MHz sind d
 | P4a+ | **Mehrschicht-Co-Sim** + **Fuzz**: zweischichtiges INT8-MLP (8→4 ReLU→2, eigene Quant pro Schicht) über `npu.h` durch den echten Kern, 60 Zufallsnetze | **fertig ✅** (= numpy-Referenz, 60/60) |
 | P4a++ | **Conv-Co-Sim** + **Fuzz**: mehrkanalige INT8-2D-Faltung (im2col im Treiber, Quant pro Ausgabekanal) durch den echten Kern, 20 Zufallsfaltungen | **fertig ✅** (= numpy-Referenz, 20/20) |
 | P4a+++ | **End-zu-Ende-CNN-Co-Sim** + **Fuzz**: komplettes winziges INT8-CNN (Conv→ReLU→MaxPool→Conv→ReLU→FC→Argmax) durch den echten Kern, 8 Zufallsnetze | **fertig ✅** (= numpy-Referenz, 8/8) |
-| P4b | TFLite-Micro + NPU-Kernel-Offload für Conv/FC + echtes (trainiertes) Modell | offen (braucht TF/Board) |
+| P4b | TFLite-Micro + NPU-Kernel-Offload für Conv/FC + echtes (trainiertes) Modell | **Offload-Kernel (FC) ✅** (bit-genau, 20/20 Fuzz); echtes TFLite-Modell + Board offen |
 | P5 | Demo: Keyword-Spotting ODER MNIST, Ende-zu-Ende auf dem Board | offen |
 
 ## 5a. P2-Integration – wie sie verdrahtet ist
@@ -312,6 +312,37 @@ CPU-Takt fällt unter das 43,875-Ziel. **Zusätzlich: NPU + Forwarding-Kern pass
 NICHT zusammen** – der Full-SoC *inkl.* integrierter NPU placed nicht (LUT4 93 %,
 RAM16SDP4 83 %). Ein Board-Build muss zwischen NPU-Beschleuniger und Forwarding-Durchsatz
 wählen. Volle Zahlen/Analyse: `../06_eigener_kern_doppelter_takt/NOTES-forwarding.md`.
+
+## 5g. P4b – TFLite-Micro-Offload-Kernel (Software, validiert)
+
+Bisher riefen die Co-Sims `npu_cell()` *direkt* auf. P4b hebt das auf **Operator-Ebene**:
+ein Kernel mit der Signatur und Integer-Semantik von
+`tflite::reference_integer_ops::FullyConnected`, der die MAC-Lawine aber auf den NPU
+auslagert – aus TFLite-Micros CPU-Referenzkernel wird ein **NPU-Delegate**, ohne
+Bit-Genauigkeit zu verlieren. ([`npu_tflm.h`](npu_tflm.h): `npu_fully_connected_int8()`.)
+
+Zwei Dinge gehen über P4a+ hinaus, weil echte TFLite-Modelle sie haben:
+- **`input_offset ≠ 0` (asymmetrische Eingabe-Quantisierung).** TFLite-Micro rechnet
+  `acc = Σ (input+input_offset)·filter + bias`. Der NPU liefert nur das rohe Punktprodukt
+  `Σ input·filter`. Der Kernel faltet daher **einmal pro Kanal** den Term
+  `input_offset · Σ filter` in einen **effektiven Bias** – danach ist NPU-Dot + gemmlowp-
+  Requant bit-identisch zu TFLite-Micro.
+- **Per-channel `output_multiplier/shift`** (jedes Ausgangsneuron eigener `M0`/Shift) plus
+  expliziter fused-activation-Clamp `[act_min, act_max]` (z. B. ReLU).
+
+`gen_tflm.py` modelliert die TFLM-Integer-Mathematik in numpy (dieselben srdhm/rdbpot wie
+die HW) für ein Modell **16 → 8 ReLU → 4** und schreibt `tflm_data.h` + `tflm_expected.txt`
+(`(klasse<<28) | FNV-1a-32` über beide Schichtausgaben). `tflm_test.c` fährt beide Schichten
+über `npu_fully_connected_int8()` durch den **echten Pipeline-Kern** (`tb_soc_tflm.v`,
+`soc_pipe_top`). Start: `./run_tflm_cosim.sh`. **Fuzz (`./run_tflm_fuzz.sh [N]`): 20/20**
+zufällige Modelle bit-genau gegen die numpy-TFLite-Referenz (volle Abdeckung: ±127/−128-
+Sättigung, negative Zero-Points/ReLU-Böden, per-channel Mult, asymmetrische Eingabe).
+
+> **Noch offen an P4b:** ein *echtes, trainiertes* TFLite-Modell (braucht einmal TensorFlow
+> auf dem Host zum Export der Gewichte/Quant-Parameter – nicht installiert) und die
+> Ausführung auf Board-Linux. Der Offload-**Mechanismus** selbst ist damit aber bewiesen:
+> er ist ein bit-exakter Ersatz für TFLite-Micros FC-Kernel. Die Conv-Variante folgt
+> demselben Muster (im2col + per-channel, vgl. 5e) und ist straightforward nachzuziehen.
 
 ## 6. Bezug zum bestehenden Baukasten
 
