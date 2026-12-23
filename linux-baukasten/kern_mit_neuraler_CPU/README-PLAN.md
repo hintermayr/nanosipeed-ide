@@ -347,10 +347,23 @@ Sättigung, negative Zero-Points/ReLU-Böden, per-channel Mult, asymmetrische Ei
 **FC *und* Conv** – die beiden MAC-dominanten TFLite-Micro-Kernel – als bit-exakter
 NPU-Offload bewiesen.
 
+**Capstone – ganzes CNN über die Offload-Operatoren.** `tflm_cnn_test.c` fährt ein
+komplettes INT8-CNN (`Conv→ReLU→MaxPool→Conv→ReLU→FC→Argmax`, Eingang 8×8×1) **nicht**
+mehr über rohe `npu_cell()`-Aufrufe (so P4a+++), sondern Operator für Operator über
+`npu_conv_per_channel_int8()` / `npu_fully_connected_int8()` – genau wie ein TFLite-Micro-
+Interpreter den Graphen abarbeitet (MaxPool/ReLU-Fold/Flatten/Argmax auf der CPU). Mit
+asymmetrischer Eingabe und per-channel Mult je Schicht; jede Schicht-Eingabe trägt den
+`input_offset = -zero_point` der Vorschicht. `gen_tflm_cnn.py` liefert die numpy-TFLM-
+Referenz (FNV-1a-32 über **alle** Schichtausgaben). Start: `./run_tflm_cnn_cosim.sh`
+(fix `0x2e6f632a`), Fuzz `./run_tflm_cnn_fuzz.sh` = **12/12** zufällige CNNs bit-genau.
+Damit ist bewiesen, dass die Offload-Operatoren sich zu einem **ganzen Netz komponieren**.
+
 > **Noch offen an P4b:** ein *echtes, trainiertes* TFLite-Modell (braucht einmal TensorFlow
 > auf dem Host zum Export der Gewichte/Quant-Parameter – nicht installiert) und die
 > Ausführung auf Board-Linux. Der Offload-**Mechanismus** selbst ist damit aber vollständig
-> bewiesen: ein bit-exakter Ersatz für TFLite-Micros FC- **und** Conv-Kernel.
+> bewiesen: ein bit-exakter Ersatz für TFLite-Micros FC- **und** Conv-Kernel, bis hin zum
+> ganzen CNN. Es fehlt nur noch, echte *gelernte* Gewichte/Scales statt synthetischer
+> einzuspeisen – derselbe Offload-Pfad trägt sie unverändert.
 
 ## 6. Bezug zum bestehenden Baukasten
 
