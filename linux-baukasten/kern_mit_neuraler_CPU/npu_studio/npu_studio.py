@@ -16,6 +16,7 @@
 import os
 import sys
 import re
+import time
 import queue
 import threading
 import subprocess
@@ -461,6 +462,7 @@ class NpuStudio(tk.Tk):
         # --- obere Werkzeugleiste -----------------------------------------
         bar = ttk.Frame(f); bar.pack(fill="x", padx=6, pady=4)
         ttk.Button(bar, text="Projekt…", command=self._ide_open_project).pack(side="left")
+        ttk.Button(bar, text="Beispiele", command=self._ide_open_examples).pack(side="left", padx=2)
         ttk.Button(bar, text="Neu", command=self._ide_new).pack(side="left", padx=2)
         ttk.Button(bar, text="Speichern", command=self._ide_save).pack(side="left", padx=2)
         ttk.Button(bar, text="Speichern unter…", command=self._ide_saveas).pack(side="left", padx=2)
@@ -506,9 +508,23 @@ class NpuStudio(tk.Tk):
         right.add(tframe, weight=2)
 
         self.bind_all("<F5>", lambda _e: self._ide_run())
-        self._ide_demo()                         # mit einem Beispiel starten
+        self._ide_demo()                         # mit einem Beispiel im Editor starten
+        ex = os.path.join(HERE, "examples")      # Beispielordner gleich anzeigen
+        if os.path.isdir(ex):
+            self.ide_dir = ex
+            self.lbl_ide_dir.configure(text=ex)
+            self._ide_refresh_files()
 
     # ---- Projektverwaltung ----
+    def _ide_open_examples(self):
+        d = os.path.join(HERE, "examples")
+        if not os.path.isdir(d):
+            messagebox.showinfo("NPU Studio", f"Beispielordner fehlt:\n{d}"); return
+        self.ide_dir = d
+        self.lbl_ide_dir.configure(text=d)
+        self._ide_refresh_files()
+        self.post("mpy_term", "[Beispiele geladen – links eine Datei anklicken, dann 'Ausfuehren']\n")
+
     def _ide_open_project(self):
         d = filedialog.askdirectory(title="MicroPython-Projektordner wählen")
         if not d:
@@ -597,19 +613,29 @@ class NpuStudio(tk.Tk):
 
     def _ide_run(self):
         """Editor-Inhalt im REPL ausfuehren – ueber den Paste-Modus (Ctrl-E/Ctrl-D),
-        damit mehrzeiliger/eingerueckter Code zuverlaessig laeuft."""
+        damit mehrzeiliger/eingerueckter Code zuverlaessig laeuft. Gesendet wird
+        GEDROSSELT in kleinen Haeppchen (der RX-FIFO des Boards ist nur 16 Byte tief;
+        ein ungebremster Block-Paste bei 115200 wuerde ihn ueberlaufen und den Code
+        verstuemmeln). Laeuft im Thread, damit die GUI nicht einfriert."""
         if not self.ser:
             messagebox.showinfo("NPU Studio", "Nicht verbunden (Verbinden drücken)."); return
         code = self.ide_editor.get("1.0", "end-1c")
         if not code.strip():
             return
-        try:
-            self.ser.write(b"\r\x05")                              # Ctrl-E: Paste-Modus
-            self.ser.write(code.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8"))
-            self.ser.write(b"\r\x04")                              # Ctrl-D: ausfuehren
-            self.post("mpy_term", "\n[Skript an REPL gesendet]\n")
-        except Exception as e:
-            self.post("mpy_term", f"[TX-Fehler] {e}\n")
+        data = (code.replace("\r\n", "\n").replace("\n", "\r\n")).encode("utf-8")
+
+        def worker():
+            try:
+                self.ser.write(b"\r\x05"); self.ser.flush()        # Ctrl-E: Paste-Modus
+                time.sleep(0.1)
+                for i in range(0, len(data), 8):                   # 8-Byte-Haeppchen < FIFO-Tiefe
+                    self.ser.write(data[i:i + 8]); self.ser.flush()
+                    time.sleep(0.003)
+                self.ser.write(b"\r\x04"); self.ser.flush()        # Ctrl-D: ausfuehren
+                self.post("mpy_term", "\n[Skript an REPL gesendet]\n")
+            except Exception as e:
+                self.post("mpy_term", f"[TX-Fehler] {e}\n")
+        threading.Thread(target=worker, daemon=True).start()
 
     def _ide_demo(self):
         self.ide_editor.delete("1.0", "end")
