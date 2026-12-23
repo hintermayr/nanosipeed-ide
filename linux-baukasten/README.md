@@ -16,6 +16,14 @@ nur-eigener-Code, oder echtes Linux.
 | **A** | [`03-vexriscv/`](03-vexriscv/) | Linux-fähiger VexRiscv/LiteX-SoC + SDRAM | ❌ externe IP | ⚙️ generieren | ✅ ja (bewährt) |
 | **C** | [`04-eigener-mmu-kern/`](04-eigener-mmu-kern/) | Eigener Linux-fähiger Kern – **M1–M8 + M9a (integrierter, synthetisierbarer SoC-Top) fertig+verifiziert**, nur echter Linux-Boot (M9b) offen | ✅ ja | ⚙️ M1–M9a laufen | Ziel (Linux-Boot) |
 
+Darauf aufbauend (alles Variante-C-Linie, selbst gebauter Kern):
+
+| Teil | Was es ist |
+|------|------------|
+| [`05-kernel-modul/`](05-kernel-modul/) | Lauffähiges Linux-**Kernel-Modul** `hello_nanosipeed` (misc-Zeichengerät `/dev/nanosipeed`) als Begleitmaterial. |
+| [`06_eigener_kern_doppelter_takt/`](06_eigener_kern_doppelter_takt/) | **On-Board-Bring-up** des eigenen Kerns: Zwei-Takt-Design (CPU ~44–48 MHz / SDRAM 36 MHz, CDC-Brücke), **L1-Cache**, echter `sdram32`, 5-stufige **Pipeline-Variante** (`rv32ima_mmu_pipe.v`, 12/12 Benches). Funktional in Sim+Synthese bewiesen; **offen bleibt nur der physische Linux-Boot vom Board** (`.fs` flashen + Kernel/DTB von SD). |
+| [`kern_mit_neuraler_CPU/`](kern_mit_neuraler_CPU/) | **INT8-NPU** (MMIO-MAC-Beschleuniger auf den GW2AR-DSP-Blöcken), die der Linux-Kern Schicht für Schicht ansteuert, um **quantisierte TensorFlow-Lite-Modelle** (MNIST-CNN / Keyword-Spotting) bit-genau zu rechnen. Co-Sim gegen die numpy-Referenz verifiziert. |
+
 ## Empfohlene Reihenfolge
 
 1. **Jetzt etwas Laufendes sehen → Variante D.** Vollständig eigener Mini-Kernel,
@@ -38,6 +46,19 @@ nur-eigener-Code, oder echtes Linux.
 
 Der Mini-Kernel (D) ist genau so gebaut, dass er **mit** diesen Grenzen gut lebt
 und trotzdem echtes Multitasking zeigt.
+
+## Das Buch zum Projekt
+
+Das ganze Projekt ist als vierbändige Buchreihe dokumentiert (PDFs in
+[`04-eigener-mmu-kern/doku/`](04-eigener-mmu-kern/doku/), gebaut aus Markdown mit
+`build-pdf.py`):
+
+| Band | Titel | Thema |
+|------|-------|-------|
+| **1** | *Vom Transistor zur CPU* | Von den Grundlagen über Logik bis zum eigenen RISC-V-Kern |
+| **2** | *Linux für den FPGA-Prozessor* | MMU, SoC, Buildroot, der Weg zu echtem Linux |
+| **3** | *Die Schnittstellen* | Peripherie, Takt, SDRAM-Wall, serielle SD-Deploy, Cache |
+| **4** | *TensorFlow Lite mit Mammut* | Die INT8-NPU: TF-Modell → Quantisierung → Hardware → Board, inkl. Jupyter-Lab-Kapitel und Workshop (173 Seiten, 54 Kapitel) |
 
 ## Status (Stand dieser Lieferung)
 
@@ -65,3 +86,11 @@ und trotzdem echtes Multitasking zeigt.
   Linux fertig. Offen ist nur noch der echte **Linux-Boot (M9b)**: echte
   GW2AR-SDRAM-Timings + BSRAM-Mapping, Bitstream aufs Board, echtes OpenSBI +
   Kernel/DTB/rootfs aus Variante B on-board bringen.
+- **05 (Kernel-Modul):** fertig, lauffähiges `hello_nanosipeed`-Modul als
+  Buch-Begleitmaterial.
+- **06 (Zwei-Takt / On-Board):** Zwei-Takt-CDC, L1-Cache, `sdram32` und
+  Pipeline-Kern (12/12 Benches) in Sim+Synthese bewiesen; offen nur noch der
+  physische Linux-Boot vom Board (DTB-timebase = CPU-Takt beachten).
+- **NPU (`kern_mit_neuraler_CPU`):** INT8-MMIO-Beschleuniger + Treiber (`npu.h`),
+  bit-genaue CPU/NPU-Co-Sim gegen numpy-Referenz (FC, Conv, volles CNN); voller
+  SoC-Synth fehlerfrei. Offen: TFLite-Micro-Offload + reales Modell aufs Board.
