@@ -15,7 +15,9 @@ DEVICE="GW2AR-LV18QN88C8/I7"
 FAMILY="GW2A-18C"
 
 echo "== 0/3  Monitor-Firmware bauen (npu_mon.c) =="
-"$TC/riscv-none-elf-gcc" -march=rv32ima_zicsr -mabi=ilp32 -O1 -ffreestanding -nostdlib \
+# -msmall-data-limit=0: keine Small-Data-Sektionen -> keine gp-relative Adressierung
+# (start_main.S initialisiert gp NICHT; sonst laendeten const-Arrays bei Adresse 0).
+"$TC/riscv-none-elf-gcc" -march=rv32ima_zicsr -mabi=ilp32 -O1 -msmall-data-limit=0 -ffreestanding -nostdlib \
     -nostartfiles -Wl,-T,link_board.ld start_main.S npu_mon.c -o npu_mon.elf
 "$TC/riscv-none-elf-objcopy" -O binary npu_mon.elf npu_mon.bin
 python3 -I "$MK/bin2hex.py" npu_mon.bin firmware.hex >/dev/null

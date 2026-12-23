@@ -85,6 +85,90 @@ static void selftest(void){
     ps((acc==10 && res==10) ? "OK\r\n" : "FEHLER (NPU im Bitstream?)\r\n");
 }
 
+/* ---- HW-Test-Batterie: deckt Vorzeichen, Mehr-Chunk, Shift, ReLU, Saettigung
+   und den vollen gemmlowp-Requant-Pfad auf echtem Silizium ab. ---- */
+static unsigned packv(const signed char*p){
+    return ((unsigned)(p[0]&0xFF))        | ((unsigned)(p[1]&0xFF) << 8)
+         | ((unsigned)(p[2]&0xFF) << 16)  | ((unsigned)(p[3]&0xFF) << 24);
+}
+/* Eine Zelle rechnen: A*W ueber len INT8 (Vielfaches von 4), Shift-Pfad-CFG. */
+static void cell(const signed char*a, const signed char*w, int len, int shift, int relu){
+    int nch = len >> 2;
+    for(int i=0;i<nch;i++){
+        NPU_REG(NPU_A + (i<<2)) = packv(a + (i<<2));
+        NPU_REG(NPU_W + (i<<2)) = packv(w + (i<<2));
+    }
+    NPU_REG(NPU_NCHUNK) = (unsigned)nch;
+    NPU_REG(NPU_CFG)    = ((unsigned)shift & 0x1Fu) | (relu ? 0x100u : 0u);
+    NPU_REG(NPU_NBATCH) = 1u;
+    NPU_REG(NPU_CTRL)   = 1u;
+    unsigned g=0; while(!(NPU_REG(NPU_STATUS) & 0x2u)){ if(++g > 200000u) break; }
+    NPU_REG(NPU_IRQACK) = 1u;
+}
+/* RESULT_RQ = gemmlowp-Requant des zuletzt gelatchten ACC mit diesen Parametern. */
+static int rq(unsigned m0, int bias, int shift, int zp){
+    NPU_REG(NPU_M0)      = m0;
+    NPU_REG(NPU_BIAS)    = (unsigned)bias;
+    NPU_REG(NPU_OUT_ZP)  = (unsigned)zp;
+    NPU_REG(NPU_RQSHIFT) = (unsigned)shift;     /* nur [6:0] zaehlen, Vorzeichen in Bit6 */
+    return (int)NPU_REG(NPU_RESULT_RQ);
+}
+static int g_fail;
+static void chk(const char*name, int got, int exp){
+    ps("[T] "); ps(name);
+    ps(" got="); pdec(got); ps(" exp="); pdec(exp);
+    if(got==exp) ps("  OK\r\n"); else { ps("  FAIL\r\n"); g_fail++; }
+}
+static void runtests(void){
+    g_fail = 0;
+    ps("[TEST] NPU-HW-Batterie (echtes Silizium)\r\n");
+    const signed char w1[4]  = {1,1,1,1};
+    const signed char w8[8]  = {1,1,1,1,1,1,1,1};
+
+    /* --- Shift-Pfad (RESULT) --- */
+    { const signed char a[4]={1,2,3,4};   cell(a,w1,4,0,0);
+      chk("T1 dot=10",         (int)NPU_REG(NPU_ACC),10);
+      chk("T1 RESULT",         (int)NPU_REG(NPU_RESULT),10); }
+    { const signed char a[4]={-5,10,-3,2}; const signed char w[4]={2,1,1,1}; cell(a,w,4,0,0);
+      chk("T2 neg acc=-1",     (int)NPU_REG(NPU_ACC),-1);
+      chk("T2 RESULT=-1",      (int)NPU_REG(NPU_RESULT),-1); }
+    { const signed char a[8]={1,2,3,4,5,6,7,8}; cell(a,w8,8,0,0);
+      chk("T3 len8 acc=36",    (int)NPU_REG(NPU_ACC),36);
+      chk("T3 RESULT=36",      (int)NPU_REG(NPU_RESULT),36); }
+    { const signed char a[4]={10,10,10,10}; cell(a,w1,4,2,0);
+      chk("T4 acc=40 >>2",     (int)NPU_REG(NPU_ACC),40);
+      chk("T4 RESULT=10",      (int)NPU_REG(NPU_RESULT),10); }
+    { const signed char a[4]={-5,0,0,0}; cell(a,w1,4,0,1);
+      chk("T5 ReLU acc=-5",    (int)NPU_REG(NPU_ACC),-5);
+      chk("T5 RESULT=0",       (int)NPU_REG(NPU_RESULT),0);
+      cell(a,w1,4,0,0);
+      chk("T5 ohne ReLU=-5",   (int)NPU_REG(NPU_RESULT),-5); }
+    { const signed char a[4]={100,100,100,100}; cell(a,w1,4,0,0);
+      chk("T6 sat+ acc=400",   (int)NPU_REG(NPU_ACC),400);
+      chk("T6 RESULT=127",     (int)NPU_REG(NPU_RESULT),127); }
+    { const signed char a[4]={-100,-100,-100,-100}; cell(a,w1,4,0,0);
+      chk("T7 sat- acc=-400",  (int)NPU_REG(NPU_ACC),-400);
+      chk("T7 RESULT=-128",    (int)NPU_REG(NPU_RESULT),-128); }
+
+    /* --- gemmlowp-Requant-Pfad (RESULT_RQ), Erwartung aus TFLite-Referenz --- */
+    { const signed char a[4]={1,2,3,4}; cell(a,w1,4,0,0);
+      chk("RQ1 10*0.5",        rq(0x40000000u,0,0,0),5); }
+    { const signed char a[4]={1,2,3,4}; cell(a,w1,4,0,0);
+      chk("RQ2 10*0.5+zp7",    rq(0x40000000u,0,0,7),12); }
+    { const signed char a[4]={25,25,25,25}; cell(a,w1,4,0,0);
+      chk("RQ3 100 b28 r1 zp-5",rq(0x40000000u,28,-1,-5),27); }
+    { const signed char a[8]={125,125,125,125,125,125,125,125}; cell(a,w8,8,0,0);
+      chk("RQ4 1000*~1 >>3",   rq(0x7FFFFFFFu,0,-3,0),125); }
+    { const signed char a[4]={-10,-10,-10,-10}; cell(a,w1,4,0,0);
+      chk("RQ5 -40*0.5",       rq(0x40000000u,0,0,0),-20); }
+    { const signed char a[8]={127,127,127,127,127,127,127,127}; const signed char w[8]={127,127,127,127,127,127,127,127};
+      cell(a,w,8,0,0);
+      chk("RQ6 gross -> sat",  rq(0x7FFFFFFFu,0,-2,0),127); }
+
+    ps("[TEST] "); pdec(g_fail);
+    ps(g_fail==0 ? " Fehler -> ALLE BESTANDEN\r\n" : " Fehler -> FEHLGESCHLAGEN\r\n");
+}
+
 /* minimaler, nullterminierter String-Vergleich */
 static int streq(const char*a, const char*b){
     while(*a && *b){ if(*a!=*b) return 0; a++; b++; }
@@ -105,8 +189,9 @@ void main(void){
             if(n==0){ /* leere Zeile */ }
             else if(streq(line,"npu?"))      dump_npu();
             else if(streq(line,"npu!"))      selftest();
+            else if(streq(line,"test"))      runtests();
             else if(streq(line,"help") || streq(line,"?"))
-                ps("[NPU] npu? = Register auslesen, npu! = Selbsttest\r\n");
+                ps("[NPU] npu? = Register, npu! = Selbsttest, test = HW-Test-Batterie\r\n");
             else { ps("[NPU] unbekannt: "); ps(line); ps("\r\n"); }
             n = 0;
             ps("> ");

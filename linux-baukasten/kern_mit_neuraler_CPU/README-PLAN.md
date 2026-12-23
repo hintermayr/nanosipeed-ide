@@ -90,7 +90,7 @@ Die DSPs sind das eigentliche Kapital. Mit 16 INT8-MAC-Spuren bei ~45 MHz sind d
 | P4a++ | **Conv-Co-Sim** + **Fuzz**: mehrkanalige INT8-2D-Faltung (im2col im Treiber, Quant pro Ausgabekanal) durch den echten Kern, 20 Zufallsfaltungen | **fertig ✅** (= numpy-Referenz, 20/20) |
 | P4a+++ | **End-zu-Ende-CNN-Co-Sim** + **Fuzz**: komplettes winziges INT8-CNN (Conv→ReLU→MaxPool→Conv→ReLU→FC→Argmax) durch den echten Kern, 8 Zufallsnetze | **fertig ✅** (= numpy-Referenz, 8/8) |
 | P4b | TFLite-Micro + NPU-Kernel-Offload für Conv/FC + echtes (trainiertes) Modell | **Offload-Kernel FC + Conv ✅** (bit-genau, 20/20 + 20/20 Fuzz); echtes TFLite-Modell + Board offen |
-| P5 | Demo: Keyword-Spotting ODER MNIST, Ende-zu-Ende auf dem Board | offen |
+| P5 | Demo: Keyword-Spotting ODER MNIST, Ende-zu-Ende auf dem Board | Board-Bitstream **gebaut** (`soc_npu_board.fs`, NPU-Monitor, Fmax 35.71 MHz); Selbsttest-Harness bereit (`run_npu_board_selftest.py`); HW-Flash/`npu!`-Lauf steht noch aus (nur mit ausdrücklicher Freigabe) |
 
 ## 5a. P2-Integration – wie sie verdrahtet ist
 
@@ -385,6 +385,25 @@ sowohl für Dense- als auch für Convolution-Netze belegt – ohne TensorFlow.
 > **und** Conv-Kernel, komponiert zum ganzen CNN, und trägt ein **echt trainiertes +
 > post-training-quantisiertes** Modell ohne Genauigkeitsverlust. TF würde nur die
 > Modellquelle tauschen – der Offload-Pfad bleibt identisch.
+
+## 5h. P5 – On-Board-Bring-up (Bitstream gebaut, Flash steht aus)
+
+Für den Beweis auf **echtem Silizium** gibt es im Nachbarverzeichnis
+`06_eigener_kern_doppelter_takt/` einen schlanken Board-SoC mit der NPU: minimaler
+`rv32ima_mmu_core` + UART + CLINT/PLIC + **NPU @ 0x0200E000** (kein SDRAM, 27-MHz-Takt),
+Firmware `npu_mon.c` (serieller Monitor). Gebaut mit `./build_npu_mon.sh` →
+**`soc_npu_board.fs`** (yosys → nextpnr-himbaechel → gowin_pack, **Fmax 35,71 MHz**, Timing
+mit Reserve erfüllt). Der Monitor versteht über die Konsolen-UART (115200 8N1):
+
+- `npu?` – Live-Registerabzug der NPU,
+- `npu!` – HW-Selbsttest: `A=[1,2,3,4]·W=[1,1,1,1] → acc=10, RESULT=10 → OK`
+  (Beweis des INT8-MMIO-Datenpfads auf der HW).
+
+Bring-up mit einem Kommando: **`run_npu_board_selftest.py`** flasht den Bitstream
+**flüchtig ins SRAM** (openFPGALoader **ohne** `-f`, d. h. der permanente SPI-Flash bleibt
+unberührt – ein Power-Cycle stellt das vorhandene Image wieder her), fährt dann `npu?`/`npu!`
+und liefert Exit 0 nur bei `OK`. Der eigentliche Flash-Schritt fasst die Hardware an und
+wird nur mit ausdrücklicher Freigabe ausgeführt.
 
 ## 6. Bezug zum bestehenden Baukasten
 

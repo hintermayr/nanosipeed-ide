@@ -112,6 +112,7 @@ BAND4 = [
     "KT41-schwerere-aufgaben",
     "KT42-eigenes-projekt-rezept",
     "KT43-npu-erweitern",
+    "KT45-npu-hardwaretests",
     "KT44-gesamtzusammenfassung",
     "W1-workshop-npu",
 ]
