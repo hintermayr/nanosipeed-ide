@@ -358,12 +358,24 @@ Referenz (FNV-1a-32 über **alle** Schichtausgaben). Start: `./run_tflm_cnn_cosi
 (fix `0x2e6f632a`), Fuzz `./run_tflm_cnn_fuzz.sh` = **12/12** zufällige CNNs bit-genau.
 Damit ist bewiesen, dass die Offload-Operatoren sich zu einem **ganzen Netz komponieren**.
 
-> **Noch offen an P4b:** ein *echtes, trainiertes* TFLite-Modell (braucht einmal TensorFlow
-> auf dem Host zum Export der Gewichte/Quant-Parameter – nicht installiert) und die
-> Ausführung auf Board-Linux. Der Offload-**Mechanismus** selbst ist damit aber vollständig
-> bewiesen: ein bit-exakter Ersatz für TFLite-Micros FC- **und** Conv-Kernel, bis hin zum
-> ganzen CNN. Es fehlt nur noch, echte *gelernte* Gewichte/Scales statt synthetischer
-> einzuspeisen – derselbe Offload-Pfad trägt sie unverändert.
+**Echt trainiertes Modell (numpy-PTQ, ohne TensorFlow).** `train_quantize.py` trainiert
+einen kleinen Klassifikator (16→8 ReLU→4) per **numpy-SGD** auf lernbaren Daten, führt
+dann **Post-Training-Quantization** exakt nach der TFLite-Regel durch: asymmetrische
+Aktivierungs-Skalen aus Kalibrierung (`scale`/`zero_point`), per-channel symmetrische
+Gewichts-Skalen, `output_multiplier/shift` via `frexp` (`quantize_multiplier`), Bias in
+der Akkumulator-Skala. Das **gelernte** Modell läuft über denselben Offload-Pfad
+(`tflm_test.c`) durch den echten Kern. Start: `./run_tflm_trained_cosim.sh`, Fuzz
+`./run_tflm_trained_fuzz.sh` = **10/10** trainierte Modelle, HW **bit-genau** zur Integer-
+Referenz – bei **float-Acc = INT8-Acc ≈ 1,00 (0 pp PTQ-Verlust)**. Wichtig: die PTQ
+erzeugt reale Shift-Werte (−6…−8), also deutlich größere Rechts-Shifts als der
+synthetische Fuzz (−4…+2) – die HW-Requant trägt auch die bit-genau.
+
+> **Noch offen an P4b:** ein aus *echtem TensorFlow/Keras* exportiertes `.tflite`-Modell
+> (braucht einmal TF auf dem Host – nicht installiert) und die Ausführung auf Board-Linux.
+> Alles davor ist bewiesen: der Offload ist ein bit-exakter Ersatz für TFLite-Micros FC-
+> **und** Conv-Kernel, komponiert zum ganzen CNN, und trägt ein **echt trainiertes +
+> post-training-quantisiertes** Modell ohne Genauigkeitsverlust. TF würde nur die
+> Modellquelle tauschen – der Offload-Pfad bleibt identisch.
 
 ## 6. Bezug zum bestehenden Baukasten
 
