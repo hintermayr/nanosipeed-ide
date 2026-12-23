@@ -15,8 +15,16 @@
 #include "py/runtime.h"
 #include "py/obj.h"
 
+// Registerbasis: bare-metal zeigt direkt auf die physische MMIO-Adresse; unter
+// Linux (NPU_USE_DEVMEM) liegt die per /dev/mem gemappte virtuelle Basis in
+// npu_mmio_base (gesetzt von main_linux.c). Sonst identischer Code.
+#ifdef NPU_USE_DEVMEM
+extern volatile uint8_t *npu_mmio_base;
+#define NPU_REG(o)   (*(volatile uint32_t *)(npu_mmio_base + (o)))
+#else
 #define NPU_BASE     0x0200E000u
 #define NPU_REG(o)   (*(volatile uint32_t *)(NPU_BASE + (o)))
+#endif
 #define NPU_CTRL     0x00u
 #define NPU_STATUS   0x04u
 #define NPU_NCHUNK   0x08u

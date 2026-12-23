@@ -60,6 +60,16 @@ fi
 
 # Config vorbereiten: initramfs-Liste + init-Pfad absolut einsetzen
 sed "s#REPLACE_INIT_PATH#${HERE}/init#" initramfs.list > "${KDIR}/.initramfs.list"
+
+# Optional: MicroPython-Userspace-Binary (import npu via /dev/mem) ins initramfs
+# legen, wenn MP_BIN gesetzt ist. Default: NICHT enthalten (spart RAM, 8 MB sind
+# knapp). Beispiel:
+#   MP_BIN=../python/micropython/ports/nanosipeed_linux/build/micropython ./build-kernel.sh
+if [ -n "${MP_BIN:-}" ] && [ -f "${MP_BIN}" ]; then
+    MP_ABS="$(readlink -f "${MP_BIN}")"
+    echo "file /micropython ${MP_ABS} 755 0 0" >> "${KDIR}/.initramfs.list"
+    echo "== initramfs: MicroPython eingebunden (${MP_ABS}, $(( $(wc -c < "${MP_ABS}") / 1024 )) KiB) =="
+fi
 sed "s#REPLACE_INITRAMFS_LIST#${HERE}/${KDIR}/.initramfs.list#" kernel-fragment.config \
     > "${KDIR}/.eigen-fragment.config"
 
