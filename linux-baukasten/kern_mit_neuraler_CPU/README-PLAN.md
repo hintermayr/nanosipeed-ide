@@ -370,6 +370,15 @@ Referenz – bei **float-Acc = INT8-Acc ≈ 1,00 (0 pp PTQ-Verlust)**. Wichtig: 
 erzeugt reale Shift-Werte (−6…−8), also deutlich größere Rechts-Shifts als der
 synthetische Fuzz (−4…+2) – die HW-Requant trägt auch die bit-genau.
 
+Und als **trainiertes CNN** (nicht nur FC): `train_quantize_cnn.py` trainiert ein echtes
+Faltungsnetz (Conv→ReLU→MaxPool→Conv→ReLU→FC) per numpy-SGD inkl. eigenem Conv-/MaxPool-
+Backprop auf lernbaren 8×8-„Bildern", quantisiert per-Schicht (MaxPool erhält Skala/ZP der
+Conv-Schicht, genau wie TFLite) und läuft über **dieselbe** CNN-Offload-Kette
+(`tflm_cnn_test.c`). Start: `./run_tflm_cnn_trained_cosim.sh`, Fuzz
+`./run_tflm_cnn_trained_fuzz.sh` = **5/5** trainierte CNNs, HW bit-genau, float-Acc =
+INT8-Acc ≈ 1,00. Damit ist der volle Weg **Training → PTQ → NPU-Offload → echter Kern**
+sowohl für Dense- als auch für Convolution-Netze belegt – ohne TensorFlow.
+
 > **Noch offen an P4b:** ein aus *echtem TensorFlow/Keras* exportiertes `.tflite`-Modell
 > (braucht einmal TF auf dem Host – nicht installiert) und die Ausführung auf Board-Linux.
 > Alles davor ist bewiesen: der Offload ist ein bit-exakter Ersatz für TFLite-Micros FC-
