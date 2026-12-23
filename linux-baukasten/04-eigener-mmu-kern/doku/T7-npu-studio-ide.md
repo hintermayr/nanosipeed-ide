@@ -5,23 +5,25 @@ ziehen, bauen, flashen, debuggen – lassen sich einzeln auf der Kommandozeile e
 bequemer ist eine kleine Werkbank, die alles an einem Ort bündelt: **NPU Studio**, eine
 Desktop-IDE in Python/Tkinter, die genau diesen Band-4-Workflow abbildet.
 
-## T7.1 – Vier Tabs für den ganzen Weg
+## T7.1 – Fünf Tabs für den ganzen Weg
 
 ```mermaid
 flowchart LR
   subgraph IDE["NPU Studio (Tkinter)"]
     M["① Modell<br/>.tflite lesen / Mini-CNN trainieren<br/>→ Parameter → C-Header"]
     F["② Flashen & Deploy<br/>openFPGALoader (SRAM/Flash)<br/>Seriell→SD (sdput.py)"]
-    K["③ Konsole<br/>serielles Terminal (pyserial)"]
-    N["④ NPU-Info<br/>Registerkarte + live geparste [NPU]/logits=/argmax="]
+    P["③ MicroPython-IDE<br/>Editor + Highlighting + Syntax-Checker<br/>Ein-Klick-Deploy + REPL-Terminal"]
+    K["④ Konsole<br/>serielles Terminal (pyserial)"]
+    N["⑤ NPU-Info<br/>Registerkarte + live geparste [NPU]/logits=/argmax="]
   end
-  M --> F --> K --> N
+  M --> F --> P --> K --> N
 ```
 
 | Tab | Was er tut | Entspricht in [T6](T6-modell-aufs-board.md) |
 |---|---|---|
 | **Modell** | `.tflite` einlesen *oder* Mini-CNN trainieren, Quant-Parameter extrahieren, C-Header exportieren | Stationen ①–③ |
 | **Flashen & Deploy** | Bitstream ins SRAM/Flash; Firmware/Kernel/DTB per Seriell→SD | Stationen ⑤–⑥ |
+| **MicroPython-IDE** | Python-Editor mit Highlighting + Syntax-Checker, Projektverwaltung, Ein-Klick-Deploy von MicroPython aufs Board, REPL-Terminal | der NPU-aus-Python-Weg aus [KT46](KT46-micropython-npu.md) |
 | **Konsole** | serielles Terminal zum Board | Debugging |
 | **NPU-Info** | Registerkarte als Referenz + Live-Mitschnitt der `[NPU]`-Zeilen | der Monitor aus T6.8 |
 
@@ -163,6 +165,84 @@ robustesten – man startet `python3 npu_studio.py` und es läuft, auch offline,
 Raspberry Pi am Board. Die Quant-Mathematik (`quantize.py`) ist davon getrennt und pur NumPy,
 also auch ohne GUI test- und skriptbar. Trennung von Rechnen und Oberfläche – dieselbe
 Disziplin wie HW/SW-Trennung im Rest des Projekts.
+
+## T7.9 – Die MicroPython-IDE: schreiben, prüfen, aufs Board
+
+Der fünfte Tab ist eine kleine Programmier-IDE für genau den Weg aus
+[KT46](KT46-micropython-npu.md): Python-Code schreiben, der auf dem bare-metal
+MicroPython der NPU zuruft – und das ganz ohne Kommandozeile. Drei Teile:
+
+```mermaid
+flowchart LR
+  subgraph T["MicroPython-IDE-Tab"]
+    E["Editor<br/>Highlighting + Syntax-Checker"]
+    L["Projektliste (.py)<br/>+ Beispiele"]
+    R["Terminal (REPL)<br/>serieller Mitschnitt"]
+  end
+  L -->|Datei anklicken| E
+  E -->|▶ Ausführen| R
+```
+
+**Syntax-Highlighting.** Der Editor färbt den Code zeilenweise und entprellt (250 ms
+nach der letzten Taste), damit das Tippen flüssig bleibt. Strings und Kommentare
+haben Vorrang – ein `def` *innerhalb* eines Strings wird also nicht als Schlüsselwort
+eingefärbt:
+
+| Farbe | Kategorie |
+|---|---|
+| lila | Schlüsselwörter (`import`, `for`, `def`, `return`, …) |
+| grün | Zeichenketten |
+| grau | Kommentare |
+| orange | Zahlen (auch `0x…`-Hex, z. B. `M0 = 0x40000000`) |
+| blau | Builtins (`print`, `range`, `len`, …) |
+| gelb | Dekoratoren (`@…`) |
+
+**Syntax-Checker.** Vor dem Senden prüft die IDE den Code mit dem CPython-Parser
+(`compile(code, …, "exec")`). MicroPython teilt dieselbe Grammatik, also werden echte
+Syntaxfehler zuverlässig erkannt – **bevor** halbfertiger Code das Board verwirrt. Eine
+Statuszeile unter dem Editor zeigt `✓ Syntax OK` (grün) oder `✗ Syntaxfehler Zeile N: …`
+(rot) und hinterlegt die Fehlerzeile. Das läuft automatisch beim Tippen und beim Laden
+einer Datei, zusätzlich auf Knopfdruck „Prüfen". „▶ Ausführen" prüft zuerst und fragt bei
+einem Fehler nach, statt kaputten Code zu schicken.
+
+**Ein-Klick-Deploy.** Der eigentliche Knackpunkt ist, MicroPython überhaupt aufs Board
+zu bekommen. `mp_board.fs` ist nur ein **Loader**: nach dem Reset meldet er sich mit
+`SENDPY` und wartet auf die MicroPython-Firmware. Der Knopf **„MicroPython laden"** macht
+die ganze Kette automatisch:
+
+```mermaid
+sequenceDiagram
+  participant IDE as NPU Studio
+  participant FPGA as Tang Nano 20K
+  participant MP as MicroPython (SDRAM)
+  IDE->>FPGA: openFPGALoader mp_board.fs (SRAM, flüchtig)
+  FPGA-->>IDE: "SENDPY" (boot_mp-Loader wartet)
+  IDE->>FPGA: [Länge u32][firmware.bin, 4-KiB-Blöcke]
+  FPGA->>MP: ins SDRAM kopieren, dorthin springen
+  MP-->>IDE: MicroPython-Banner + >>>
+  Note over IDE,MP: Port bleibt verbunden → „Ausführen" geht sofort
+```
+
+Zwei Fallen, die der Tab bewusst umschifft:
+
+- **Richtiger Port.** MicroPython spricht über **`/dev/ttyUSB1` @ 115200**. `/dev/ttyUSB0`
+  ist der **JTAG-Kanal** des FT2232 und lässt sich nicht als UART öffnen – der Versuch
+  endet in „Could not configure port: Input/output error". Die IDE hat darum eigene
+  Port/Baud-Felder, vorbelegt auf ttyUSB1/115200.
+- **Gedrosseltes Senden.** Der Empfangs-FIFO des Boards ist nur **16 Byte** tief. Ein
+  ungebremster Block-Paste bei 115200 liefe über und verstümmelte den Code. „Ausführen"
+  schickt den Editor-Inhalt darum im MicroPython-Paste-Modus (`Ctrl-E`/`Ctrl-D`) in
+  **8-Byte-Häppchen** mit kurzen Pausen, in einem eigenen Thread.
+
+Mitgeliefert sind vier Beispiele (Knopf „Beispiele"): NPU-Grundlagen (`selftest`/`acc`),
+Shift+ReLU+Sättigung, gemmlowp-Requant (`cell` mit `M0`/Shift/Bias/Zero-Point) und eine
+ganze FC-Schicht in Python. Der komplette Weg – Bitstream laden, Firmware hochladen,
+Beispiel ausführen – wurde **auf echter Hardware** durchlaufen (`selftest: True`,
+`acc: 10`, `cell ×0.5: 5`).
+
+> Hinweis: Das ist **bare-metal** MicroPython – es läuft *statt* Linux auf dem RISC-V,
+> nicht *unter* Linux. MicroPython als Userspace-Programm auf dem Linux-Kern (mit
+> `/dev/mem`-Zugriff auf die NPU) ist ein eigener, noch offener Ausbauschritt.
 
 > 🦣 **Die Lehre dieses Kapitels.** Eine gute Werkbank versteckt die Mathematik nicht, sondern
 > macht sie zugänglich: `quantize.py` rechnet bit-genau und ist ohne GUI importierbar; die
