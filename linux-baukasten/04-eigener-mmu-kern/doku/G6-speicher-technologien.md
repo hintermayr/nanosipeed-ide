@@ -519,9 +519,9 @@ festen Platz im System – und fast alle tauchen in unserem Projekt tatsächlich
 
 Damit kennen wir *woraus* Speicher gemacht ist. Wie man viele solcher Zellen zu
 einem adressierbaren **Speicherwort** zusammenfasst und über einen **Bus**
-anspricht, hat [G5](G5-speicher-busse.md) gezeigt; wie unser Controller das
+anspricht, haben wir in den Grundlagen gesehen; wie unser Controller das
 konkrete SDRAM bedient, folgt in [Kapitel 13](13-sdram.md).
 
 ---
 
-*Weiter mit [K1 – Überblick über den Code-Durchgang](K1-ueberblick.md).*
+*Weiter mit [G7 – Maschinensprache, Assembler und das ELF-Format](G7-assembler-elf.md).*

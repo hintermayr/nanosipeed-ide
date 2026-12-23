@@ -247,7 +247,7 @@ der **Scheduler**. Hier gibt es zwei grundverschiedene Philosophien:
 | Timer nötig? | nein | **ja** |
 | geretteter Kontext | nur callee-saved (13 Register) | **voller** Trap-Rahmen |
 | ein hängender Prozess | blockiert alle | wird einfach unterbrochen |
-| **Beispiel im Buch** | **Mini-Kernel [K12](K12-code-minikernel.md)** | **Linux [Kapitel 15](15-scheduler.md)** |
+| **Beispiel im Buch** | **Mini-Kernel [K12](K12-code-minikernel.md)** | **Linux (Band 2)** |
 
 🔧 **Projektbezug – kooperativ vs. präemptiv, beides im Buch.** Unser **Mini-Kernel**
 ([K12](K12-code-minikernel.md)) ist bewusst **kooperativ**: Die Tasks rufen `yield()`
@@ -426,7 +426,7 @@ spiegeln:
 |-----------------|--------------------------|---------|
 | **Privileg-Ebenen S + U** | Kernel-/Benutzer-Trennung (G13.2) | [10](10-privilegien-csr-traps.md) |
 | **Sv32-MMU** | eigener Adressraum pro Prozess (G13.6) | [11](11-mmu-sv32.md) |
-| **Timer** | präemptives Scheduling (G13.5) | [15](15-scheduler.md) |
+| **Timer** | präemptives Scheduling (G13.5) | Band 2 |
 | **SBI / Firmware** | Maschinendienste + Konsole ohne eigenen Treiber (G13.8) | [16](16-sbi.md) |
 | **genug RAM** | Kernel + Prozesse + Dateisystem gleichzeitig | [18](18-linux-anforderungen.md) |
 
@@ -452,7 +452,7 @@ hinführt.
   `/init` macht diese Syscalls **roh**, ohne libc (S8 (siehe Band 2)).
 - **Prozesse** haben eigene Adressräume, **Threads** teilen sie. Scheduling ist
   entweder **kooperativ** (Mini-Kernel [K12](K12-code-minikernel.md)) oder
-  **präemptiv** (Linux [Kapitel 15](15-scheduler.md)).
+  **präemptiv** (Linux, Band 2).
 - **Monolithische** Kernel (Linux) packen alles in den Kern; **Mikrokernel** lagern
   Treiber aus. Linux ist monolithisch, aber durch **Module** beweglich
   ([S7](S7-kernel-modul.md)).

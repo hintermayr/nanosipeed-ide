@@ -285,8 +285,8 @@ verweisen auf die passenden Grundlagen-Kapitel:
   Das funktioniert, weil der Kern mit `_m`(ima) gebaut ist. Auf einem **reinen RV32I**
   (ohne M) gibt es keine Hardware-Division – der Compiler würde Hilfsroutinen
   (`__divsi3`, `__udivsi3`) erwarten, die mit `-nostdlib` fehlen → undefined
-  reference. Siehe [G2](G2-befehlssatz.md) und die Division-Diskussion in
-  [K12](K12-...md). Entweder M-Extension (so wie hier mit `rv32ima`) oder
+  reference. Siehe die Befehlssatz- und M-Extension-Kapitel in Band 1.
+  Entweder M-Extension (so wie hier mit `rv32ima`) oder
   Zehnerpotenzen von Hand ausmultiplizieren.
 - **`.bss` nicht genullt.** Vergisst du `start_main.S` (oder verbiegst `_sbss`/`_ebss`
   im Linker-Skript), enthalten uninitialisierte Globals Müll. Fehler, die nur

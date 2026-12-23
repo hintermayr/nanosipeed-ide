@@ -426,7 +426,7 @@ Der FIFO füllt sich am `rxw`-Zeiger, wenn der UART-Empfänger ein Byte meldet
 Kopf des FIFO: `is_urx` liefert `{24'b0, rxfifo[rxr]}` (siehe V7.3). Das `rx_has`-
 Bit meldet außerdem dem PLIC einen externen Interrupt
 (`.src({6'b0, rx_has})`, Zeile 78) und taucht im `UART_STAT`-Wort auf. Details und
-die REPL-Geschichte stehen in [Kapitel K12](K12-uart-rx-fifo.md).
+die REPL-Geschichte stehen in [Kapitel K11](K11-code-uart.md).
 
 ## V7.6 Verifikation
 

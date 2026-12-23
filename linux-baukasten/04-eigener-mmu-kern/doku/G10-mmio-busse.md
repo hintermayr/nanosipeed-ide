@@ -431,9 +431,8 @@ serielle Geschehen auf den Pins. **Memory-mapped I/O ist das *Fenster* auf das
 Gerät; SPI/I²C ist, *wie* das Gerät dahinter nach außen redet.**
 
 > Wie solche seriellen Controller konkret funktionieren – SPI-Flash, I²C-Peripherie,
-> das Bit-für-Bit-Schieben und das Timing – behandeln die Code-Durchgänge
-> [K7](K7-spi.md), [K8](K8-i2c.md), [K9](K9-spi-flash.md) und
-> [K11](K11-peripherie.md). G10 hält nur das Konzept fest: Hinter einer
+> das Bit-für-Bit-Schieben und das Timing – behandeln die
+> Peripherie-Code-Durchgänge in Band 3. G10 hält nur das Konzept fest: Hinter einer
 > memory-mapped Adresse kann ein ganzer serieller Bus stecken.
 
 ## G10.9 Das große Bild: vom `sw` bis zur Leitung
@@ -485,8 +484,7 @@ in den Speicher schreiben – ein `sw` genügt, der Rest ist Verdrahtung.
 Den **echten Code** zu all dem – Adressdekodierung, `mem_rdata`/`mem_ready`-Fabric,
 die SDRAM-Adapter-FSM und die realen Fallen – zeigen [Kapitel 14](14-soc-top.md) und
 [Vertiefung V7](V7-soc-bus-detail.md). Die seriellen Controller dahinter stehen in
-den Code-Durchgängen [K7](K7-spi.md)–[K9](K9-spi-flash.md) und
-[K11](K11-peripherie.md).
+den Peripherie-Code-Durchgängen in Band 3.
 
 ---
 

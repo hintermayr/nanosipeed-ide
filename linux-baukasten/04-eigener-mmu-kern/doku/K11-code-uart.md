@@ -437,6 +437,6 @@ Alle drei Bausteine sind in Simulation **nachgewiesen**:
 Wie diese UART-Signale in die Bus-Fabric des gesamten SoC eingehängt sind – neben
 CLINT, PLIC, BRAM und SDRAM – zeigt [Kapitel 14 – Der SoC-Top und die Bus-Fabric](14-soc-top.md);
 die Bit-genaue Zeitrechnung von Teiler, Bitmitte und Frame-Dauer vertieft
-[V7 – UART-Timing im Detail](V7-uart-timing.md).
+[V7 – Der SoC-Bus Takt für Takt](V7-soc-bus-detail.md).
 
 *Weiter mit dem [Inhaltsverzeichnis](00-index.md).*

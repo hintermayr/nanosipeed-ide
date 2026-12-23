@@ -210,7 +210,7 @@ die **Konsole** (Boot-Banner, SBI-Ausgaben, REPL). Mehr als zwei Partner kann ei
 UART nicht; es gibt keine Adressierung.
 
 🔧 **Im Projekt:** Sender, Empfänger und ein 16-tiefer RX-FIFO stehen vollständig
-erklärt in [K11](K11-code-uart.md), das Zeitverhalten vertieft [V7](V7-uart-timing.md).
+erklärt in [K11](K11-code-uart.md), das Zeitverhalten vertieft [V7](V7-soc-bus-detail.md).
 
 ## G14.4 SPI – synchron, Vollduplex, schnell
 

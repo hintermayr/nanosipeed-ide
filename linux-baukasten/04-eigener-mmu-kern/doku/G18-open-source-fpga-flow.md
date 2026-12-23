@@ -383,4 +383,4 @@ Datenblatt, sondern blinkt auf unserem Board.
 
 ---
 
-*Weiter mit [G19 – … ](G19-platzhalter.md).*
+*Weiter mit [Kapitel 2 – Wie ein FPGA funktioniert](02-fpga-grundlagen.md).*

@@ -532,4 +532,4 @@ Theorie und Timing zu diesem Code stehen in [Kapitel 13](13-sdram.md) und
 
 ---
 
-*Weiter mit [K7 – Code-Durchgang: der SoC-Top und die Bus-Fabric](K7-code-soc-top.md).*
+*Weiter mit [K11 – Die UART-Schnittstelle im Code](K11-code-uart.md).*

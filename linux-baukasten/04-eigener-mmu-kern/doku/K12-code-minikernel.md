@@ -17,7 +17,7 @@ Alles, was hier steht, steht so auch im Quelltext. Drei Dateien tragen den Kerne
 ## K12.1 Kooperativ vs. präemptiv
 
 Zwei Wege führen zum Multitasking. Beim **präemptiven** Scheduling (so macht es Linux,
-[Kapitel 15](15-scheduler.md)) unterbricht ein **Timer-Interrupt** jeden Task zwangsweise,
+später in Band 2) unterbricht ein **Timer-Interrupt** jeden Task zwangsweise,
 der Kernel rettet im IRQ-Handler den vollen Zustand und schaltet weiter – der Task merkt
 nichts davon und muss nichts dafür tun.
 
@@ -469,7 +469,7 @@ die großen Brocken, die echtes Linux verlangt:
   „eigener MMU-Kern" ([Kapitel 7](07-rv32i-kern.md) ff.) und macht damit erst echte
   Prozesse möglich.
 - **Kooperativ statt präemptiv.** Echtes Linux unterbricht Tasks per Timer-IRQ zwangsweise
-  ([Kapitel 15](15-scheduler.md)). Der Ausbauweg dahin – PicoRV32 mit `ENABLE_IRQ=1` und
+  (Band 2). Der Ausbauweg dahin – PicoRV32 mit `ENABLE_IRQ=1` und
   `yield()` aus dem IRQ-Handler – ist in der `README.md` skizziert.
 - **13 Register statt voller Trap-Rahmen.** Der schlanke Kontext aus K12.4 ist nur möglich,
   weil der Wechsel an einer Funktionsgrenze liegt. Der SBI-Trap-Rahmen aus

@@ -404,6 +404,6 @@ spezifizierten Randfälle (mehr dazu in [Kapitel 8, Abschnitt 8.5](08-m-extensio
 ---
 
 *Querverweise: der Überblick in [Kapitel 8 – Die M-Extension](08-m-extension.md),
-die ISA-Kodierung in [Grundlagen G2](G2-riscv-befehlskodierung.md), die Fläche-vs-
+die ISA-Kodierung in [Kapitel 6 – Die RISC-V-ISA](06-riscv-isa.md), die Fläche-vs-
 Timing-Abwägung in [Grundlagen G5](G5-pipelining-timing.md). Weiter mit dem
 nächsten Code-Durchgang.*

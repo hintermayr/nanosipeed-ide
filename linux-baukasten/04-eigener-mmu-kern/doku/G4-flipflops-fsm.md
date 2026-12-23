@@ -556,7 +556,7 @@ Ausgabe.
 
 | Baustein                 | Kapitel | Zustände (vereinfacht)                         |
 |--------------------------|---------|------------------------------------------------|
-| Prozessor-Kern (CPU)     | [K4](K4-prozessor.md) | `FETCH → DECODE → EXEC → MEM → WB`  |
+| Prozessor-Kern (CPU)     | [K1](K1-code-rv32i.md) | `FETCH → DECODE → EXEC → MEM → WB`  |
 | SDRAM-Controller         | [K6](K6-code-sdram32.md)     | `INIT → IDLE → ACTIVE → READ/WRITE → PRECHARGE` |
 | SPI / SD-Karte           | K8 (siehe Band 3)    | `IDLE → CMD → SHIFT(8×) → RESP → DONE`     |
 | Ethernet (W5500)         | K9 (siehe Band 3) | `IDLE → OPCODE → ADDR → DATA → DONE`  |
@@ -604,7 +604,7 @@ nur einmal in der Zeit (Software) und einmal im Raum aus Gattern (Hardware).
 - Eine **Zustandsübergangstabelle** beschreibt das Verhalten lückenlos – jede
   Zeile ist ein Pfeil im Zustandsdiagramm.
 - **Der rote Faden:** Prozessor, SDRAM-Controller, SPI/SD und W5500
-  ([K4](K4-prozessor.md), [K6](K6-code-sdram32.md), K8 (siehe Band 3),
+  ([K1](K1-code-rv32i.md), [K6](K6-code-sdram32.md), K8 (siehe Band 3),
   K9 (siehe Band 3)) sind **alle** FSMs. Wer FSMs versteht, versteht die
   ganze Hardware dieses Buches.
 
@@ -615,4 +615,4 @@ beiden Zutaten.
 
 ---
 
-*Weiter mit [G5 – Vom Logikgatter zum Speicherwort: RAM, ROM und Busse](G5-speicher-busse.md).*
+*Weiter mit [G5 – Takt, Timing und Pipelining](G5-pipelining-timing.md).*
