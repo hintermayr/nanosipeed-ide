@@ -63,7 +63,7 @@ _start:
 ```
 
 Drei Aufgaben, mehr nicht: **Stack setzen**, **BSS nullen**, **`main` aufrufen**.
-Das ist exakt die Minimalstruktur aus [Grundlagen G8](G8-startcode.md). Die Namen
+Das ist exakt die Minimalstruktur aus Grundlagen G8 (siehe Band 1). Die Namen
 `_stack_top`, `_sbss`, `_ebss` sind keine Zauberei – sie kommen aus dem Linker-Skript
 (nächster Abschnitt), das genau diese Symbole definiert.
 
@@ -160,7 +160,7 @@ außerhalb deines Codes ändern – optimiere Zugriffe darauf nicht weg." Ohne
 `volatile` sieht der Compiler in `while(UART_STAT&1u){}` eine Schleife, deren
 Bedingung sich scheinbar nie ändert, und darf sie zu einer Endlosschleife
 „wegoptimieren" oder den Test ganz entfernen. Bei Hardware-Registern ist `volatile`
-Pflicht – das ist die Kernaussage von [Grundlagen G10](G10-mmio-volatile.md).
+Pflicht – das ist die Kernaussage von Grundlagen G10 (siehe Band 1).
 
 ## S12.5 Das Ende: Sentinel und Endlosschleife
 
@@ -224,7 +224,7 @@ Verzeichnis im Suchpfad und ohne Benutzer-Umgebung. So wird garantiert das echte
 ## S12.7 Testen in der Simulation
 
 Jetzt prüfen wir die Firmware auf dem simulierten Kern – ganz im Geiste von
-[S9](S9-eigene-firmware-testen.md): nicht aufs Board flashen, sondern erst in der
+S9 (siehe Band 1): nicht aufs Board flashen, sondern erst in der
 Simulation Gewissheit holen. Die Testbench lädt deine `firmware.hex` ins simulierte
 RAM und macht die UART sichtbar. So steht es real in `tb_sd.v`:
 
@@ -294,7 +294,7 @@ verweisen auf die passenden Grundlagen-Kapitel:
 - **`volatile` vergessen.** Schreibst du `#define UART_STAT (*(unsigned*)0x0200000C)`
   ohne `volatile`, darf der Compiler das Busy-Warten wegoptimieren. Die Firmware
   „funktioniert" vielleicht mit `-O0` und hängt mit `-O1` – ein klassischer, zäh zu
-  findender Fehler. [G10](G10-mmio-volatile.md).
+  findender Fehler. G10 (siehe Band 1).
 - **Falsche `LENGTH` im Linker-Skript.** Siehe S12.3 – muss zur echten Speichergröße
   passen, sonst zeigt `_stack_top` ins Leere.
 - **Sentinel vergessen.** Ohne das `$` am Ende läuft die Simulation bis zum Timeout
@@ -371,7 +371,7 @@ abschließende `$`. Erst wenn das stimmt, lohnt sich der Weg aufs Board.
   Linker-Skript (`link_mmu.ld`). Startcode und Linker-Skript übernimmst du
   unverändert aus dem Projekt und schreibst nur deine `.c`-Datei neu.
 - Der **Startcode** setzt den Stack (`_stack_top`), nullt `.bss` (`_sbss`…`_ebss`) und
-  ruft `main` – genau die Minimalstruktur aus [G8](G8-startcode.md).
+  ruft `main` – genau die Minimalstruktur aus G8 (siehe Band 1).
 - **I/O** geht über direkte, `volatile`-Zugriffe auf MMIO-Register: `UART_TX`
   (0x02000008), `UART_STAT` (0x0200000C). Die Helfer heißen im Projekt `pc`, `ps`,
   `ph`, `pd`.
@@ -379,7 +379,7 @@ abschließende `$`. Erst wenn das stimmt, lohnt sich der Weg aufs Board.
   -Wl,-T,link_mmu.ld`, dann `objcopy -O binary`, dann `bin2hex.py → firmware.hex`.
 - **Testen** in der Simulation: Die Testbench lädt `firmware.hex` per `$readmemh`,
   druckt die UART-Bytes und beendet beim Sentinel `$` (0x24) – im Geist von
-  [S9](S9-eigene-firmware-testen.md).
+  S9 (siehe Band 1).
 - **Fallen:** kein `printf`/`malloc`, keine Division ohne M-Extension, `.bss` nullen,
   `volatile` nicht vergessen, Linker-`LENGTH` richtig wählen, Sentinel setzen.
 
@@ -389,5 +389,5 @@ und kannst das Muster der Projekt-Demos auf eigene Programme übertragen.
 ---
 
 *Siehe auch: [Kapitel 15 – Bare-Metal-Programmierung des Kerns](15-bare-metal.md),
-[G8 – Der Startcode](G8-startcode.md), [G10 – MMIO und `volatile`](G10-mmio-volatile.md),
-[S9 – Eigene Firmware testen](S9-eigene-firmware-testen.md).*
+G8 – Der Startcode (siehe Band 1), G10 – MMIO und `volatile` (siehe Band 1),
+S9 – Eigene Firmware testen (siehe Band 1).*

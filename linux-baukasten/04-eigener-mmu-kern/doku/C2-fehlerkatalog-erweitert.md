@@ -244,7 +244,7 @@ SoC **keinen Instruktions-Cache** hat, ist die Instruktionssicht immer aktuell �
 SBI-Firmware braucht **kein `fence.i`/Zifencei** und lässt den Befehl bewusst weg.
 Ein lehrreiches Beispiel dafür, dass eine fehlende Erweiterung völlig korrekt sein
 kann, wenn die Hardware die Notwendigkeit gar nicht erzeugt.
-([G9](G9-speicherhierarchie-cache.md), [Kap. 16](16-sbi-firmware.md))
+([G9](G9-speicherhierarchie-cache.md), Kap. 16 (siehe Band 2))
 
 ---
 

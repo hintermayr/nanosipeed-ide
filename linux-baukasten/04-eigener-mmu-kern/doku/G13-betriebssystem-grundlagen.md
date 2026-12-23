@@ -195,7 +195,7 @@ unser 8-MB-Board ist glibc **viel zu groß** ([Kapitel 18](18-linux-anforderunge
 Darum besteht unser erstes Benutzerprogramm `/init` **ohne libc** – es setzt die
 Register `a7`/`a0..` von Hand und ruft `ecall` **direkt**, ein paar hundert Byte groß.
 Wer die Syscall-Grenze einmal *roh* sehen will, findet sie bei uns offen im Code; die
-Details stehen im Linux-Build-Kapitel [S8](S8-linux-build.md) bzw.
+Details stehen im Linux-Build-Kapitel S8 (siehe Band 2) bzw.
 [Kapitel 19](19-kernel-bauen.md). Dass Linux selbst seine Konsole wiederum über
 `ecall` (an die SBI) bedient, ist dieselbe Idee eine Ebene tiefer.
 
@@ -449,7 +449,7 @@ hinführt.
   Stabilität und Fairness.
 - **Systemaufrufe** (`ecall`) sind die *eine, kontrollierte Grenze*, über die ein
   Benutzerprogramm einen Dienst des Kerns anfordert (`write()`/`read()`). Unser
-  `/init` macht diese Syscalls **roh**, ohne libc ([S8](S8-linux-build.md)).
+  `/init` macht diese Syscalls **roh**, ohne libc (S8 (siehe Band 2)).
 - **Prozesse** haben eigene Adressräume, **Threads** teilen sie. Scheduling ist
   entweder **kooperativ** (Mini-Kernel [K12](K12-code-minikernel.md)) oder
   **präemptiv** (Linux [Kapitel 15](15-scheduler.md)).

@@ -334,7 +334,7 @@ Damit verwandelt man **seriell** (Bit für Bit über *eine* Leitung) in **parall
 (ganzes Wort auf vielen Leitungen) und zurück. Das ist das Herz jeder seriellen
 Schnittstelle: **SPI** schiebt ein Byte Bit für Bit über eine Leitung hinaus und
 gleichzeitig eines herein. Unser SD-Karten- und W5500-Ethernet-Zugriff tut genau
-das (siehe [K8](K8-spi-sd.md) und [K9](K9-ethernet-w5500.md)).
+das (siehe K8 (siehe Band 3) und K9 (siehe Band 3)).
 
 ## G4.9 Der endliche Zustandsautomat (FSM)
 
@@ -558,8 +558,8 @@ Ausgabe.
 |--------------------------|---------|------------------------------------------------|
 | Prozessor-Kern (CPU)     | [K4](K4-prozessor.md) | `FETCH → DECODE → EXEC → MEM → WB`  |
 | SDRAM-Controller         | [K6](K6-code-sdram32.md)     | `INIT → IDLE → ACTIVE → READ/WRITE → PRECHARGE` |
-| SPI / SD-Karte           | [K8](K8-spi-sd.md)    | `IDLE → CMD → SHIFT(8×) → RESP → DONE`     |
-| Ethernet (W5500)         | [K9](K9-ethernet-w5500.md) | `IDLE → OPCODE → ADDR → DATA → DONE`  |
+| SPI / SD-Karte           | K8 (siehe Band 3)    | `IDLE → CMD → SHIFT(8×) → RESP → DONE`     |
+| Ethernet (W5500)         | K9 (siehe Band 3) | `IDLE → OPCODE → ADDR → DATA → DONE`  |
 
 Schau sie dir nebeneinander an: Vier völlig verschiedene Aufgaben – Befehle
 ausführen, DRAM auffrischen, ein Byte seriell schieben, ein Ethernet-Register
@@ -604,8 +604,8 @@ nur einmal in der Zeit (Software) und einmal im Raum aus Gattern (Hardware).
 - Eine **Zustandsübergangstabelle** beschreibt das Verhalten lückenlos – jede
   Zeile ist ein Pfeil im Zustandsdiagramm.
 - **Der rote Faden:** Prozessor, SDRAM-Controller, SPI/SD und W5500
-  ([K4](K4-prozessor.md), [K6](K6-code-sdram32.md), [K8](K8-spi-sd.md),
-  [K9](K9-ethernet-w5500.md)) sind **alle** FSMs. Wer FSMs versteht, versteht die
+  ([K4](K4-prozessor.md), [K6](K6-code-sdram32.md), K8 (siehe Band 3),
+  K9 (siehe Band 3)) sind **alle** FSMs. Wer FSMs versteht, versteht die
   ganze Hardware dieses Buches.
 
 Damit ist der Werkzeugkasten der Digitaltechnik vollständig: Aus [G3](G3-boolesche-logik.md)

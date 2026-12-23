@@ -345,7 +345,7 @@ Der Treiber ist bei allen Blöcken gleich gestrickt: pro Register ein `#define` 
 einen `volatile`-Zeiger, darüber ein paar bequeme Funktionen. Das `volatile` ist
 hier **Pflicht** – es sagt dem Compiler, dass jeder Zugriff echte Hardware anfasst
 und nicht wegoptimiert oder zusammengefasst werden darf (ausführlich in
-[G10](G10-volatile-und-mmio.md)). So greift schon `web_demo.c` auf `eth_mac` zu;
+G10 (siehe Band 1)). So greift schon `web_demo.c` auf `eth_mac` zu;
 wir machen es genauso:
 
 ```c
@@ -393,7 +393,7 @@ lückenlos sein muss.
 ## S10.7 Schritt 5+6: Testbench, Modell und `sim_*.sh`
 
 Jede Peripherie wird **vor** dem Board in Simulation verifiziert (ausführlich in
-[S9](S9-simulation-und-test.md)). Es gibt zwei Spielarten:
+S9 (siehe Band 1)). Es gibt zwei Spielarten:
 
 1. **Direkte Registertestbench** – die Testbench pokt die Register selbst, ohne
    CPU. Ideal für einen kleinen, in sich geschlossenen Block wie unseren.
@@ -571,5 +571,5 @@ Bevor du einen neuen Block für „fertig" erklärst:
 [V7 – Der SoC-Bus und die Adressdekodierung](V7-soc-bus-detail.md); der Weg zum
 Bitstream und die `.cst`-Constraints in [S4 – Vom Kern zum Bitstream aufs
 Board](S4-bitstream-board.md); Testbenches und Simulation in
-[S9 – Simulation und Test](S9-simulation-und-test.md); die vier realen
+S9 – Simulation und Test (siehe Band 1); die vier realen
 Schnittstellen als Vorbild in [E2 – PWM, SPI, I2C, I2S](E2-pwm-spi-i2c-i2s.md).*
