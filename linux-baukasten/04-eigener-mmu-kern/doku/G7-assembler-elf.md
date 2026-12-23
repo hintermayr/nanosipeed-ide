@@ -565,4 +565,4 @@ Linux-Bau in [S5](S5-linux-selbst-bauen.md)/[S8](S8-linux-build-make-detail.md).
 
 ---
 
-*Weiter mit [G8 – Vom C-Programm zum laufenden Prozess](G8-c-zum-prozess.md).*
+*Weiter mit [G8 – Vom C-Programm zum laufenden Prozess](G8-compiler-linker.md).*

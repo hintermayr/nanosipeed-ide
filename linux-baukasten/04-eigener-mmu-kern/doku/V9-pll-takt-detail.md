@@ -282,7 +282,7 @@ Warum bleibt der SoC bei bescheidenen 27 MHz?
 
 ⚠️ **Fakt (real, Timing).** Der Begrenzer ist **nicht** die PLL, sondern der **kritische
 Pfad im CPU-Kern**. Der mehrzyklige RISC-V-Kern erreicht laut Timing-Analyse nur
-**≈38,6 MHz fmax** (siehe [Grundlagen G5](G5-timing-fmax.md) zur fmax-Herleitung). Ein
+**≈38,6 MHz fmax** (siehe [Grundlagen G5](G5-pipelining-timing.md) zur fmax-Herleitung). Ein
 mehrzykliger Kern erledigt jede Instruktion in mehreren Takten über eine lange
 kombinatorische Kette (Dekoder → ALU → Speicherzugriff → Rückschreiben); diese Kette
 ist der kritische Pfad und deckelt den Takt.
@@ -334,7 +334,7 @@ passen am realen Baustein zusammen.
 - Der **Power-On-Reset** wartet auf `pll_lock` – erst bei eingerasteter PLL läuft der
   SoC an.
 - ⚠️ **27 statt 60 MHz:** nicht die PLL, sondern der **mehrzyklige Kern** (~38,6 MHz
-  fmax, [G5](G5-timing-fmax.md)) ist der Begrenzer; 27 MHz lässt bewusst Reserve.
+  fmax, [G5](G5-pipelining-timing.md)) ist der Begrenzer; 27 MHz lässt bewusst Reserve.
 - **Am echten GW2AR-Die validiert:** PLL-Lock, `CL=2` und 180°-Phase stimmten auf
   Anhieb.
 

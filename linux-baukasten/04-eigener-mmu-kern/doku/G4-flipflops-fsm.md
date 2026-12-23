@@ -1,6 +1,6 @@
 # G4 – Flipflops, Register und Zustandsautomaten
 
-Im Grundlagen-Kapitel [G3](G3-kombinatorische-logik.md) haben wir Logik gebaut,
+Im Grundlagen-Kapitel [G3](G3-boolesche-logik.md) haben wir Logik gebaut,
 die **kein Gedächtnis** hat: Gatter, Multiplexer, Addierer. Ihr Ausgang hängt
 *nur* davon ab, was gerade an den Eingängen liegt. Lege dieselben Eingänge an,
 und du bekommst dasselbe Ergebnis – jedes Mal, sofort. Das ist **kombinatorische
@@ -50,7 +50,7 @@ kombinatorischer Logik.
 magnetische Scheibe. Das Bit „lebt" einzig in der laufenden Rückkopplung: zwei
 Transistorgruppen, die einander ihren Zustand bestätigen. Nimmt man die Spannung
 weg, ist die Erinnerung sofort verloren. Deshalb ist dieser Speicher **flüchtig**
-(volatil) – wie das ganze SRAM/BSRAM im FPGA aus [G2](G2-fpga-grundlagen.md).
+(volatil) – wie das ganze SRAM/BSRAM im FPGA aus [G2](02-fpga-grundlagen.md).
 
 ## G4.2 Das SR-Latch: das erste Gedächtnis
 
@@ -557,7 +557,7 @@ Ausgabe.
 | Baustein                 | Kapitel | Zustände (vereinfacht)                         |
 |--------------------------|---------|------------------------------------------------|
 | Prozessor-Kern (CPU)     | [K4](K4-prozessor.md) | `FETCH → DECODE → EXEC → MEM → WB`  |
-| SDRAM-Controller         | [K6](K6-sdram.md)     | `INIT → IDLE → ACTIVE → READ/WRITE → PRECHARGE` |
+| SDRAM-Controller         | [K6](K6-code-sdram32.md)     | `INIT → IDLE → ACTIVE → READ/WRITE → PRECHARGE` |
 | SPI / SD-Karte           | [K8](K8-spi-sd.md)    | `IDLE → CMD → SHIFT(8×) → RESP → DONE`     |
 | Ethernet (W5500)         | [K9](K9-ethernet-w5500.md) | `IDLE → OPCODE → ADDR → DATA → DONE`  |
 
@@ -604,11 +604,11 @@ nur einmal in der Zeit (Software) und einmal im Raum aus Gattern (Hardware).
 - Eine **Zustandsübergangstabelle** beschreibt das Verhalten lückenlos – jede
   Zeile ist ein Pfeil im Zustandsdiagramm.
 - **Der rote Faden:** Prozessor, SDRAM-Controller, SPI/SD und W5500
-  ([K4](K4-prozessor.md), [K6](K6-sdram.md), [K8](K8-spi-sd.md),
+  ([K4](K4-prozessor.md), [K6](K6-code-sdram32.md), [K8](K8-spi-sd.md),
   [K9](K9-ethernet-w5500.md)) sind **alle** FSMs. Wer FSMs versteht, versteht die
   ganze Hardware dieses Buches.
 
-Damit ist der Werkzeugkasten der Digitaltechnik vollständig: Aus [G3](G3-kombinatorische-logik.md)
+Damit ist der Werkzeugkasten der Digitaltechnik vollständig: Aus [G3](G3-boolesche-logik.md)
 die rechnende Logik, aus G4 das Gedächtnis und die Ablaufsteuerung. Alles, was
 in den Code-Durchgang-Kapiteln folgt, ist eine Komposition aus genau diesen
 beiden Zutaten.

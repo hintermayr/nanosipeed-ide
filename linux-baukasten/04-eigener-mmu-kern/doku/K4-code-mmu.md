@@ -415,7 +415,7 @@ Diese Codes entstehen an mehreren Stellen im Walk – alle rufen dieselbe Task:
 
 Über `apply_trap` entscheidet `medeleg`/`mideleg`, ob der Fault nach S- oder M-Mode
 geht (Delegation) – das ist dieselbe Trap-Logik wie bei allen anderen Exceptions und
-in [Kapitel 10](10-traps-privileg.md) beschrieben.
+in [Kapitel 10](10-privilegien-csr-traps.md) beschrieben.
 
 ## K4.10 A/D-Bits zurückschreiben
 

@@ -14,7 +14,7 @@ technologische Grundlage**: Es erklärt, *woraus* ein Bit jeweils gemacht ist �
 sechs Transistoren, ein Kondensator, ein eingesperrtes Elektron – und *warum* das
 die Eigenschaften bestimmt. Wie unser selbst gebauter **SDRAM-Controller** das
 DRAM dann *bedient*, steht nicht hier, sondern in [Kapitel 13](13-sdram.md) bzw.
-[K6](K6-sdram.md); G6 liefert das Fundament darunter.
+[K6](K6-code-sdram32.md); G6 liefert das Fundament darunter.
 
 > **Merksatz:** Es gibt keinen „besten" Speicher. Es gibt nur den jeweils
 > passendsten Kompromiss. Ein Computer schichtet deshalb mehrere Technologien
@@ -198,7 +198,7 @@ Speicher „ungünstig", bildet die Toolchain ihn aus Versehen als *verteiltes
 LUT-RAM* ab statt als BSRAM – und das Design explodiert in der Auslastung (bei uns
 sprang das Boot-RAM auf 149 % und passte nicht mehr). Der Trick, der die Werkzeuge
 zum BSRAM bewegt, und die ganze Geschichte stehen in [Kapitel 14](14-soc-top.md)
-(M9b.1) bzw. [K6](K6-sdram.md); hier merken wir uns nur: *Welche* SRAM-Form das
+(M9b.1) bzw. [K6](K6-code-sdram32.md); hier merken wir uns nur: *Welche* SRAM-Form das
 FPGA wählt, hängt empfindlich davon ab, wie man den Speicher beschreibt.
 
 ## G6.4 DRAM: das 1-Transistor-1-Kondensator-Bit
@@ -335,7 +335,7 @@ FPGA sitzt (der GW2AR-18C vereint FPGA- und SDRAM-Die in einem Package, vgl.
 [Kapitel 2](02-fpga-grundlagen.md), Abschnitt 2.7). Wie unser selbst gebauter
 **32-Bit-Controller** die oben beschriebenen RAS/CAS/Refresh-Kommandos erzeugt,
 die Init-Sequenz fährt und das Timing einhält, ist der gesamte Inhalt von
-[Kapitel 13](13-sdram.md) bzw. [K6](K6-sdram.md) – G6 erklärt nur, *warum* das
+[Kapitel 13](13-sdram.md) bzw. [K6](K6-code-sdram32.md) – G6 erklärt nur, *warum* das
 DRAM diese Behandlung überhaupt verlangt.
 
 | Eigenschaft     | DRAM / SDRAM                                               |
@@ -504,11 +504,11 @@ festen Platz im System – und fast alle tauchen in unserem Projekt tatsächlich
 - **SRAM** = **6-Transistor-Zelle** (zwei über Kreuz geschaltete Inverter): sehr
   schnell, aber groß und teuer; **kein Refresh**. Im FPGA als **BSRAM** (unser
   **Boot-RAM**, Kap. 14) und als verteiltes LUT-RAM – Achtung **BSRAM-Inferenz-
-  Falle** ([Kapitel 14](14-soc-top.md) / [K6](K6-sdram.md)).
+  Falle** ([Kapitel 14](14-soc-top.md) / [K6](K6-code-sdram32.md)).
 - **DRAM** = **1-Transistor-1-Kondensator-Zelle**: extrem dicht und billig, aber
   **refreshbedürftig** (Ladung verrinnt) und mehrzyklig (**Zeilen/Spalten/Bänke**,
   **RAS/CAS**). **SDRAM** macht das taktsynchron. Unser **32-Bit-SDRAM** (8 MB,
-  eingebetteter GW2AR-Die) wird in [Kapitel 13](13-sdram.md) / [K6](K6-sdram.md)
+  eingebetteter GW2AR-Die) wird in [Kapitel 13](13-sdram.md) / [K6](K6-code-sdram32.md)
   behandelt – G6 liefert nur die Physik darunter.
 - **Flash/EEPROM** sind **nichtflüchtig** dank **Floating Gate** (eingesperrte
   Elektronen). **NOR** (schnell, wahlfrei, Code) vs. **NAND** (dicht, billig,

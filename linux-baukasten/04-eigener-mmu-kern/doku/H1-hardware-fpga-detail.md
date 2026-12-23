@@ -258,7 +258,7 @@ Unsere RISC-V-**M-Extension** (Multiplikation/Division) bildet die
 Hardware-Multiplikation auf genau so einen DSP-Block ab, statt sie aus Hunderten
 von LUTs zu bauen. Das spart Logik *und* bringt Takt. Der Weg dorthin – wie man
 Verilog so schreibt, dass die Werkzeuge einen `MULT36X36` einsetzen – steht in
-[Vertiefung V10](V10-m-extension-dsp.md) und [Kapitel 8](08-m-extension.md).
+[Vertiefung V10](V10-m-extension-detail.md) und [Kapitel 8](08-m-extension.md).
 
 ```
    rs1 (32 Bit) ─►┌────────────────────┐
@@ -297,7 +297,7 @@ Frequenzen durch Multiplizieren/Teilen – ohne separaten zweiten Oszillator.
 27 MHz ist bewusst gewählt: Daraus lassen sich per PLL gängige Pixeltakte für
 Video erzeugen (z. B. 25,2 MHz oder 74,25 MHz als Richtwerte für HDMI-Modi). Die
 genaue Konfiguration der rPLL – Multiplikator, Teiler, Phasen – behandelt
-[Vertiefung V9](V9-pll-takt.md). Für den SoC selbst reicht ein Takt deutlich unter
+[Vertiefung V9](V9-pll-takt-detail.md). Für den SoC selbst reicht ein Takt deutlich unter
 der fmax von ~38 MHz; wir fahren den Kern mit den **27 MHz** des Boards, also mit
 Sicherheitsabstand (vgl. die 60-MHz-Falle in [Kapitel 2.4](02-fpga-grundlagen.md)).
 
@@ -357,7 +357,7 @@ Zwei Konsequenzen, die man kennen muss:
 > bekommen wir 8 MB „geschenkt" – der Preis ist die 8-MB-Grenze, der härteste
 > Gegner beim Linux-Boot ([Kapitel 18](18-linux-anforderungen.md)). Wie der
 > Controller das Timing (Refresh, Bankwechsel, CAS-Latenz) bedient, steht in
-> [Kapitel 13](13-sdram.md) und [Code-Durchgang K6](K6-sdram-controller.md).
+> [Kapitel 13](13-sdram.md) und [Code-Durchgang K6](K6-code-sdram32.md).
 
 ---
 
@@ -497,6 +497,6 @@ der Umgang mit *diesem konkreten Silizium*.
 ---
 
 *Querverweise: Board-Überblick [1b](01b-board-detail.md) · FPGA-Grundlagen
-[Kapitel 2](02-fpga-grundlagen.md) · SDRAM [Kapitel 13](13-sdram.md)/[K6](K6-sdram-controller.md) ·
-M-Extension/DSP [Kapitel 8](08-m-extension.md)/[V10](V10-m-extension-dsp.md) ·
-PLL/Takt [V9](V9-pll-takt.md) · SoC-Top & fmax [Kapitel 14](14-soc-top.md).*
+[Kapitel 2](02-fpga-grundlagen.md) · SDRAM [Kapitel 13](13-sdram.md)/[K6](K6-code-sdram32.md) ·
+M-Extension/DSP [Kapitel 8](08-m-extension.md)/[V10](V10-m-extension-detail.md) ·
+PLL/Takt [V9](V9-pll-takt-detail.md) · SoC-Top & fmax [Kapitel 14](14-soc-top.md).*

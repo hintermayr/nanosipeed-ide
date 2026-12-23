@@ -521,7 +521,7 @@ Das ist der Unterschied zwischen Software (ein Zweig läuft) und Hardware (alle
 Zweige existieren, einer wird gewählt).
 
 💡 **Bezug zu unserem Kern.** Genau diese Struktur steckt in der ALU unseres
-RISC-V-Prozessors ([Kapitel 7](07-alu-und-register.md)): ein breiter Addierer, ein
+RISC-V-Prozessors ([Kapitel 7](07-rv32i-kern.md)): ein breiter Addierer, ein
 paar Logikgatter, Schiebelogik – und ein großer Ergebnis-MUX, den das dekodierte
 Befehlsfeld (`funct3`/`funct7` aus dem Opcode) steuert. Die RISC-V-Instruktionen
 `ADD`, `SUB`, `AND`, `OR`, `XOR`, `SLT` sind nichts anderes als verschiedene
@@ -604,7 +604,7 @@ beisammen:
 - Die **Grundbausteine** – **MUX**, DEMUX, Decoder/Encoder, Komparator – kehren im
   ganzen Kern wieder. Der **MUX ist das Herz der LUT** ([Kap. 2](02-fpga-grundlagen.md)).
 - Ein **Addierer** aus Volladdierern plus Logik plus Ergebnis-**MUX** ergibt die
-  **ALU** – reines Schaltnetz, das Rechenzentrum unseres Kerns ([Kap. 7](07-alu-und-register.md)).
+  **ALU** – reines Schaltnetz, das Rechenzentrum unseres Kerns ([Kap. 7](07-rv32i-kern.md)).
 - **Glitches** sind kurze Falschwerte durch ungleiche Laufzeiten – harmlos vor einem
   Register, gefährlich an Takteingängen.
 - Schaltnetze haben **kein Gedächtnis**. Zustand entsteht erst durch **Takt + Flipflop**

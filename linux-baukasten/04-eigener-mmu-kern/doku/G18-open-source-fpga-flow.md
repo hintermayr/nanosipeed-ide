@@ -83,7 +83,7 @@ Yosys meldet sie als Warnungen – man liest sie am besten, bevor man weitermach
 Die RTL-Logik ist noch *generisch*: ein abstrakter Addierer, ein abstraktes Register.
 Jetzt kommt das **Technologie-Mapping**: yosys ersetzt jede generische Funktion durch
 die konkreten Bausteine, die der Gowin GW2AR wirklich besitzt. Welche das sind, haben
-wir in [H1](H1-fpga-hardware.md) und [Kapitel 2](02-fpga-grundlagen.md) kennengelernt:
+wir in [H1](H1-hardware-fpga-detail.md) und [Kapitel 2](02-fpga-grundlagen.md) kennengelernt:
 
 | Gowin-Zelle | Was sie tut | Entsteht aus … |
 |-------------|-------------|----------------|
@@ -153,7 +153,7 @@ Annealing) und einem Routing-Algorithmus, die iterativ verbessern.
 nextpnr arbeitet **timing-getrieben**: Es kennt die Laufzeiten der Chip-Ressourcen
 und rechnet aus, wie schnell das Design höchstens getaktet werden darf. Das Ergebnis
 ist die **fmax** – die maximale Taktfrequenz. Die Grundlagen dazu (kritischer Pfad,
-Setup-Zeit) stehen in [G5](G5-timing-taktung.md).
+Setup-Zeit) stehen in [G5](G5-pipelining-timing.md).
 
 Am Ende meldet nextpnr Auslastung und Timing, etwa:
 
@@ -289,7 +289,7 @@ IO_LOC "led[0]" 15;                      // erste LED
 ## G18.7 Flashen: openFPGALoader schließt den Flow ab
 
 Der Bitstream `.fs` ist eine Datei – er muss noch ins FPGA. Das erledigt
-**openFPGALoader** (Details in [S4](S4-bitstream-board.md) und [S11](S11-flashen-board.md)):
+**openFPGALoader** (Details in [S4](S4-bitstream-board.md) und [S11](S11-flash-brennen.md)):
 
 ```bash
 openFPGALoader -b tangnano20k design.fs       # ins SRAM (flüchtig, schnell)
@@ -365,16 +365,16 @@ Datenblatt, sondern blinkt auf unserem Board.
   Drähte* – in vier Stufen: **Synthese → Technologie-Mapping → Place & Route →
   Bitstream**.
 - **yosys** (`synth_gowin`) macht Stufe 1+2: RTL-Synthese und Mapping auf die echten
-  Gowin-Zellen **LUT4, DFF, BSRAM, DSP** ([H1](H1-fpga-hardware.md),
+  Gowin-Zellen **LUT4, DFF, BSRAM, DSP** ([H1](H1-hardware-fpga-detail.md),
   [Kapitel 2](02-fpga-grundlagen.md)).
 - **nextpnr-himbaechel** platziert und verdrahtet, **timing-getrieben**: liefert
-  Auslastung und **fmax** ([G5](G5-timing-taktung.md)). Es braucht `--device`,
+  Auslastung und **fmax** ([G5](G5-pipelining-timing.md)). Es braucht `--device`,
   `family` und die `.cst`.
 - **apicula** (gowin_pack) ist das Glied, das es nur gibt, weil Freiwillige das
   **proprietäre Gowin-Bitstream-Format durch Reverse Engineering** offengelegt haben –
   ohne diese Datenbank könnte kein offenes Werkzeug eine gültige `.fs` schreiben.
 - **openFPGALoader** flasht ins SRAM (flüchtig) oder SPI-Flash (dauerhaft)
-  ([S4](S4-bitstream-board.md), [S11](S11-flashen-board.md)).
+  ([S4](S4-bitstream-board.md), [S11](S11-flash-brennen.md)).
 - **Offener Flow vs. Gowin EDA:** Transparenz und Skriptbarkeit gegen ggf. fehlende
   Spezial-Features – für dieses Projekt gewinnt der offene Flow klar.
 - **Real bewiesen:** Der ganze SoC baut fehlerfrei durch (~28 % LUT4, BSRAM 8/46,

@@ -352,7 +352,7 @@ nur „gutartige" Operanden.
 ## V10.7 Warum Multiplikation 1 Takt kostet, Division viele
 
 Der Unterschied ist kein Zufall, sondern eine bewusste Hardware-Abwägung
-(vgl. [Grundlagen G5](G5-flaeche-timing-tradeoffs.md)):
+(vgl. [Grundlagen G5](G5-pipelining-timing.md)):
 
 | | Multiplikation | Division |
 |---|----------------|----------|
@@ -364,7 +364,7 @@ Der Unterschied ist kein Zufall, sondern eine bewusste Hardware-Abwägung
 Ein kombinatorischer 32-Bit-**Dividierer** (ein Takt wie beim Multiplizierer) wäre
 zwar möglich, aber riesig: Er bräuchte 32 kaskadierte Subtrahierer-Stufen
 hintereinander. Die Signallaufzeit durch diese Kette würde die maximale Taktfrequenz
-des gesamten Designs in den Keller ziehen ([Grundlagen G5](G5-flaeche-timing-tradeoffs.md)).
+des gesamten Designs in den Keller ziehen ([Grundlagen G5](G5-pipelining-timing.md)).
 Die **iterative** Lösung tauscht Zeit gegen Fläche: Sie benutzt **eine** Stufe
 32-mal nacheinander. Das ist langsam, aber klein und schnell getaktet – und Division
 ist in realem Code selten genug, dass sich der Kompromiss lohnt.
@@ -405,5 +405,5 @@ spezifizierten Randfälle (mehr dazu in [Kapitel 8, Abschnitt 8.5](08-m-extensio
 
 *Querverweise: der Überblick in [Kapitel 8 – Die M-Extension](08-m-extension.md),
 die ISA-Kodierung in [Grundlagen G2](G2-riscv-befehlskodierung.md), die Fläche-vs-
-Timing-Abwägung in [Grundlagen G5](G5-flaeche-timing-tradeoffs.md). Weiter mit dem
+Timing-Abwägung in [Grundlagen G5](G5-pipelining-timing.md). Weiter mit dem
 nächsten Code-Durchgang.*

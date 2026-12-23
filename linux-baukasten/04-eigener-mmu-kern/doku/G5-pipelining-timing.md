@@ -1,6 +1,6 @@
 # G5 – Takt, Timing und Pipelining
 
-In [G4](G4-flipflop-setup-hold.md) haben wir gesehen, dass ein Flipflop seinen
+In [G4](G4-flipflops-fsm.md) haben wir gesehen, dass ein Flipflop seinen
 Eingang nur dann korrekt übernimmt, wenn der Wert **vor** der Taktflanke lange
 genug stabil anliegt (Setup-Zeit) und **danach** noch kurz stehen bleibt
 (Hold-Zeit). Aus dieser kleinen Regel folgt etwas Großes: Ein digitales Design
@@ -48,7 +48,7 @@ dieser Winzigkeit müssen Signale durch Logik **und** über Leitungen laufen.
 ## G5.2 Warum ein Design eine maximale Taktfrequenz hat
 
 Die zentrale Frage lautet: Wie schnell *darf* ich mein Design takten? Die Antwort
-steckt in der Setup-Regel aus [G4](G4-flipflop-setup-hold.md). Betrachten wir die
+steckt in der Setup-Regel aus [G4](G4-flipflops-fsm.md). Betrachten wir die
 einfachste Timing-Einheit der Welt: zwei Flipflops mit etwas Logik dazwischen.
 
 📐 **Diagramm – die Grund-Timing-Zelle (Register → Logik → Register):**
@@ -514,7 +514,7 @@ könnte. Mehr dazu im [Ausblick, Kapitel 21](21-debugging-ausblick.md).
 
 - Der **Takt** hat Periode `T` und Frequenz `f = 1/T`. Ein schnellerer Takt lässt
   der Kombinatorik **weniger Zeit** zwischen zwei Flanken.
-- Aus der **Setup-Regel** ([G4](G4-flipflop-setup-hold.md)) folgt die
+- Aus der **Setup-Regel** ([G4](G4-flipflops-fsm.md)) folgt die
   Grenze `T_min = t_cq + t_logic + t_wire + t_setup`, also `f_max = 1/T_min`.
   Schneller takten heißt Setup verletzen → falsche Werte / Metastabilität.
 - Der **kritische Pfad** (die längste kombinatorische Kette zwischen zwei
