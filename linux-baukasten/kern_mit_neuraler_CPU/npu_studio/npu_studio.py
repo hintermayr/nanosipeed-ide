@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 # npu_studio.py – NPU Studio: eine kleine IDE fuer den INT8-NPU auf dem Tang Nano 20K.
 #
-# Vier Bereiche:
-#   1) Modell     – TensorFlow/TFLite-INT8-Modell -> NPU-Parameter -> C-Header (quantize.py)
-#   2) Flashen    – Bitstream per openFPGALoader; Firmware/Kernel per Seriell->SD (sdput.py)
-#   3) Konsole    – serielles Terminal zum Board (pyserial)
-#   4) NPU-Info   – Registerkarte + live aus dem seriellen Strom geparste NPU-/Inferenzzeilen
+# Fuenf Bereiche:
+#   1) Modell          – TensorFlow/TFLite-INT8-Modell -> NPU-Parameter -> C-Header (quantize.py)
+#   2) Flashen         – Bitstream per openFPGALoader; Firmware/Kernel per Seriell->SD (sdput.py)
+#   3) MicroPython-IDE – Editor + Projektverwaltung + REPL-Terminal; fuehrt .py ueber den
+#                        Paste-Modus direkt auf dem Board aus (Modul `npu` spricht die NPU an)
+#   4) Konsole         – serielles Terminal zum Board (pyserial)
+#   5) NPU-Info        – Registerkarte + live aus dem seriellen Strom geparste NPU-/Inferenzzeilen
 #
 # Laeuft bewusst auch OHNE TensorFlow, ohne openFPGALoader und ohne angeschlossenes Board:
 # nicht verfuegbare Funktionen sind deaktiviert und sagen, was fehlt. Nur tkinter (stdlib)
@@ -69,14 +71,18 @@ class NpuStudio(tk.Tk):
         self.ser_reader = None
         self.ser_stop = threading.Event()
         self.layers = []                 # zuletzt extrahierte NpuLayer
+        self.ide_dir = None              # aktuelles MicroPython-Projektverzeichnis
+        self.ide_path = None             # aktuell geoeffnete .py-Datei
 
         nb = ttk.Notebook(self)
         self.f_model = ttk.Frame(nb)
         self.f_flash = ttk.Frame(nb)
+        self.f_ide = ttk.Frame(nb)
         self.f_con = ttk.Frame(nb)
         self.f_npu = ttk.Frame(nb)
         nb.add(self.f_model, text="  Modell  ")
         nb.add(self.f_flash, text="  Flashen & Deploy  ")
+        nb.add(self.f_ide, text="  MicroPython-IDE  ")
         nb.add(self.f_con, text="  Konsole  ")
         nb.add(self.f_npu, text="  NPU-Info  ")
         nb.pack(fill="both", expand=True)
@@ -85,6 +91,7 @@ class NpuStudio(tk.Tk):
         self._build_flash(self.f_flash)
         self._build_console(self.f_con)
         self._build_npu(self.f_npu)
+        self._build_ide(self.f_ide)
 
         self.status = tk.StringVar(value=self._env_line())
         ttk.Label(self, textvariable=self.status, relief="sunken",
@@ -106,6 +113,7 @@ class NpuStudio(tk.Tk):
                 target, text = self.ui_q.get_nowait()
                 self._append(target, text)
                 if target == "console":
+                    self._append("mpy_term", text)      # Terminal der IDE spiegelt die Konsole
                     for line in text.splitlines():
                         if NPU_LINE_RE.search(line):
                             self._append("npu_live", line + "\n")
@@ -445,6 +453,174 @@ class NpuStudio(tk.Tk):
             self.post("npu_live", f"> {self.var_cmd.get()}\n")
         except Exception as e:
             self.post("npu_live", f"[TX-Fehler] {e}\n")
+
+    # ======================================================================
+    # Tab: MicroPython-IDE (Editor + Projektverwaltung + REPL-Terminal)
+    # ======================================================================
+    def _build_ide(self, f):
+        # --- obere Werkzeugleiste -----------------------------------------
+        bar = ttk.Frame(f); bar.pack(fill="x", padx=6, pady=4)
+        ttk.Button(bar, text="Projekt…", command=self._ide_open_project).pack(side="left")
+        ttk.Button(bar, text="Neu", command=self._ide_new).pack(side="left", padx=2)
+        ttk.Button(bar, text="Speichern", command=self._ide_save).pack(side="left", padx=2)
+        ttk.Button(bar, text="Speichern unter…", command=self._ide_saveas).pack(side="left", padx=2)
+        ttk.Separator(bar, orient="vertical").pack(side="left", fill="y", padx=6)
+        self.btn_ide_conn = ttk.Button(bar, text="Verbinden", command=self._ide_connect)
+        self.btn_ide_conn.pack(side="left")
+        ttk.Button(bar, text="▶ Ausführen (F5)", command=self._ide_run).pack(side="left", padx=2)
+        ttk.Button(bar, text="Stop (Ctrl-C)", command=lambda: self._ide_ctrl(b"\x03")).pack(side="left", padx=2)
+        ttk.Button(bar, text="Soft-Reset (Ctrl-D)", command=lambda: self._ide_ctrl(b"\x04")).pack(side="left", padx=2)
+        ttk.Button(bar, text="NPU-Demo einfügen", command=self._ide_demo).pack(side="left", padx=8)
+        if not HAVE_SERIAL:
+            self.btn_ide_conn.state(["disabled"])
+
+        # --- Hauptbereich: links Projektdateien, rechts Editor+Terminal ----
+        main = ttk.Panedwindow(f, orient="horizontal"); main.pack(fill="both", expand=True, padx=6, pady=4)
+
+        left = ttk.Labelframe(main, text="Projekt (.py)")
+        self.lbl_ide_dir = ttk.Label(left, text="(kein Ordner)", foreground="#555", wraplength=180)
+        self.lbl_ide_dir.pack(fill="x", padx=4, pady=2)
+        self.ide_files = tk.Listbox(left, width=26, height=20, exportselection=False)
+        self.ide_files.pack(fill="both", expand=True, padx=4, pady=2)
+        self.ide_files.bind("<<ListboxSelect>>", self._ide_load_selected)
+        main.add(left, weight=0)
+
+        right = ttk.Panedwindow(main, orient="vertical"); main.add(right, weight=1)
+        edframe = ttk.Labelframe(right, text="Editor")
+        self.ide_editor = tk.Text(edframe, wrap="none", font=("monospace", 10), undo=True,
+                                  background="#1d1f21", foreground="#e6e6e6",
+                                  insertbackground="#e6e6e6", tabs=("1c",))
+        esb = ttk.Scrollbar(edframe, command=self.ide_editor.yview)
+        self.ide_editor.configure(yscrollcommand=esb.set)
+        esb.pack(side="right", fill="y"); self.ide_editor.pack(side="left", fill="both", expand=True)
+        right.add(edframe, weight=3)
+
+        tframe = ttk.Labelframe(right, text="Terminal (REPL / serieller Strom)")
+        self._w_mpy_term = self._logbox(tframe, height=10)
+        trow = ttk.Frame(tframe); trow.pack(fill="x", padx=6, pady=(0, 6))
+        self.var_mpy_tx = tk.StringVar()
+        ent = ttk.Entry(trow, textvariable=self.var_mpy_tx)
+        ent.pack(side="left", fill="x", expand=True)
+        ent.bind("<Return>", lambda _e: self._ide_send_line())
+        ttk.Button(trow, text="Senden", command=self._ide_send_line).pack(side="left", padx=4)
+        right.add(tframe, weight=2)
+
+        self.bind_all("<F5>", lambda _e: self._ide_run())
+        self._ide_demo()                         # mit einem Beispiel starten
+
+    # ---- Projektverwaltung ----
+    def _ide_open_project(self):
+        d = filedialog.askdirectory(title="MicroPython-Projektordner wählen")
+        if not d:
+            return
+        self.ide_dir = d
+        self.lbl_ide_dir.configure(text=d)
+        self._ide_refresh_files()
+
+    def _ide_refresh_files(self):
+        self.ide_files.delete(0, "end")
+        if not self.ide_dir:
+            return
+        try:
+            for name in sorted(os.listdir(self.ide_dir)):
+                if name.endswith(".py"):
+                    self.ide_files.insert("end", name)
+        except OSError as e:
+            messagebox.showerror("NPU Studio", f"Ordner nicht lesbar:\n{e}")
+
+    def _ide_load_selected(self, _evt):
+        sel = self.ide_files.curselection()
+        if not sel or not self.ide_dir:
+            return
+        path = os.path.join(self.ide_dir, self.ide_files.get(sel[0]))
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                data = fh.read()
+        except OSError as e:
+            messagebox.showerror("NPU Studio", f"Datei nicht lesbar:\n{e}"); return
+        self.ide_editor.delete("1.0", "end")
+        self.ide_editor.insert("1.0", data)
+        self.ide_path = path
+
+    def _ide_new(self):
+        self.ide_editor.delete("1.0", "end")
+        self.ide_path = None
+
+    def _ide_save(self):
+        if not self.ide_path:
+            return self._ide_saveas()
+        self._ide_write(self.ide_path)
+
+    def _ide_saveas(self):
+        path = filedialog.asksaveasfilename(
+            title="Speichern unter", defaultextension=".py",
+            initialdir=self.ide_dir or HERE, filetypes=[("Python", "*.py")])
+        if not path:
+            return
+        self._ide_write(path)
+        self.ide_path = path
+        if not self.ide_dir:
+            self.ide_dir = os.path.dirname(path)
+            self.lbl_ide_dir.configure(text=self.ide_dir)
+        self._ide_refresh_files()
+
+    def _ide_write(self, path):
+        try:
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(self.ide_editor.get("1.0", "end-1c"))
+            self.post("mpy_term", f"[gespeichert: {os.path.basename(path)}]\n")
+        except OSError as e:
+            messagebox.showerror("NPU Studio", f"Speichern fehlgeschlagen:\n{e}")
+
+    # ---- Prozessor-Schnittstelle (geteilte serielle Verbindung) ----
+    def _ide_connect(self):
+        # nutzt Port/Baud aus dem Konsole-Tab; selbe self.ser wie das Terminal dort
+        self._toggle_serial()
+        self.btn_ide_conn.configure(text="Trennen" if self.ser else "Verbinden")
+
+    def _ide_ctrl(self, b):
+        if not self.ser:
+            messagebox.showinfo("NPU Studio", "Nicht verbunden (Verbinden drücken)."); return
+        try:
+            self.ser.write(b)
+        except Exception as e:
+            self.post("mpy_term", f"[TX-Fehler] {e}\n")
+
+    def _ide_send_line(self):
+        if not self.ser:
+            messagebox.showinfo("NPU Studio", "Nicht verbunden."); return
+        try:
+            self.ser.write((self.var_mpy_tx.get() + "\r\n").encode("utf-8"))
+            self.var_mpy_tx.set("")
+        except Exception as e:
+            self.post("mpy_term", f"[TX-Fehler] {e}\n")
+
+    def _ide_run(self):
+        """Editor-Inhalt im REPL ausfuehren – ueber den Paste-Modus (Ctrl-E/Ctrl-D),
+        damit mehrzeiliger/eingerueckter Code zuverlaessig laeuft."""
+        if not self.ser:
+            messagebox.showinfo("NPU Studio", "Nicht verbunden (Verbinden drücken)."); return
+        code = self.ide_editor.get("1.0", "end-1c")
+        if not code.strip():
+            return
+        try:
+            self.ser.write(b"\r\x05")                              # Ctrl-E: Paste-Modus
+            self.ser.write(code.replace("\r\n", "\n").replace("\n", "\r\n").encode("utf-8"))
+            self.ser.write(b"\r\x04")                              # Ctrl-D: ausfuehren
+            self.post("mpy_term", "\n[Skript an REPL gesendet]\n")
+        except Exception as e:
+            self.post("mpy_term", f"[TX-Fehler] {e}\n")
+
+    def _ide_demo(self):
+        self.ide_editor.delete("1.0", "end")
+        self.ide_editor.insert("1.0",
+            "# NPU-Demo – laeuft im MicroPython-REPL auf dem Board.\n"
+            "# Voraussetzung: MicroPython mit modnpu geladen (build_mp_board.sh + firmware.bin).\n"
+            "import npu\n"
+            "print('selftest:', npu.selftest())\n"
+            "print('acc     :', npu.acc([1,2,3,4],[1,1,1,1]))\n"
+            "print('dot >>2 :', npu.dot([10,10,10,10],[1,1,1,1],2))\n"
+            "print('cell x.5:', npu.cell([1,2,3,4],[1,1,1,1],0x40000000,0))\n")
 
     # ---- gemeinsame Helfer -----------------------------------------------
     def _logbox(self, parent, height=16):

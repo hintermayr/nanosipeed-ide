@@ -15,7 +15,9 @@ echo "== 0/3  Loader-Firmware bauen =="
 python3 -I "$MK/bin2hex.py" bootmp.bin firmware.hex >/dev/null
 echo "   Loader: $(wc -c < bootmp.bin) Bytes"
 
+NPU="../kern_mit_neuraler_CPU"
 SRC="soc_sdram_board.v soc_linux_top32.v rv32ima_mmu_core.v clint.v plic.v sdram32.v \
+     $NPU/npu_soc.v $NPU/npu_mmio.v $NPU/npu_mac.v $NPU/npu_requant.v \
      ../../src/cores/uart_tx.v ../../src/cores/uart_rx.v"
 echo "== 1/3  Synthese =="
 "$TC/yosys" -q -p "read_verilog -sv $SRC; synth_gowin -top soc_sdram_board -json mp.json"

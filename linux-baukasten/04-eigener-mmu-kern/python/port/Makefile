@@ -27,6 +27,7 @@ LIBS =
 SRC_C = \
 	main.c \
 	uart_core.c \
+	modnpu.c \
 	shared/libc/printf.c \
 	shared/libc/string0.c \
 	shared/readline/readline.c \
@@ -35,7 +36,7 @@ SRC_C = \
 
 SRC_S = start.S
 
-SRC_QSTR += shared/readline/readline.c shared/runtime/pyexec.c
+SRC_QSTR += shared/readline/readline.c shared/runtime/pyexec.c modnpu.c
 
 OBJ += $(PY_CORE_O)
 OBJ += $(addprefix $(BUILD)/, $(SRC_S:.S=.o))

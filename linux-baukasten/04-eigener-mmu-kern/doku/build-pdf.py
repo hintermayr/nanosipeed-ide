@@ -113,6 +113,7 @@ BAND4 = [
     "KT42-eigenes-projekt-rezept",
     "KT43-npu-erweitern",
     "KT45-npu-hardwaretests",
+    "KT46-micropython-npu",
     "KT44-gesamtzusammenfassung",
     "W1-workshop-npu",
 ]

@@ -16,6 +16,10 @@
 
 // ein paar nützliche Sprachfeatures (kosten wenig, SDRAM ist groß)
 #define MICROPY_PY_BUILTINS_FLOAT         (0)   // keine FPU -> ohne Float (klein/schnell)
+// Große Ganzzahlen (MPZ, self-contained ohne libgcc-64bit): nötig, weil die NPU-
+// Quant-Multiplikatoren M0 im Bereich [2^30, 2^31) liegen (z.B. 0x40000000) und
+// damit über den 31-Bit-Small-Int-Bereich hinausgehen.
+#define MICROPY_LONGINT_IMPL              (MICROPY_LONGINT_IMPL_MPZ)
 
 // Sys-Modul minimal
 #define MICROPY_PY_SYS_MODULES            (0)

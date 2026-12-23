@@ -61,6 +61,7 @@ module soc_linux_top32 #(
     wire is_urx   = (mem_addr == 32'h0200_0014);
     wire is_sddbg = (mem_addr == 32'h0200_0018);   // SDRAM-Timeout-Diagnose: {fetch,7'b0,count[23:0]}
     wire is_sdto  = (mem_addr == 32'h0200_001C);    // SDRAM-Timeout: letzte Zieladresse (voll, 0x8..)
+    wire is_npu   = (mem_addr[31:12] == 20'h0200E);  // INT8-NPU-Beschleuniger @ 0x0200E000
     wire is_write = (mem_wstrb != 4'b0);
     wire sc_access = mem_valid && !mem_ready && !is_sdram;
 
@@ -86,6 +87,16 @@ module soc_linux_top32 #(
     plic u_plic (.clk(clk), .resetn(resetn), .ren(plic_ren), .wen(plic_wen),
                  .addr(mem_addr), .wdata(mem_wdata), .rdata(plic_rdata),
                  .src({6'b0, rx_has}), .meip(irq_ext));
+
+    // INT8-NPU-Beschleuniger (MMIO) @ 0x0200E - identisch zum Linux-SoC eingehaengt,
+    // damit MicroPython (modnpu) ueber dieselbe Registerkarte rechnen kann. Additiv:
+    // reagiert nur auf 0x0200E, kein bestehendes Verhalten geaendert. IRQ ungenutzt
+    // (Treiber/Modul pollt STATUS-done).
+    wire [31:0] npu_rdata; wire npu_irq;
+    npu_soc u_npu (
+        .clk(clk), .resetn(resetn),
+        .wen(is_npu && sc_access && is_write), .ren(is_npu && sc_access && !is_write),
+        .addr(mem_addr), .wdata(mem_wdata), .rdata(npu_rdata), .irq(npu_irq));
 
     // Boot-BRAM (eigener Block mit unbedingtem registriertem Leseport -> BSRAM)
     (* syn_ramstyle = "block_ram" *)
@@ -131,6 +142,7 @@ module soc_linux_top32 #(
                     else if (is_urx)   sc_rdata <= {24'b0, rxfifo[rxr]};   // Kopf des FIFO
                     else if (is_sddbg) sc_rdata <= {dbg_to_fetch, 7'b0, dbg_to_count};
                     else if (is_sdto)  sc_rdata <= 32'h8000_0000 | ({ {(32-AW){1'b0}}, dbg_to_addr } << 2);
+                    else if (is_npu)   sc_rdata <= npu_rdata;
                     else               sc_rdata <= 32'd0;
                 end
             end
