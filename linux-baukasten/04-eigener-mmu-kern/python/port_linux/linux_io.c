@@ -42,6 +42,24 @@ void MP_NORETURN lx_exit(int code) {
     for (;;) { }
 }
 
+// Liest die Datei 'path' (hoechstens 'max' Bytes) in 'buf'. Rueckgabe: Anzahl
+// gelesener Bytes, oder -1 wenn die Datei nicht geoeffnet werden kann. Dient dem
+// nicht-interaktiven Modus (NPU Studio laedt ein .py aufs Board und startet es mit
+// `run /micropython /prog.py`). O_RDONLY = 0.
+long lx_read_file(const char *path, char *buf, long max) {
+    long fd = lx_syscall(NR_openat, AT_FDCWD, (long)path, 0 /*O_RDONLY*/, 0, 0, 0);
+    if (fd < 0) {
+        return -1;
+    }
+    long total = 0, r;
+    while (total < max &&
+           (r = lx_syscall(NR_read, fd, (long)(buf + total), max - total, 0, 0, 0)) > 0) {
+        total += r;
+    }
+    lx_syscall(NR_close, fd, 0, 0, 0, 0, 0);
+    return total;
+}
+
 // Oeffnet /dev/mem und mappt phys. 'phys' (seitenalignt) mit 'len' Bytes ein.
 // Rueckgabe: virtuelle Basis oder NULL bei Fehler.
 //

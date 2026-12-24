@@ -395,6 +395,17 @@ static void cmd_rx(const char*path){
     SC0(SYS_sync); SC1(SYS_close,fd);
     g_con[0x18>>2]=0u;                       /* Konsolen-Capture AUS: Kernel-Konsole wieder normal */
     SC3(SYS_ioctl,0,0x540Bu,2);              /* TCFLSH/TCIOFLUSH: gestohlene Bytes im tty verwerfen */
+    /* Nachlauf absaugen: Der Kernel-tty hat waehrend rx eine KOPIE der empfangenen
+       Bytes gepuffert und spielt sie nach dem Capture-Aus nach. Lesen wir sie HIER
+       (raw, nicht-blockierend) selbst ab, landen sie nicht als "Tastatureingabe" in
+       der nsh-Zeilenbearbeitung -> sonst erschiene ein direkt danach per
+       'run /micropython /prog.py' gestartetes Programm als lauter 'nicht gefunden'
+       (der TCIOFLUSH oben erwischt nur den Moment, nicht die noch einlaufenden
+       Bytes). VMIN=0/VTIME=0,2s; fertig nach ~0,6 s Stille. */
+    if(have_t){ rawt[23]=0; rawt[22]=2; SC3(SYS_ioctl,0,TCSETS,(long)rawt);
+        int quiet=0; while(quiet<3){ long n=SC3(SYS_read,0,(long)blk,sizeof blk);
+            if(n>0) quiet=0; else quiet++; }
+        SC3(SYS_ioctl,0,0x540Bu,2); }   /* nochmal flushen, dann Original-Termios zurueck */
     if(have_t) SC3(SYS_ioctl,0,TCSETS,(long)saved);
     unmap_phys(g_con); g_con=0;
     pk=SC4(SYS_openat,AT_FDCWD,"/proc/sys/kernel/printk",O_WRONLY|O_TRUNC,0);

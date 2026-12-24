@@ -26,7 +26,12 @@ volatile uint8_t *npu_mmio_base = 0;
 #define NPU_LEN  0x1000u           // 4 KiB decken alle Register + Scratchpads
 
 extern void  *lx_map_phys(uint32_t phys, uint32_t len);
+extern long   lx_read_file(const char *path, char *buf, long max);
 extern mp_uint_t mp_hal_stdout_tx_strn(const char *str, mp_uint_t len);
+
+// Puffer fuer ein per `run /micropython /pfad.py` uebergebenes Python-Programm
+// (NPU Studio laedt den Editor-Inhalt via nsh `rx` nach /prog.py und startet ihn).
+static char g_progbuf[32768];
 
 static void say(const char *s) { mp_hal_stdout_tx_strn(s, strlen(s)); }
 
@@ -92,8 +97,20 @@ int main(int argc, char **argv) {
     mp_init();
     banner();
 
-    if (argc >= 2) {
-        // Nicht-interaktiv: festes Testprogramm ausfuehren und beenden.
+    if (argc >= 2 && argv[1][0] == '/') {
+        // Nicht-interaktiv, Datei: `run /micropython /prog.py` -> Datei lesen + ausfuehren.
+        // (NPU Studio laedt den Editor-Inhalt vorher per nsh `rx` nach /prog.py.)
+        say("\r\n");
+        long n = lx_read_file(argv[1], g_progbuf, (long)sizeof(g_progbuf) - 1);
+        if (n < 0) {
+            say("[Fehler] Datei nicht lesbar: "); say(argv[1]); say("\r\n");
+        } else {
+            g_progbuf[n] = 0;
+            exec_str(g_progbuf);
+        }
+        say("\r\n");
+    } else if (argc >= 2) {
+        // Nicht-interaktiv, ohne Pfad (z.B. `run /micropython t`): eingebauter Selbsttest.
         say("\r\n");
         exec_str(NPU_SELFTEST_SRC);
         say("\r\n");
