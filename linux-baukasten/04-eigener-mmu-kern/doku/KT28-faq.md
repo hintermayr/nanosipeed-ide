@@ -16,10 +16,11 @@ Punktprodukte bit-genau wie TensorFlow Lite gerechnet werden ([T2](T2-tflite-int
 [T5](T5-npu-treiber-cosim.md)). TensorFlow selbst läuft nicht auf dem FPGA.
 
 **Ist das schon auf echter Hardware gelaufen?**
-Die NPU-Logik ist **simulativ bit-genau** bewiesen und das Monitor-Board synthetisiert und
-passt. Ein echtes trainiertes `.tflite` und der physische Board-Lauf stehen noch aus
-(TensorFlow ist in der Umgebung nicht installiert). Der `npu!`-Monitor ist der erste
-Hardware-Schritt ([T6.9](T6-modell-aufs-board.md)).
+Ja. Die NPU-Logik ist **simulativ bit-genau** bewiesen **und auf dem Tang Nano bestätigt**:
+MicroPython spricht die NPU sowohl bare-metal als auch unter dem eigenen Linux-Kern (via
+`/dev/mem`) an, die Ergebnisse stimmen mit der Co-Sim überein ([T7.10](T7-npu-studio-ide.md)).
+Offen bleibt nur noch ein echtes trainiertes `.tflite` – TensorFlow ist in der Umgebung nicht
+installiert (die Trainings-/PTQ-Kette ist in reinem NumPy aber bereits durchlaufen).
 
 ## Technik
 

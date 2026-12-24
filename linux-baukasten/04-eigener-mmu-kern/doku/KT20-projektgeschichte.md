@@ -80,8 +80,10 @@ Am Ende dieses Bandes gilt:
 - **Bit-genau bewiesen (Simulation):** MAC, Requantisierung, Treiber, End-zu-End-CNN gegen
   numpy/TFLite-Referenz, hundertfach per Fuzzing.
 - **Synthese:** NPU-Monitor-Board baut durch (0 Fehler), passt (~48 % LUT), ~35,7 MHz.
-- **Noch offen:** ein echtes trainiertes `.tflite` (TensorFlow nicht installiert) und der Lauf
-  auf physischer Hardware (`npu!`-Monitor ist der erste Schritt dorthin).
+- **Auf echter Hardware gelaufen:** MicroPython spricht die NPU auf dem Tang Nano an – bare-metal
+  und unter dem eigenen Linux-Kern (via `/dev/mem`), bit-genau wie die Co-Sim ([T7.10](T7-npu-studio-ide.md)).
+- **Noch offen:** nur ein echtes trainiertes `.tflite` (TensorFlow nicht installiert; die
+  Trainings-/PTQ-Kette ist in reinem NumPy durchlaufen).
 
 Keine dieser Aussagen ist beschönigt – die Status-Tabellen in
 [T6](T6-modell-aufs-board.md)/[T7](T7-npu-studio-ide.md) sagen dasselbe. Ehrlichkeit über das,

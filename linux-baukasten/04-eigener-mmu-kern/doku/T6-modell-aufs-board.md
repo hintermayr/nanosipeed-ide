@@ -186,12 +186,14 @@ Ehrlichkeit statt Hochglanz:
 | `npu.h`-Treiber | korrekt-per-Konstruktion aus der Registerkarte |
 | Monitor-Board `soc_npu_board` | ✅ synthetisiert, passt (~48 % LUT), ~35,7 MHz |
 | **echtes trainiertes `.tflite`** | ❌ noch nicht (TensorFlow hier nicht installiert) |
-| **Lauf auf echter Hardware** | ❌ noch nicht hardware-validiert |
+| **Lauf auf echter Hardware** | ✅ auf dem Tang Nano gelaufen – NPU aus MicroPython, bit-genau wie die Co-Sim |
 
 Die ganze Werkzeugkette **vom `.tflite` bis zum INT8-Ergebnis** ist also in Simulation
-bit-genau nachgewiesen; es fehlen nur die externe Zutat (ein echtes Modell nach TF-Installation)
-und der physische Board-Lauf. Genau dafür ist der `npu!`-Monitor da: der kleinste Schritt,
-der aus Simulation Silizium macht.
+bit-genau nachgewiesen – **und auf echter Hardware bestätigt**: MicroPython spricht die NPU
+sowohl bare-metal als auch unter dem eigenen Linux-Kern (via `/dev/mem`) an, die Ergebnisse
+stimmen mit der Simulation überein (siehe [T7.10](T7-npu-studio-ide.md)). Es fehlt nur noch die
+externe Zutat: ein echtes Modell nach einer TensorFlow-Installation. Der `npu!`-Monitor war
+dabei der kleinste erste Schritt, der aus Simulation Silizium machte.
 
 ## T6.10 – Firmware/Kernel über Seriell → SD aufspielen
 
