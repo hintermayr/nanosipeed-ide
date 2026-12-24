@@ -10,6 +10,7 @@
 #include "py/runtime.h"
 #include "py/repl.h"
 #include "py/gc.h"
+#include "py/lexer.h"
 #include "py/mperrno.h"
 #include "shared/runtime/pyexec.h"
 
@@ -43,8 +44,43 @@ static void banner(void) {
     }
 }
 
+// Eine Python-Quelle als Block ausfuehren (kein stdin noetig). Fuer den
+// nicht-interaktiven Modus: die nsh-Konsole wird von nsh UND MicroPython
+// gleichzeitig gelesen (geteiltes tty, nsh hat einen eigenen Raw-Zeileneditor),
+// darum ist REPL-Eingabe ueber die Konsole unzuverlaessig. Ausgabe fliesst
+// dagegen sauber -> wir fuehren ein festes Testprogramm aus und beenden.
+static int exec_str(const char *src) {
+    nlr_buf_t nlr;
+    if (nlr_push(&nlr) == 0) {
+        mp_lexer_t *lex = mp_lexer_new_from_str_len(MP_QSTR__lt_stdin_gt_,
+                                                    src, strlen(src), 0);
+        qstr src_name = lex->source_name;
+        mp_parse_tree_t pt = mp_parse(lex, MP_PARSE_FILE_INPUT);
+        mp_obj_t module_fun = mp_compile(&pt, src_name, false);
+        mp_call_function_0(module_fun);
+        nlr_pop();
+        return 0;
+    } else {
+        mp_obj_print_exception(&mp_plat_print, (mp_obj_t)nlr.ret_val);
+        return 1;
+    }
+}
+
+// Eingebautes NPU-Selbsttestprogramm (laeuft ohne Benutzereingabe durch).
+// Hinweis: der minimale Build hat den %-String-Format-Operator nicht ->
+// mit str()+Konkatenation formatieren.
+static const char NPU_SELFTEST_SRC[] =
+    "import npu\r\n"
+    "print('>>> NPU-SELBSTTEST (MicroPython unter Linux) <<<')\r\n"
+    "ok = npu.selftest()\r\n"
+    "print('R_SELF=' + str(ok))\r\n"
+    "print('R_DOT1=' + str(npu.dot([1,2,3,4],[1,1,1,1])))\r\n"
+    "print('R_DOT2=' + str(npu.dot([1,2,3,4],[2,2,2,2])))\r\n"
+    "print('R_DOT3=' + str(npu.dot([10,20,30,40],[1,1,1,1])))\r\n"
+    "print('R_DONE=' + ('PASS' if ok else 'FAIL'))\r\n";
+
 int main(int argc, char **argv) {
-    (void)argc; (void)argv;
+    (void)argv;
     int stack_dummy;
     stack_top = (char *)&stack_dummy;
 
@@ -55,8 +91,21 @@ int main(int argc, char **argv) {
     #endif
     mp_init();
     banner();
-    for (;;) {
-        pyexec_friendly_repl();        // bei EOF beendet mp_hal_stdin_rx_chr() den Prozess
+
+    if (argc >= 2) {
+        // Nicht-interaktiv: festes Testprogramm ausfuehren und beenden.
+        say("\r\n");
+        exec_str(NPU_SELFTEST_SRC);
+        say("\r\n");
+    } else {
+        // Ctrl-D am leeren Prompt beendet den REPL (pyexec_friendly_repl != 0) und
+        // damit den Prozess -> zurueck zur nsh-Shell. (Hartes EOF auf stdin beendet
+        // ohnehin direkt in mp_hal_stdin_rx_chr.)
+        for (;;) {
+            if (pyexec_friendly_repl() != 0) {
+                break;
+            }
+        }
     }
     mp_deinit();
     return 0;

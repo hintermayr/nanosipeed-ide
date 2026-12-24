@@ -50,6 +50,9 @@
 #define SYS_getcwd     17
 #define SYS_mmap      222   /* rv32: __NR3264_mmap == sys_mmap2 -> Offset in 4-KiB-SEITEN (s. map_phys) */
 #define SYS_munmap    215
+#define SYS_clone     220   /* fork-artig via clone(SIGCHLD, stack=0) -> COW-Kind (s. cmd_run) */
+#define SYS_execve    221
+#define SYS_wait4     260
 #define PROT_RW         3   /* PROT_READ|PROT_WRITE */
 #define MAP_SHARED      1
 #define AT_REMOVEDIR   0x200
@@ -1112,6 +1115,7 @@ static const char* HELP =
 "  umount          microSD-Karte wieder aushaengen\n"
 "  rx [PFAD]       Datei ueber die Konsole empfangen (Host: nsh_rx.py); ohne\n"
 "                  PFAD -> "SD_MNT"/IMAGE. Danach 'reboot' laedt das neue IMAGE.\n"
+"  run PFAD [ARGS] externes Programm starten (z.B. run /micropython)\n"
 "  sync            Schreib-Puffer auf die Karte schreiben\n"
 "  sleep N         N Sekunden warten\n"
 "  clear           Bildschirm loeschen\n"
@@ -1346,6 +1350,30 @@ static void cmd_nano(const char*path){
     put("\033[2J\033[H");
 }
 
+/* ---- run PFAD [ARGS...] : externes Programm starten (z.B. /micropython) ----
+   nsh ist sonst eine reine Built-in-Shell ohne fork/exec. 'run' forkt per
+   clone(SIGCHLD, stack=0) (COW-Kind, kehrt im Kind mit 0 zurueck), das Kind
+   execve't das Programm, der Elternprozess wartet. Waehrend das Kind laeuft,
+   liest nsh fd 0 NICHT (es haengt in wait4) -> das Programm bekommt die Konsole
+   allein. Das Programm erbt stdin/stdout/stderr (Konsole hvc0). */
+static void cmd_run(int ac, char**argv){
+    if(ac<2){ put("run: Pfad fehlt (z.B. run /micropython)\n"); return; }
+    char* cav[16]; int n=0;
+    for(int i=1;i<ac && n<15;i++) cav[n++]=argv[i];   /* argv[1..] ans Programm */
+    cav[n]=0;
+    char* cev[1]; cev[0]=0;                           /* leeres environ */
+    long pid=SC5(SYS_clone,17/*SIGCHLD*/,0,0,0,0);    /* fork-artig (COW) */
+    if(pid==0){                                       /* Kind */
+        SC3(SYS_execve,(long)cav[0],(long)cav,(long)cev);
+        put("run: execve fehlgeschlagen: "); put(cav[0]); put("\n");
+        SC1(SYS_exit_group,127);
+    } else if(pid>0){                                 /* Eltern: auf Kind warten */
+        int st=0; SC4(SYS_wait4,pid,(long)&st,0,0);
+    } else {
+        put("run: clone/fork fehlgeschlagen\n");
+    }
+}
+
 /* Kommando ausfuehren (von Konsole UND telnetd genutzt). argv[0]=Befehl.
    Rueckgabe 1 = 'exit' (Sitzung beenden), sonst 0. Ausgabe geht ueber w() -
    auf der Konsole nach fd 1, im Netz-Modus (g_net) in den Socket-Puffer. */
@@ -1394,6 +1422,7 @@ static int exec_builtin(int ac, char**argv){
     else if(streq(c,"mount"))               cmd_mount();
     else if(streq(c,"umount"))              cmd_umount();
     else if(streq(c,"rx"))                  cmd_rx(ac>1?argv[1]:SD_MNT"/IMAGE");
+    else if(streq(c,"run"))                 cmd_run(ac,argv);
     else if(streq(c,"sync"))                SC0(SYS_sync);
     else if(streq(c,"sleep"))               sleep_s(ac>1?atou(argv[1]):1);
     else if(streq(c,"clear"))               put("\033[2J\033[H");

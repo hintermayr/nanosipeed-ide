@@ -44,6 +44,11 @@ void MP_NORETURN lx_exit(int code) {
 
 // Oeffnet /dev/mem und mappt phys. 'phys' (seitenalignt) mit 'len' Bytes ein.
 // Rueckgabe: virtuelle Basis oder NULL bei Fehler.
+//
+// ACHTUNG rv32: Syscall 222 ist auf diesem Kernel sys_mmap2 (__SC_3264 waehlt auf
+// 32-Bit mmap2, nicht mmap). mmap2 erwartet das Offset-Argument in 4-KiB-SEITEN,
+// NICHT in Bytes -> phys>>12 uebergeben (genau wie nsh.c map_phys). Mit dem
+// Byte-Offset wuerde der Kernel phys als Seitennummer deuten und -EINVAL liefern.
 void *lx_map_phys(uint32_t phys, uint32_t len) {
     static const char dev[] = "/dev/mem";
     long fd = lx_syscall(NR_openat, AT_FDCWD, (long)dev, O_RDWR, 0, 0, 0);
@@ -51,9 +56,9 @@ void *lx_map_phys(uint32_t phys, uint32_t len) {
         return NULL;
     }
     long p = lx_syscall(NR_mmap, 0, (long)len, PROT_READ | PROT_WRITE,
-                        MAP_SHARED, fd, (long)phys);   // sys_mmap: Offset in Bytes
+                        MAP_SHARED, fd, (long)(phys >> 12));   // mmap2: Seiten-Offset
     lx_syscall(NR_close, fd, 0, 0, 0, 0, 0);
-    if (p == (long)MAP_FAILED || p == 0) {
+    if ((unsigned long)p > (unsigned long)-4096L || p == 0) {  // -errno oder 0 = Fehler
         return NULL;
     }
     return (void *)p;
