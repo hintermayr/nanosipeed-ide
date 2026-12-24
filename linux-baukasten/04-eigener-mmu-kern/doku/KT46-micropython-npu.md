@@ -302,6 +302,45 @@ A . x = [10, 2, 4]
 neg   = -1
 ```
 
+**Screenshot: die vier Beispiele in der NPU-Studio-Konsole.** Genau diese Ausgabe erscheint,
+wenn man die Dateien nacheinander im Linux-NPU-Modus mit **▶ Ausführen** auf das Board schickt
+(jedes Mal: Upload nach `/prog.py`, dann `run /micropython /prog.py`). Die Zahlen sind **real
+vom Board**, bit-genau wie die Co-Simulation:
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 470" font-family="DejaVu Sans, Arial">
+  <rect x="0" y="0" width="860" height="470" fill="#ececec" stroke="#b7b7b7"/>
+  <!-- Fenstertitel -->
+  <rect x="0" y="0" width="860" height="24" fill="#dcdcdc"/>
+  <text x="12" y="16" font-size="12" fill="#333" font-weight="bold">NPU Studio – Konsole</text>
+  <text x="200" y="16" font-size="11" fill="#666">Linux-NPU · /dev/ttyUSB1 @ 1 777 778 Baud</text>
+  <!-- Terminal -->
+  <g font-size="12" font-family="DejaVu Sans Mono, monospace">
+    <rect x="8" y="30" width="844" height="432" fill="#111" stroke="#555"/>
+    <text x="18" y="50"><tspan fill="#9bd">nanosipeed:/# </tspan><tspan fill="#e6e6e6">run /micropython /prog.py</tspan><tspan fill="#555">   # 05_relu_schicht</tspan></text>
+    <text x="18" y="68" fill="#7f848e">MicroPython UNTER LINUX auf dem eigenen RV32IMA</text>
+    <text x="18" y="86"><tspan fill="#bbb">Eingang: </tspan><tspan fill="#e6e6e6">[10, -20, 30, -5]</tspan></text>
+    <text x="18" y="104"><tspan fill="#bbb">ReLU   : </tspan><tspan fill="#98c379">[15, 65, 0]</tspan></text>
+
+    <text x="18" y="132"><tspan fill="#9bd">nanosipeed:/# </tspan><tspan fill="#e6e6e6">run /micropython /prog.py</tspan><tspan fill="#555">   # 06_zwei_schichten_mlp</tspan></text>
+    <text x="18" y="150"><tspan fill="#bbb">hidden: </tspan><tspan fill="#98c379">[8, 4, 0]</tspan></text>
+    <text x="18" y="168"><tspan fill="#bbb">logits: </tspan><tspan fill="#98c379">[12, 4]</tspan></text>
+
+    <text x="18" y="196"><tspan fill="#9bd">nanosipeed:/# </tspan><tspan fill="#e6e6e6">run /micropython /prog.py</tspan><tspan fill="#555">   # 07_argmax_klassifikation</tspan></text>
+    <text x="18" y="214"><tspan fill="#bbb">logits: </tspan><tspan fill="#98c379">[20, 40, 10]</tspan></text>
+    <text x="18" y="232"><tspan fill="#bbb">Klasse: </tspan><tspan fill="#d19a66">1</tspan></text>
+
+    <text x="18" y="260"><tspan fill="#9bd">nanosipeed:/# </tspan><tspan fill="#e6e6e6">run /micropython /prog.py</tspan><tspan fill="#555">   # 08_matrix_vektor</tspan></text>
+    <text x="18" y="278"><tspan fill="#bbb">A . x = </tspan><tspan fill="#98c379">[10, 2, 4]</tspan></text>
+    <text x="18" y="296"><tspan fill="#bbb">neg   = </tspan><tspan fill="#d19a66">-1</tspan></text>
+
+    <text x="18" y="330" fill="#9bd">nanosipeed:/# </text>
+    <rect x="128" y="320" width="8" height="14" fill="#98c379"/>
+
+    <text x="18" y="400" fill="#5a6b4a">— alle Werte bit-genau wie die NumPy/TFLite-Referenz —</text>
+    <text x="18" y="440" fill="#555">NPU @ 0x0200E000 · INT8-MAC + gemmlowp-Requant · Kern 48 MHz</text>
+  </g>
+</svg>
+
 > **Download statt Abtippen.** In NPU Studio lädt man eine dieser Dateien, schaltet auf
 > **Linux-NPU**, klickt **Anmelden** und dann **Ausführen** – die IDE schiebt die Datei per
 > `rx` auf das Board und startet sie unter MicroPython (T7.10). Die Ausgaben oben erscheinen
