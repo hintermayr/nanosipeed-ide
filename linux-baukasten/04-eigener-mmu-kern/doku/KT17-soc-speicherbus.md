@@ -13,10 +13,10 @@ Zugriff dorthin:
 ```mermaid
 flowchart TB
   CORE["RISC-V-Kern<br/>mem_addr, mem_wdata, wstrb, mem_valid"] --> DEC["Adressdekoder"]
-  DEC -->|addr < BRAM_END| BRAM["BRAM"]
+  DEC -->|"addr < BRAM_END"| BRAM["BRAM"]
   DEC -->|0x0200_xxxx| PERIPH["UART / SD / … / NPU 0x0200E"]
   DEC -->|0x0201 / 0x0C| IRQ["CLINT / PLIC"]
-  DEC -->|addr[31]=1| L1["L1-Cache → SDRAM"]
+  DEC -->|"addr[31]=1"| L1["L1-Cache → SDRAM"]
   BRAM & PERIPH & IRQ & L1 -->|rdata, ready| MUX["Lese-Mux + ready"]
   MUX --> CORE
 ```

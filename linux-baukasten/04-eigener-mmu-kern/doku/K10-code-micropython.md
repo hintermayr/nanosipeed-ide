@@ -514,6 +514,15 @@ K10.3/K10.8 bestehen: ohne RX-FIFO gehen bei schneller Eingabe Zeichen verloren.
 Das ist ein zweites, separat lösbares Thema (ein kleiner 16-Byte-RX-FIFO im SoC,
 siehe [S6](S6-micropython.md)).
 
+> **Was den Weg frei macht.** Beide offenen Punkte betreffen den *interaktiven* REPL im
+> Bare-Metal-Betrieb (tippende Eingabe über die rohe UART). Der in
+> [T7.10](T7-npu-studio-ide.md) beschriebene Weg umgeht sie: Dort läuft MicroPython als
+> Userspace-Programm **unter dem eigenen Linux-Kern** und führt ein **heruntergeladenes `.py`
+> nicht-interaktiv** aus – eine Datei statt zeichenweiser REPL-Eingabe. Kein geteiltes stdin,
+> keine Eingabe-Hänger. Genau so laufen die NPU-Beispiele aus [KT46](KT46-micropython-npu.md)
+> **zuverlässig auf echter Hardware** (bit-genau wie die Co-Sim). Der interaktive Bare-Metal-
+> REPL bleibt davon unberührt das hier beschriebene offene Thema.
+
 ## K10.11 Zusammenfassung
 
 - **MicroPython bare-metal** auf dem eigenen RV32IMA: ein eigener Port in

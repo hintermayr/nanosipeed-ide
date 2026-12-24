@@ -39,6 +39,23 @@ Wichtig: Es ist **derselbe** SoC-Baustein wie beim Linux-Aufbau, nur mit dem Mic
 statt des Linux-Kernels. Die NPU hängt additiv an `0x0200E000` – exakt die Registerkarte aus
 [T4](T4-npu-hardware.md) und [KT45](KT45-npu-hardwaretests.md).
 
+Es gibt genau **zwei** Wege, ein Python-Programm an die NPU zu bringen. Beide enden am selben
+`npu`-Modul; sie unterscheiden sich nur darin, was unter MicroPython läuft und wie das Skript
+dort ankommt:
+
+```mermaid
+flowchart TB
+  PY["Dein .py-Programm"]
+  PY --> A["Weg 1: Bare-Metal<br/>REPL-Firmware im SDRAM"]
+  PY --> B["Weg 2: Linux<br/>MicroPython als Userspace-Programm"]
+  A -->|"abtippen / upload_mp.py"| MOD
+  B -->|"NPU Studio: rx-Download, dann run"| MOD
+  MOD["Modul npu"] --> NPU["NPU @ 0x0200E000"]
+```
+
+Weg 1 ist der schnellste zum Ausprobieren (KT46.2), Weg 2 fügt sich in ein echtes
+Linux-System ein und wird komfortabel aus der IDE bedient ([T7.10](T7-npu-studio-ide.md)).
+
 ## KT46.2 – Die Python-API
 
 Das Modul `npu` bietet vier Funktionen. Ein- und Ausgaben sind ganzzahlig (der SoC hat keine
@@ -175,6 +192,120 @@ flowchart LR
    Das Skript flasht, lädt `firmware.bin` über den `boot_mp`-Loader ins SDRAM und fährt im
    REPL `npu.selftest()`, `npu.acc(...)`, `npu.dot(...)` und `npu.cell(...)` – und prüft die
    Ergebnisse gegen die erwarteten Werte.
+
+## KT46.5 – Die Beispielsammlung: von der Schicht zum Klassifikator
+
+NPU Studio bringt im Ordner `npu_studio/examples/` eine Reihe eigenständiger `.py`-Dateien
+mit. Jede ist für sich lauffähig – entweder interaktiv im REPL (KT46.2) oder, viel bequemer,
+per **Download** aus der IDE in das Linux-MicroPython auf dem Board (T7.10). Dieselbe
+`npu`-API trägt beide Wege; der einzige Unterschied ist, wer das Skript startet.
+
+| Datei | Thema | Kern-Aufruf |
+|-------|-------|-------------|
+| `01_npu_grundlagen.py` | Was die vier Funktionen tun | `acc`, `dot`, `cell`, `selftest` |
+| `02_shift_relu.py` | Skalierung + ReLU über den Shift-Pfad | `dot(..., shift, relu)` |
+| `03_tflite_requant.py` | Bit-genaue TFLite-Requantisierung | `cell(..., m0, shift, bias, zp)` |
+| `04_fc_schicht.py` | Eine Fully-Connected-Schicht in Python | Schleife über `cell` |
+| `05_relu_schicht.py` | Eine ReLU-Schicht als Zeilen-Schleife | `dot(..., relu=1)` |
+| `06_zwei_schichten_mlp.py` | Zweischichtiges MLP, Schicht für Schicht | zwei `dot`-Schleifen |
+| `07_argmax_klassifikation.py` | Klassifikationskopf mit argmax | `cell` + `argmax` |
+| `08_matrix_vektor.py` | NPU als reines MAC-Werk | `acc` (roher INT32) |
+
+Die Beispiele 05–08 bauen aufeinander auf: erst eine Schicht, dann ein ganzes Netz, dann
+der Entscheidungskopf, und schließlich die NPU als nackter Rechenbaustein. Alle vier
+Ausgaben unten sind **real auf dem Board gelaufen** (Linux-MicroPython, NPU über `/dev/mem`).
+
+### Beispiel 5 – Eine ReLU-Schicht
+
+Eine Schicht ist nichts weiter als „pro Neuron ein Punktprodukt". `npu.dot(x, w, shift, relu)`
+erledigt Dot-Produkt, Rechts-Shift und ReLU in einem Hardware-Aufruf; die Schleife darüber
+ist reines Python:
+
+```python
+def layer(x, gewichte, shift=0, relu=0):
+    return [npu.dot(x, w, shift, relu) for w in gewichte]
+
+x  = [10, -20, 30, -5]
+W  = [[1, 1, 0, 0], [1, 1, 1, 1], [-1, 0, 0, 0]]
+print("Eingang:", x)
+print("ReLU   :", layer(x, W, 0, 1))
+```
+
+```
+Eingang: [10, -20, 30, -5]
+ReLU   : [15, 65, 0]
+```
+
+Das dritte Neuron rechnet `-10`, ReLU klemmt es auf `0` – genau das, was eine versteckte
+Schicht tun soll.
+
+### Beispiel 6 – Ein zweischichtiges MLP
+
+Ein echtes Netz ist nur dieselbe Schleife, zweimal gestapelt. Die versteckte Schicht nutzt
+ReLU und einen Rechts-Shift, die Ausgabeschicht liefert rohe Logits:
+
+```python
+h = layer([8, 8, 8, 8], W1, 2, 1)   # 4 -> 3, ReLU, >>2
+y = layer(h, W2, 0, 0)              # 3 -> 2, reine Logits
+print("hidden:", h)
+print("logits:", y)
+```
+
+```
+hidden: [8, 4, 0]
+logits: [12, 4]
+```
+
+Der Datenfluss ist genau der eines gelernten Netzes – nur dass hier jede Multiply-Accumulate
+in der Hardware passiert:
+
+```mermaid
+flowchart LR
+  X["Eingang<br/>4 Werte"] --> H["versteckt<br/>3 Neuronen · ReLU · >>2"]
+  H --> Y["Ausgabe<br/>2 Logits"]
+  H -.->|npu.dot| HW["NPU"]
+  Y -.->|npu.dot| HW
+```
+
+### Beispiel 7 – Der Klassifikationskopf (argmax)
+
+So endet jedes Klassifikationsnetz: pro Klasse eine `cell` (Dot-Produkt + bit-genaue
+Requantisierung), dann wählt `argmax` die wahrscheinlichste Klasse:
+
+```python
+logits = [npu.cell(x, w, M_ONE, -1) for w in W]   # ~ acc * 1.0, dann >>1
+print("logits:", logits)
+print("Klasse:", argmax(logits))
+```
+
+```
+logits: [20, 40, 10]
+Klasse: 1
+```
+
+### Beispiel 8 – Die NPU als MAC-Werk
+
+`npu.acc` liefert den **vollen INT32-Akkumulator** ohne Requantisierung – ideal, um die NPU
+als reinen Rechenbaustein zu zeigen. Eine Matrix-Vektor-Multiplikation ist dann eine
+Zeile-mal-Vektor-Schleife, exakt auch mit negativen Werten:
+
+```python
+def matvec(A, x):
+    return [npu.acc(zeile, x) for zeile in A]
+
+print("A . x =", matvec(A, x))
+print("neg   =", npu.acc([-5, 10, -3, 2], [2, 1, 1, 1]))
+```
+
+```
+A . x = [10, 2, 4]
+neg   = -1
+```
+
+> **Download statt Abtippen.** In NPU Studio lädt man eine dieser Dateien, schaltet auf
+> **Linux-NPU**, klickt **Anmelden** und dann **Ausführen** – die IDE schiebt die Datei per
+> `rx` auf das Board und startet sie unter MicroPython (T7.10). Die Ausgaben oben erscheinen
+> dann live in der seriellen Konsole.
 
 > 🦣 **Die Lehre dieses Anhangs.** Ein Beschleuniger ist nur so nützlich wie sein Zugang.
 > Mit einem 60-Zeilen-C-Modul wird aus der NPU ein Python-Objekt – man tippt `npu.cell(...)`

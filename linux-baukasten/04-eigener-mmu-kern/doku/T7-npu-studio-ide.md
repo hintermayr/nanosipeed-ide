@@ -87,7 +87,7 @@ flowchart LR
   SER["Seriell-Leser-Thread"] -->|put| Q["ui_q (Queue)"]
   SUB["Subprozess-Ausgabe"] -->|put| Q
   Q -->|_pump alle 50 ms| MAIN["Main-Thread<br/>schreibt in Widgets"]
-  MAIN -->|[NPU]/logits=/argmax=| LIVE["NPU-Info spiegelt live"]
+  MAIN -->|"[NPU]/logits=/argmax="| LIVE["NPU-Info spiegelt live"]
 ```
 
 Fremde Threads legen Nachrichten nur in die Queue; ein `_pump`, das sich alle 50 ms selbst
