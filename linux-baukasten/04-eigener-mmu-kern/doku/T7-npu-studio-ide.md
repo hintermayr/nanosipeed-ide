@@ -5,27 +5,29 @@ ziehen, bauen, flashen, debuggen – lassen sich einzeln auf der Kommandozeile e
 bequemer ist eine kleine Werkbank, die alles an einem Ort bündelt: **NPU Studio**, eine
 Desktop-IDE in Python/Tkinter, die genau diesen Band-4-Workflow abbildet.
 
-## T7.1 – Fünf Tabs für den ganzen Weg
+## T7.1 – Sechs Tabs für den ganzen Weg
 
 ```mermaid
 flowchart LR
   subgraph IDE["NPU Studio (Tkinter)"]
     M["① Modell<br/>.tflite lesen / Mini-CNN trainieren<br/>→ Parameter → C-Header"]
     F["② Flashen & Deploy<br/>openFPGALoader (SRAM/Flash)<br/>Seriell→SD (sdput.py)"]
-    P["③ MicroPython-IDE<br/>Editor + Highlighting + Syntax-Checker<br/>Ein-Klick-Deploy + REPL-Terminal"]
+    P["③ MicroPython-IDE<br/>Editor + Highlighting + Syntax-Checker<br/>Bare-Metal ODER Linux-NPU"]
     K["④ Konsole<br/>serielles Terminal (pyserial)"]
     N["⑤ NPU-Info<br/>Registerkarte + live geparste [NPU]/logits=/argmax="]
+    H["⑥ Hilfe<br/>Kurzanleitung + Fehlersuche"]
   end
-  M --> F --> P --> K --> N
+  M --> F --> P --> K --> N --> H
 ```
 
 | Tab | Was er tut | Entspricht in [T6](T6-modell-aufs-board.md) |
 |---|---|---|
 | **Modell** | `.tflite` einlesen *oder* Mini-CNN trainieren, Quant-Parameter extrahieren, C-Header exportieren | Stationen ①–③ |
 | **Flashen & Deploy** | Bitstream ins SRAM/Flash; Firmware/Kernel/DTB per Seriell→SD | Stationen ⑤–⑥ |
-| **MicroPython-IDE** | Python-Editor mit Highlighting + Syntax-Checker, Projektverwaltung, Ein-Klick-Deploy von MicroPython aufs Board, REPL-Terminal | der NPU-aus-Python-Weg aus [KT46](KT46-micropython-npu.md) |
+| **MicroPython-IDE** | Python-Editor mit Highlighting + Syntax-Checker, Projektverwaltung; zwei Modi: **Bare-Metal** (MicroPython *statt* Linux) und **Linux-NPU** (MicroPython *unter* Linux, NPU via `/dev/mem`) | [KT46](KT46-micropython-npu.md) + der Linux-Weg aus T7.10 |
 | **Konsole** | serielles Terminal zum Board | Debugging |
 | **NPU-Info** | Registerkarte als Referenz + Live-Mitschnitt der `[NPU]`-Zeilen | der Monitor aus T6.8 |
+| **Hilfe** | Kurzanleitung für beide Modi, Flash-Sicherheit, Fehlersuche – direkt in der IDE | — (T7.11) |
 
 ## T7.2 – `quantize.py`: das Rechen-Herz (ohne GUI nutzbar)
 
@@ -116,15 +118,20 @@ Monitor-Firmware `npu_mon.c` (`[NPU] …`-Zeilen) landen geparst im Fenster:
 
 - Quant-Mathematik, Header-Export und Treiber sind **simulativ bit-genau** bewiesen
   (MLP/Conv/voll-CNN-Co-Sim, [T5](T5-npu-treiber-cosim.md)).
-- Ein **echtes trainiertes `.tflite`** und der **Lauf auf der Hardware** stehen noch aus
-  (TensorFlow ist in der Entwicklungsumgebung nicht installiert).
+- Der **Lauf auf echter Hardware** ist erreicht: MicroPython spricht die NPU sowohl
+  bare-metal als auch **unter dem eigenen Linux-Kern** (via `/dev/mem`) an – ein per IDE
+  heruntergeladenes Python-Programm rechnet auf dem Board (siehe T7.10, Demo).
+- Ein **echtes trainiertes `.tflite`** aus TensorFlow/Keras steht noch aus (TensorFlow ist
+  in der Entwicklungsumgebung nicht installiert); die Trainings- und PTQ-Kette ist in reinem
+  NumPy aber bereits durchlaufen ([T5](T5-npu-treiber-cosim.md)).
 - **Flächen-Haken:** NPU + Forwarding-Pipeline-Kern passen nicht zusammen auf den GW2AR-18.
-  Für einen Board-Build mit NPU den Interlock-Kern nehmen oder den SoC verschlanken (siehe
-  [T4](T4-npu-hardware.md), T4.6).
+  Der Linux-SoC mit NPU (`sd_linux_npu.fs`) nimmt darum den Interlock-Kern, lässt den
+  Co-Prozessor weg und pipelined die Requantisierung (siehe [T4](T4-npu-hardware.md), T4.6
+  und T7.10).
 
 Die beiden Dateien der IDE:
 
-- `npu_studio.py` – die Tkinter-IDE (vier Tabs, Thread-sichere Queue-Pumpe).
+- `npu_studio.py` – die Tkinter-IDE (sechs Tabs, Thread-sichere Queue-Pumpe).
 - `quantize.py` – `.tflite` → NPU-Parameter → C-Header, bit-genau; auch als CLI.
 
 ## T7.7 – Eine Sitzung in NPU Studio (Tab für Tab)
@@ -241,11 +248,223 @@ Beispiel ausführen – wurde **auf echter Hardware** durchlaufen (`selftest: Tr
 `acc: 10`, `cell ×0.5: 5`).
 
 > Hinweis: Das ist **bare-metal** MicroPython – es läuft *statt* Linux auf dem RISC-V,
-> nicht *unter* Linux. MicroPython als Userspace-Programm auf dem Linux-Kern (mit
-> `/dev/mem`-Zugriff auf die NPU) ist ein eigener, noch offener Ausbauschritt.
+> nicht *unter* Linux. Den zweiten Weg – MicroPython als Userspace-Programm **unter** dem
+> eigenen Linux-Kern, mit `/dev/mem`-Zugriff auf die NPU – schaltet derselbe Tab per
+> Moduswahl frei; er ist das Thema von T7.10.
+
+## T7.10 – Linux-NPU-Modus: MicroPython UNTER Linux programmieren
+
+Oben im IDE-Tab sitzt ein **Modus**-Wähler. Steht er auf *Bare-Metal*, gilt alles aus T7.9.
+Steht er auf *Linux-NPU*, programmiert die IDE einen ganz anderen Prozessor: den **eigenen
+Linux-SoC mit NPU** (Bitstream `sd_linux_npu.fs`). MicroPython ist dort kein Firmware-Blob,
+sondern ein **Userspace-Programm im Kernel-Image**, das die NPU über `/dev/mem` anspricht –
+genau die Kette aus [KT46](KT46-micropython-npu.md), jetzt unter echtem Linux.
+
+Dieser Bitstream ist die passzahme Variante aus [T4](T4-npu-hardware.md) (T4.6): Interlock-Kern
+statt Forwarding-Pipeline, **kein** Co-Prozessor, **gepipelinete** Requantisierung – nur so
+passen Kern *und* NPU gemeinsam auf den GW2AR-18. Der Kern taktet mit 48 MHz, die Konsole
+läuft darum mit **48 MHz/27 = 1 777 778 Baud** (nicht 115200 wie bare-metal).
+
+Die „Screenshot"-Abbildung zeigt den Tab im Linux-NPU-Modus – Werkzeugleiste, Moduswähler,
+Editor mit eingefärbtem Demo-Code und das Terminal mit der echten Board-Ausgabe:
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 540" font-family="DejaVu Sans, Arial">
+  <rect x="0" y="0" width="900" height="540" fill="#ececec" stroke="#b7b7b7"/>
+  <!-- Tableiste -->
+  <g font-size="12" fill="#333">
+    <rect x="0" y="0" width="900" height="26" fill="#dcdcdc"/>
+    <rect x="236" y="2" width="128" height="24" fill="#f6f6f6" stroke="#b7b7b7"/>
+    <text x="70" y="17" text-anchor="middle">Modell</text>
+    <text x="175" y="17" text-anchor="middle">Flashen &amp; Deploy</text>
+    <text x="300" y="17" text-anchor="middle" font-weight="bold">MicroPython-IDE</text>
+    <text x="410" y="17" text-anchor="middle">Konsole</text>
+    <text x="505" y="17" text-anchor="middle">NPU-Info</text>
+    <text x="575" y="17" text-anchor="middle">Hilfe</text>
+  </g>
+  <!-- Werkzeugleiste 1 -->
+  <g font-size="11" fill="#222">
+    <rect x="0" y="26" width="900" height="30" fill="#ececec"/>
+    <g>
+      <rect x="8" y="32" width="56" height="18" rx="3" fill="#f6f6f6" stroke="#aaa"/><text x="36" y="45" text-anchor="middle">Projekt…</text>
+      <rect x="68" y="32" width="58" height="18" rx="3" fill="#f6f6f6" stroke="#aaa"/><text x="97" y="45" text-anchor="middle">Beispiele</text>
+      <rect x="130" y="32" width="34" height="18" rx="3" fill="#f6f6f6" stroke="#aaa"/><text x="147" y="45" text-anchor="middle">Neu</text>
+      <rect x="168" y="32" width="64" height="18" rx="3" fill="#f6f6f6" stroke="#aaa"/><text x="200" y="45" text-anchor="middle">Speichern</text>
+      <rect x="250" y="32" width="48" height="18" rx="3" fill="#f6f6f6" stroke="#aaa"/><text x="274" y="45" text-anchor="middle">Prüfen</text>
+      <rect x="302" y="32" width="96" height="18" rx="3" fill="#cdebcd" stroke="#6ab06a"/><text x="350" y="45" text-anchor="middle">▶ Ausführen (F5)</text>
+      <rect x="402" y="32" width="88" height="18" rx="3" fill="#f6f6f6" stroke="#aaa"/><text x="446" y="45" text-anchor="middle">NPU-Demo</text>
+      <rect x="836" y="32" width="56" height="18" rx="3" fill="#f6f6f6" stroke="#aaa"/><text x="864" y="45" text-anchor="middle">? Hilfe</text>
+    </g>
+  </g>
+  <!-- Werkzeugleiste 2: Verbindung -->
+  <g font-size="11" fill="#222">
+    <rect x="0" y="56" width="900" height="28" fill="#ececec"/>
+    <text x="10" y="74">Modus:</text>
+    <rect x="52" y="60" width="92" height="18" rx="3" fill="#fff" stroke="#888"/><text x="60" y="73">Linux-NPU ▾</text>
+    <text x="156" y="74">Port:</text>
+    <rect x="190" y="60" width="96" height="18" fill="#fff" stroke="#888"/><text x="196" y="73">/dev/ttyUSB1</text>
+    <text x="296" y="74">Baud:</text>
+    <rect x="332" y="60" width="60" height="18" fill="#fff" stroke="#888"/><text x="338" y="73">1777778</text>
+    <rect x="400" y="60" width="66" height="18" rx="3" fill="#f6f6f6" stroke="#aaa"/><text x="433" y="73" text-anchor="middle">Verbinden</text>
+    <rect x="472" y="60" width="108" height="18" rx="3" fill="#dde8ff" stroke="#7b94c8"/><text x="526" y="73" text-anchor="middle">NPU-Linux flashen</text>
+    <rect x="586" y="60" width="92" height="18" rx="3" fill="#f6f6f6" stroke="#aaa"/><text x="632" y="73" text-anchor="middle">Anmelden (root)</text>
+  </g>
+  <!-- Projektliste -->
+  <g font-size="11">
+    <rect x="6" y="90" width="150" height="444" fill="#fafafa" stroke="#b7b7b7"/>
+    <text x="14" y="106" fill="#555">Projekt (.py)</text>
+    <rect x="12" y="116" width="138" height="16" fill="#cfe0ff"/><text x="18" y="128" fill="#123">npu_linux_demo.py</text>
+    <text x="18" y="146" fill="#333">matmul.py</text>
+    <text x="18" y="162" fill="#333">relu_test.py</text>
+  </g>
+  <!-- Editor (dunkel) -->
+  <g font-size="11.5" font-family="DejaVu Sans Mono, monospace">
+    <rect x="160" y="90" width="734" height="286" fill="#1d1f21" stroke="#555"/>
+    <text x="168" y="108"><tspan fill="#7f848e"># NPU unter Linux – läuft als /prog.py</tspan></text>
+    <text x="168" y="126"><tspan fill="#c678dd">import</tspan><tspan fill="#e6e6e6"> npu</tspan></text>
+    <text x="168" y="144"><tspan fill="#61afef">print</tspan><tspan fill="#e6e6e6">(</tspan><tspan fill="#98c379">'selftest='</tspan><tspan fill="#e6e6e6"> + </tspan><tspan fill="#61afef">str</tspan><tspan fill="#e6e6e6">(npu.selftest()))</tspan></text>
+    <text x="168" y="162"><tspan fill="#61afef">print</tspan><tspan fill="#e6e6e6">(</tspan><tspan fill="#98c379">'dot='</tspan><tspan fill="#e6e6e6"> + </tspan><tspan fill="#61afef">str</tspan><tspan fill="#e6e6e6">(npu.dot([</tspan><tspan fill="#d19a66">1</tspan><tspan fill="#e6e6e6">,</tspan><tspan fill="#d19a66">2</tspan><tspan fill="#e6e6e6">,</tspan><tspan fill="#d19a66">3</tspan><tspan fill="#e6e6e6">,</tspan><tspan fill="#d19a66">4</tspan><tspan fill="#e6e6e6">],[</tspan><tspan fill="#d19a66">1</tspan><tspan fill="#e6e6e6">,</tspan><tspan fill="#d19a66">1</tspan><tspan fill="#e6e6e6">,</tspan><tspan fill="#d19a66">1</tspan><tspan fill="#e6e6e6">,</tspan><tspan fill="#d19a66">1</tspan><tspan fill="#e6e6e6">],</tspan><tspan fill="#d19a66">0</tspan><tspan fill="#e6e6e6">)))</tspan></text>
+    <text x="168" y="180"><tspan fill="#61afef">print</tspan><tspan fill="#e6e6e6">(</tspan><tspan fill="#98c379">'cell='</tspan><tspan fill="#e6e6e6"> + </tspan><tspan fill="#61afef">str</tspan><tspan fill="#e6e6e6">(npu.cell([</tspan><tspan fill="#d19a66">8</tspan><tspan fill="#e6e6e6">,</tspan><tspan fill="#d19a66">8</tspan><tspan fill="#e6e6e6">,</tspan><tspan fill="#d19a66">8</tspan><tspan fill="#e6e6e6">,</tspan><tspan fill="#d19a66">8</tspan><tspan fill="#e6e6e6">],[</tspan><tspan fill="#d19a66">1</tspan><tspan fill="#e6e6e6">,</tspan><tspan fill="#d19a66">1</tspan><tspan fill="#e6e6e6">,</tspan><tspan fill="#d19a66">1</tspan><tspan fill="#e6e6e6">,</tspan><tspan fill="#d19a66">1</tspan><tspan fill="#e6e6e6">],</tspan><tspan fill="#d19a66">0x40000000</tspan><tspan fill="#e6e6e6">,</tspan><tspan fill="#d19a66">0</tspan><tspan fill="#e6e6e6">)))</tspan></text>
+    <rect x="160" y="358" width="734" height="18" fill="#111"/><text x="168" y="371" fill="#98c379">✓ Syntax OK</text>
+  </g>
+  <!-- Terminal -->
+  <g font-size="11" font-family="DejaVu Sans Mono, monospace">
+    <rect x="160" y="380" width="734" height="154" fill="#111" stroke="#555"/>
+    <text x="168" y="396" fill="#9bd">Terminal (REPL / serieller Strom)</text>
+    <text x="168" y="414" fill="#bbb">[Upload /prog.py: OK, 358 B]</text>
+    <text x="168" y="430" fill="#bbb">[run /micropython /prog.py]</text>
+    <text x="168" y="448" fill="#8ad">  MicroPython UNTER LINUX auf dem eigenen RV32IMA</text>
+    <text x="168" y="464" fill="#8ad">  [npu] /dev/mem @0x0200E000 gemappt -&gt; import npu</text>
+    <text x="168" y="482" fill="#d8d8d8">selftest=True</text>
+    <text x="168" y="498" fill="#d8d8d8">dot=10</text>
+    <text x="168" y="514" fill="#d8d8d8">cell=16</text>
+    <text x="168" y="530" fill="#d8d8d8">DEMO-OK</text>
+  </g>
+</svg>
+
+**Der Ablauf in vier Schritten.**
+
+1. **NPU-Linux flashen** – lädt `sd_linux_npu.fs` *flüchtig* ins SRAM (ohne `-f`, nichts wird
+   dauerhaft überschrieben). Die SD-Karte muss ein passendes `IMAGE` und `BOARD.DTB` tragen –
+   aufgespielt per Tab *Flashen & Deploy* bzw. `sdput.py` (siehe [KT26](KT26-serielle-konsole-deploy.md)).
+2. **Verbinden** – öffnet die Konsole mit 1 777 778 Baud; Bootlog und `nanosipeed login:`
+   erscheinen im Terminal.
+3. **Anmelden (root)** – schickt `root` / `mammut` (oder selbst im Terminal tippen).
+4. **▶ Ausführen (F5)** – lädt den Editor-Inhalt aufs Board und startet ihn.
+
+**Wie der Download funktioniert.** „Ausführen" tippt den Code nicht in einen REPL (wie
+bare-metal), sondern überträgt ihn als **Datei** `/prog.py` und startet ihn **nicht-interaktiv**:
+
+```mermaid
+sequenceDiagram
+  participant IDE as NPU Studio
+  participant NSH as nsh (/init, Linux)
+  participant MP as /micropython (Userspace)
+  IDE->>NSH: rx /prog.py
+  NSH-->>IDE: NSH-RX-READY
+  IDE->>NSH: [Größe+CRC][Blöcke 4 KiB + CRC], je Block ACK
+  NSH-->>IDE: NSH-RX-OK (Datei geschrieben + sync, tty-Nachlauf abgesaugt)
+  IDE->>NSH: run /micropython /prog.py
+  NSH->>MP: clone + execve(/micropython, /prog.py)
+  MP->>MP: Datei lesen, ausführen, NPU via /dev/mem
+  MP-->>IDE: Ausgabe (print) → Terminal
+```
+
+Dazu kam eine kleine Firmware-Erweiterung: `main_linux.c` erkennt am führenden `/` im
+Argument einen **Dateipfad**, liest die Datei mit einem rohen `openat`/`read`-Helfer
+(`lx_read_file` in `linux_io.c`) in einen Puffer und führt sie mit `exec_str()` aus. Ein
+Argument ohne `/` (z. B. `run /micropython t`) startet weiterhin den eingebauten Selbsttest.
+Der Upload selbst nutzt das `rx`-Builtin von `nsh` – dasselbe blockweise, CRC-gesicherte
+Protokoll, mit dem auch ein neues Kernel-`IMAGE` ohne Kartenumstecken aufs Board kommt
+([KT26](KT26-serielle-konsole-deploy.md)).
+
+> **Die Tücke mit der Konsole – und wo sie hingehört.** Während `rx` liest die Firmware die
+> UART direkt per MMIO; schaltet sie danach wieder auf den normalen Kernel-Pfad, spielt der
+> tty eine **Kopie der empfangenen Bytes nach**. Käme sofort `run`, landete diese Kopie als
+> „Tastatureingabe" in der `nsh`-Zeilenbearbeitung – der Editor-Code erschiene als lauter
+> `nicht gefunden`-Fehler. Der erste, host-seitige Reflex war, den Port nach dem Upload kurz zu
+> schließen und neu zu öffnen; das war fragil (reines Timing). Der **richtige** Fix sitzt in der
+> Firmware: `cmd_rx` in `nsh.c` **saugt den Nachlauf selbst ab** – nach dem Capture-Aus liest es
+> `fd0` roh und nicht-blockierend leer (VMIN=0/VTIME=0,2 s, fertig nach ~0,6 s Stille), bevor es
+> den Prompt zurückgibt. Damit kommt gar keine Kopie mehr bei der Zeilenbearbeitung an,
+> `rx`+`run` laufen in **einer** Sitzung sauber, und die IDE bleibt einfach. Eine lehrreiche
+> Erinnerung: Wo ein Problem entsteht, gehört auch sein Fix hin – nicht ans andere Ende der
+> Leitung.
+
+**Demo (echte Board-Ausgabe).** Mit dem Code aus der Abbildung – ein Dreizeiler, der
+`npu.selftest()`, ein Punktprodukt und eine gemmlowp-Zelle rechnet:
+
+```
+[Upload /prog.py: OK, 358 B]
+[run /micropython /prog.py]
+=====================================================
+  MicroPython UNTER LINUX auf dem eigenen RV32IMA
+  REPL ueber stdin/stdout, NPU via /dev/mem-mmap
+=====================================================
+  [npu] /dev/mem @0x0200E000 gemappt -> import npu
+selftest=True
+dot=10          # 1+2+3+4, Shift 0
+cell=16         # 32 × 0.5  (M0 = 0x40000000)
+DEMO-OK
+```
+
+Die Werte stimmen mit der Hand-Rechnung und mit der Co-Sim aus [T5](T5-npu-treiber-cosim.md)
+überein – die NPU rechnet unter Linux bit-genau dasselbe wie in der Simulation. Ein zweites,
+ganz anderes Programm (`summe=24`, `npu_dot=24`, `npu_cell=16`) lief über denselben Weg: Der
+Download ist nicht auf ein fest eingebautes Beispiel beschränkt, sondern führt **beliebigen**
+Editor-Code aus.
+
+## T7.11 – Die eingebaute Hilfe
+
+Ein Werkzeug, das man ohne Handbuch bedienen kann, ist mehr wert. Der sechste Tab **Hilfe**
+(oder der Knopf „? Hilfe" oben rechts im IDE-Tab) fasst alles Nötige zusammen – die zwei
+Modi, der Vier-Schritte-Ablauf für Linux-NPU, SRAM gegen Flash, die Registerkarte und ein
+kurzer Fehlersuch-Abschnitt. Alles offline, direkt im Fenster:
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 470" font-family="DejaVu Sans, Arial">
+  <rect x="0" y="0" width="900" height="470" fill="#ececec" stroke="#b7b7b7"/>
+  <rect x="0" y="0" width="900" height="26" fill="#dcdcdc"/>
+  <g font-size="12" fill="#333">
+    <text x="70" y="17" text-anchor="middle">Modell</text>
+    <text x="175" y="17" text-anchor="middle">Flashen &amp; Deploy</text>
+    <text x="300" y="17" text-anchor="middle">MicroPython-IDE</text>
+    <text x="410" y="17" text-anchor="middle">Konsole</text>
+    <text x="505" y="17" text-anchor="middle">NPU-Info</text>
+    <rect x="548" y="2" width="56" height="24" fill="#f6f6f6" stroke="#b7b7b7"/>
+    <text x="576" y="17" text-anchor="middle" font-weight="bold">Hilfe</text>
+  </g>
+  <rect x="10" y="34" width="880" height="428" fill="#fbfbfb" stroke="#ccc"/>
+  <g font-family="DejaVu Sans, Arial">
+    <text x="26" y="62" font-size="19" font-weight="bold" fill="#0a3d62">NPU Studio – Hilfe</text>
+    <text x="26" y="84" font-size="12" fill="#333">Eine kleine IDE für den INT8-NPU auf dem Tang Nano 20K. Fünf Arbeitsbereiche plus diese Hilfe.</text>
+    <text x="26" y="112" font-size="14" font-weight="bold" fill="#0a7a50">Die zwei Betriebsarten der MicroPython-IDE</text>
+    <text x="26" y="132" font-size="12" fill="#222">• Bare-Metal – MicroPython läuft direkt auf dem RV32-Kern (mp_board.fs), /dev/ttyUSB1 @ 115200.</text>
+    <text x="26" y="150" font-size="12" fill="#222">• Linux-NPU – eigener Linux-Kern mit NPU (sd_linux_npu.fs); MicroPython als Userspace-Programm,</text>
+    <text x="38" y="166" font-size="12" fill="#222">NPU über /dev/mem, Konsole 1777778 Baud, Code als /prog.py + run /micropython /prog.py.</text>
+    <text x="26" y="194" font-size="14" font-weight="bold" fill="#0a7a50">Linux-NPU in 4 Schritten</text>
+    <text x="26" y="214" font-size="12" fill="#222">1. NPU-Linux flashen (SRAM, kein -f).  2. Verbinden (1777778 Baud).</text>
+    <text x="26" y="230" font-size="12" fill="#222">3. Anmelden (root/mammut).  4. ▶ Ausführen – lädt /prog.py und startet es.</text>
+    <text x="26" y="258" font-size="14" font-weight="bold" fill="#0a7a50">Flashen: SRAM vs. Flash</text>
+    <text x="26" y="278" font-size="12" fill="#222">„In SRAM laden" ist flüchtig (ideal zum Ausprobieren).</text>
+    <text x="26" y="294" font-size="12" fill="#b02020" font-weight="bold">„In Flash brennen (-f)" ist dauerhaft – nur bewusst nutzen.</text>
+    <text x="26" y="322" font-size="14" font-weight="bold" fill="#0a7a50">Wenn etwas klemmt</text>
+    <text x="26" y="342" font-size="12" fill="#222">• „Could not configure port" auf ttyUSB0: das ist JTAG – nimm ttyUSB1.</text>
+    <text x="26" y="358" font-size="12" fill="#222">• openFPGALoader „no device": läuft noch ein Terminal? Erst „Trennen", dann flashen.</text>
+    <text x="26" y="374" font-size="12" fill="#222">• Kein Shell-Prompt nach Login: Board frisch gebootet? Reset abwarten, erneut „Anmelden".</text>
+    <text x="26" y="390" font-size="12" fill="#222">• Upload bricht mit NAK ab: Baud 1777778? Richtiger Bitstream (sd_linux_npu.fs)?</text>
+    <text x="26" y="406" font-size="12" fill="#222">• pyserial fehlt: pip install pyserial.</text>
+  </g>
+</svg>
+
+Der Hilfetext liegt als Methode `_build_help` in `npu_studio.py` – reiner Tkinter-Text mit
+ein paar Farb-Tags, kein externes Format. Damit bleibt die IDE in **einer** Datei, ohne
+Abhängigkeit zu einem Hilfe-Browser oder einer Markdown-Engine. Dieselbe Disziplin wie beim
+Rest: so wenig bewegliche Teile wie möglich.
 
 > 🦣 **Die Lehre dieses Kapitels.** Eine gute Werkbank versteckt die Mathematik nicht, sondern
 > macht sie zugänglich: `quantize.py` rechnet bit-genau und ist ohne GUI importierbar; die
 > IDE degradiert anmutig, wenn TensorFlow, pyserial oder das Board fehlen; und eine einzige
-> Queue-Pumpe hält die Oberfläche thread-sicher. So wird aus einer Sammlung von Skripten ein
-> Werkzeug, mit dem man den ganzen Weg aus [T6](T6-modell-aufs-board.md) tatsächlich geht.
+> Queue-Pumpe hält die Oberfläche thread-sicher. Derselbe Tab erreicht den NPU zweimal – als
+> bare-metal-Firmware *und* als Python-Programm unter Linux –, der Download fährt um die
+> Tücken einer seriellen Leitung herum, und eine eingebaute Hilfe macht das Ganze ohne
+> Handbuch bedienbar. So wird aus einer Sammlung von Skripten ein Werkzeug, mit dem man den
+> ganzen Weg aus [T6](T6-modell-aufs-board.md) tatsächlich geht – bis der NPU unter Linux rechnet.

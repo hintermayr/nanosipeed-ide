@@ -17,6 +17,7 @@ import os
 import sys
 import re
 import time
+import zlib
 import queue
 import struct
 import threading
@@ -62,6 +63,19 @@ DEFAULT_BAUD = 1000000      # Konsole: CON_DIV=27 -> ~1 Mbaud @27 MHz (siehe sdp
 DEFAULT_BOARD = "tangnano20k"
 DEFAULT_LOADER = os.path.expanduser("~/oss-cad-suite/bin/openFPGALoader")
 
+# --- Linux-NPU-Variante (eigener Kern + NPU, Bitstream sd_linux_npu.fs) --------
+# Hier laeuft MicroPython NICHT bare-metal, sondern als Userspace-Programm unter
+# dem eigenen Linux-Kern (NPU-Zugriff ueber /dev/mem). Die Konsole laeuft mit
+# 48 MHz/27 Baud; MicroPython steckt bereits im Kernel-Image. Ein Programm wird
+# per nsh-Builtin 'rx' nach LINUX_PROG geladen und mit `run /micropython <pfad>`
+# nicht-interaktiv gestartet (kein geteiltes-tty-Problem zwischen nsh und MP).
+LINUX_BAUD = 1777778        # NPU-Bitstream: clk_cpu 48 MHz / 27
+LINUX_USER = "root"
+LINUX_PW   = "mammut"
+LINUX_PROG = "/prog.py"     # Ziel des hochgeladenen Editor-Programms (ramfs-Wurzel)
+SD_LINUX_NPU_FS = os.path.abspath(os.path.join(
+    HERE, "..", "..", "04-eigener-mmu-kern", "sd_linux_npu.fs"))
+
 # --- Syntax-Highlighting fuer den Editor (leichtgewichtig, zeilenweise) --------
 PY_KEYWORDS = (
     "False None True and as assert async await break class continue def del elif "
@@ -98,21 +112,24 @@ class NpuStudio(tk.Tk):
         self.ser = None
         self.ser_reader = None
         self.ser_stop = threading.Event()
+        self._rx_pause = threading.Event()   # pausiert den Reader waehrend 'rx'-Upload
         self.layers = []                 # zuletzt extrahierte NpuLayer
         self.ide_dir = None              # aktuelles MicroPython-Projektverzeichnis
         self.ide_path = None             # aktuell geoeffnete .py-Datei
 
-        nb = ttk.Notebook(self)
+        self.nb = nb = ttk.Notebook(self)
         self.f_model = ttk.Frame(nb)
         self.f_flash = ttk.Frame(nb)
         self.f_ide = ttk.Frame(nb)
         self.f_con = ttk.Frame(nb)
         self.f_npu = ttk.Frame(nb)
+        self.f_help = ttk.Frame(nb)
         nb.add(self.f_model, text="  Modell  ")
         nb.add(self.f_flash, text="  Flashen & Deploy  ")
         nb.add(self.f_ide, text="  MicroPython-IDE  ")
         nb.add(self.f_con, text="  Konsole  ")
         nb.add(self.f_npu, text="  NPU-Info  ")
+        nb.add(self.f_help, text="  Hilfe  ")
         nb.pack(fill="both", expand=True)
 
         self._build_model(self.f_model)
@@ -120,6 +137,7 @@ class NpuStudio(tk.Tk):
         self._build_console(self.f_con)
         self._build_npu(self.f_npu)
         self._build_ide(self.f_ide)
+        self._build_help(self.f_help)
 
         self.status = tk.StringVar(value=self._env_line())
         ttk.Label(self, textvariable=self.status, relief="sunken",
@@ -436,6 +454,10 @@ class NpuStudio(tk.Tk):
     def _serial_worker(self):
         buf = b""
         while not self.ser_stop.is_set() and self.ser:
+            if self._rx_pause.is_set():
+                # Ein 'rx'-Upload laeuft und liest die ACK-Bytes selbst vom Port
+                # (sonst wuerde dieser Reader sie wegschnappen). Kurz schlafen.
+                time.sleep(0.01); continue
             try:
                 data = self.ser.read(256)
             except Exception:
@@ -519,12 +541,21 @@ class NpuStudio(tk.Tk):
         ttk.Button(bar, text="Stop (Ctrl-C)", command=lambda: self._ide_ctrl(b"\x03")).pack(side="left", padx=2)
         ttk.Button(bar, text="Soft-Reset (Ctrl-D)", command=lambda: self._ide_ctrl(b"\x04")).pack(side="left", padx=2)
         ttk.Button(bar, text="NPU-Demo einfügen", command=self._ide_demo).pack(side="left", padx=8)
+        ttk.Button(bar, text="? Hilfe", command=self._show_help).pack(side="right")
 
         # --- zweite Leiste: Prozessor-Verbindung -------------------------------
         # Wichtig: MicroPython (mp_board.fs) spricht ueber /dev/ttyUSB1 @ 115200.
         # /dev/ttyUSB0 ist der JTAG-Kanal und laesst sich NICHT als UART oeffnen
         # ("Could not configure port: Input/output error").
         bar2 = ttk.Frame(f); bar2.pack(fill="x", padx=6, pady=(0, 4))
+        # Modus: Bare-Metal (mp_board.fs, REPL) ODER Linux-NPU (sd_linux_npu.fs,
+        # MicroPython als Userspace-Programm; Download nach /prog.py + run).
+        ttk.Label(bar2, text="Modus:").pack(side="left")
+        self.var_ide_mode = tk.StringVar(value="Bare-Metal")
+        cmb_mode = ttk.Combobox(bar2, textvariable=self.var_ide_mode, width=11,
+                                state="readonly", values=["Bare-Metal", "Linux-NPU"])
+        cmb_mode.pack(side="left", padx=(2, 8))
+        cmb_mode.bind("<<ComboboxSelected>>", self._ide_mode_changed)
         ttk.Label(bar2, text="Port:").pack(side="left")
         self.var_ide_port = tk.StringVar(value="/dev/ttyUSB1")
         ttk.Entry(bar2, textvariable=self.var_ide_port, width=14).pack(side="left", padx=2)
@@ -536,8 +567,14 @@ class NpuStudio(tk.Tk):
         self.btn_ide_deploy = ttk.Button(bar2, text="MicroPython laden",
                                           command=self._ide_deploy_mp)
         self.btn_ide_deploy.pack(side="left", padx=2)
-        ttk.Label(bar2, text="(lädt mp_board.fs + firmware.bin, dann verbunden)",
-                  foreground="#666").pack(side="left", padx=6)
+        # Linux-NPU-spezifisch: Bitstream flashen + Login (anfangs ausgeblendet)
+        self.btn_ide_flash_linux = ttk.Button(bar2, text="NPU-Linux flashen",
+                                               command=self._ide_flash_linux)
+        self.btn_ide_login = ttk.Button(bar2, text="Anmelden (root)",
+                                         command=self._ide_login)
+        self.lbl_ide_hint = ttk.Label(bar2, foreground="#666",
+            text="(lädt mp_board.fs + firmware.bin, dann verbunden)")
+        self.lbl_ide_hint.pack(side="left", padx=6)
         if not HAVE_SERIAL:
             self.btn_ide_conn.state(["disabled"])
             self.btn_ide_deploy.state(["disabled"])
@@ -777,7 +814,10 @@ class NpuStudio(tk.Tk):
         damit mehrzeiliger/eingerueckter Code zuverlaessig laeuft. Gesendet wird
         GEDROSSELT in kleinen Haeppchen (der RX-FIFO des Boards ist nur 16 Byte tief;
         ein ungebremster Block-Paste bei 115200 wuerde ihn ueberlaufen und den Code
-        verstuemmeln). Laeuft im Thread, damit die GUI nicht einfriert."""
+        verstuemmeln). Laeuft im Thread, damit die GUI nicht einfriert.
+        Im Linux-NPU-Modus geht es stattdessen ueber Datei-Download (_ide_run_linux)."""
+        if self.var_ide_mode.get().startswith("Linux"):
+            return self._ide_run_linux()
         if not self.ser:
             messagebox.showinfo("NPU Studio", "Nicht verbunden (Verbinden drücken)."); return
         code = self.ide_editor.get("1.0", "end-1c")
@@ -802,6 +842,201 @@ class NpuStudio(tk.Tk):
             except Exception as e:
                 self.post("mpy_term", f"[TX-Fehler] {e}\n")
         threading.Thread(target=worker, daemon=True).start()
+
+    # ---- Linux-NPU-Modus (MicroPython als Userspace-Programm) ------------
+    def _ide_mode_changed(self, _evt=None):
+        """Schaltet die Verbindungsleiste zwischen Bare-Metal und Linux-NPU um."""
+        linux = self.var_ide_mode.get().startswith("Linux")
+        self.var_ide_port.set("/dev/ttyUSB1")
+        self.var_ide_baud.set(str(LINUX_BAUD) if linux else "115200")
+        if linux:
+            self.btn_ide_deploy.pack_forget()
+            self.lbl_ide_hint.pack_forget()
+            self.btn_ide_flash_linux.pack(side="left", padx=2)
+            self.btn_ide_login.pack(side="left", padx=2)
+            self.lbl_ide_hint.configure(
+                text="(Editor → /prog.py, dann 'run /micropython /prog.py')")
+            self.lbl_ide_hint.pack(side="left", padx=6)
+            self.post("mpy_term",
+                "\n[Modus: Linux-NPU – Bitstream sd_linux_npu.fs, Konsole "
+                f"{LINUX_BAUD} Baud, Login {LINUX_USER}/{LINUX_PW}.\n"
+                " 'NPU-Linux flashen' → 'Verbinden' → 'Anmelden' → '▶ Ausfuehren'\n"
+                " laedt den Editor nach /prog.py und startet ihn nicht-interaktiv.]\n")
+        else:
+            self.btn_ide_flash_linux.pack_forget()
+            self.btn_ide_login.pack_forget()
+            self.lbl_ide_hint.pack_forget()
+            self.btn_ide_deploy.pack(side="left", padx=2)
+            self.lbl_ide_hint.configure(
+                text="(lädt mp_board.fs + firmware.bin, dann verbunden)")
+            self.lbl_ide_hint.pack(side="left", padx=6)
+            self.post("mpy_term",
+                "\n[Modus: Bare-Metal – mp_board.fs + firmware.bin, REPL 115200 Baud.]\n")
+
+    def _ide_flash_linux(self):
+        """Laedt sd_linux_npu.fs fluechtig ins SRAM (kein -f, NICHT ins Flash)."""
+        if not os.path.isfile(SD_LINUX_NPU_FS):
+            messagebox.showwarning("NPU Studio",
+                "Bitstream fehlt – erst bauen mit build_sd_linux_npu.sh:\n"
+                + SD_LINUX_NPU_FS); return
+        if self.ser:
+            messagebox.showinfo("NPU Studio",
+                "Erst trennen – openFPGALoader braucht den USB-Kanal exklusiv."); return
+        loader = getattr(self, "var_loader", None)
+        loader = loader.get().strip() if loader else DEFAULT_LOADER
+        if not messagebox.askyesno("NPU-Linux flashen",
+                "sd_linux_npu.fs fluechtig ins SRAM laden?\n"
+                "(ohne -f, also NICHT dauerhaft ins Flash gebrannt)"):
+            return
+        self.run_cmd([loader, "-b", DEFAULT_BOARD, SD_LINUX_NPU_FS], "mpy_term")
+        self.post("mpy_term",
+            "[Danach: Reset abwarten, dann 'Verbinden' + 'Anmelden'. "
+            "Die SD-Karte muss das passende IMAGE/BOARD.DTB enthalten.]\n")
+
+    def _ide_login(self):
+        """Loggt per root/mammut an der Linux-Konsole ein (blind mit Pausen)."""
+        if not self.ser:
+            messagebox.showinfo("NPU Studio", "Nicht verbunden."); return
+        def worker():
+            try:
+                self.ser.write(b"\n"); time.sleep(0.6)
+                self.ser.write(LINUX_USER.encode() + b"\n"); time.sleep(0.8)
+                self.ser.write(LINUX_PW.encode() + b"\n")
+                self.post("mpy_term", f"[Login {LINUX_USER}/{LINUX_PW} gesendet]\n")
+            except Exception as e:
+                self.post("mpy_term", f"[TX-Fehler] {e}\n")
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _ide_run_linux(self):
+        """Linux-NPU: Editor-Inhalt per nsh 'rx' nach /prog.py laden und mit
+        `run /micropython /prog.py` nicht-interaktiv starten. Der Upload pausiert
+        kurz den Konsolen-Reader (er liest sonst die ACK-Bytes weg)."""
+        if not self.ser:
+            messagebox.showinfo("NPU Studio",
+                "Nicht verbunden (erst 'NPU-Linux flashen' + 'Verbinden')."); return
+        code = self.ide_editor.get("1.0", "end-1c")
+        if not code.strip():
+            return
+        if not self._ide_check():
+            if not messagebox.askyesno("NPU Studio",
+                    "Der Code hat einen Syntaxfehler (siehe Statuszeile).\n"
+                    "Trotzdem ans Board laden?"):
+                return
+        data = code.replace("\r\n", "\n").encode("utf-8")
+
+        def worker():
+            # Datei hochladen (pausiert kurz den Reader), dann starten – in DERSELBEN
+            # Sitzung. Das funktioniert, weil `nsh` nach dem rx den tty-Nachlauf selbst
+            # absaugt (cmd_rx in nsh.c): sonst landete die vom Kernel gepufferte Kopie
+            # der empfangenen Bytes als "Eingabe" in der Zeilenbearbeitung und zerhackte
+            # das run-Kommando. _linux_rx_file wartet bereits auf den sauberen Prompt.
+            if not self._linux_rx_file(data, LINUX_PROG):
+                return
+            time.sleep(0.4)                     # Reader wieder aktiv -> kurz settlen
+            try:
+                self.ser.write(b"run /micropython " + LINUX_PROG.encode() + b"\r")
+                self.post("mpy_term",
+                          f"\n[run /micropython {LINUX_PROG}]  ({len(data)} B)\n")
+            except Exception as e:
+                self.post("mpy_term", f"[TX-Fehler] {e}\n")
+        threading.Thread(target=worker, daemon=True).start()
+
+    # --- rx-Protokoll (Gegenstelle zum nsh-Builtin 'rx', siehe nsh_rx.py) ---
+    def _rx_read_for(self, tok, secs):
+        buf = b""; end = time.time() + secs
+        while time.time() < end:
+            d = self.ser.read(4096)
+            if d:
+                buf += d
+                if tok in buf:
+                    return buf
+        return None
+
+    def _rx_ack(self, timeout=90.0):
+        end = time.time() + timeout
+        while time.time() < end:
+            b = self.ser.read(1)
+            if not b:
+                continue
+            if b[0] == 0x06:
+                return True       # ACK
+            if b[0] == 0x15:
+                return False      # NAK
+        return None               # Timeout
+
+    def _rx_send(self, payload, label, tries=60):
+        for _ in range(tries):
+            self.ser.write(payload); self.ser.flush()
+            ack = self._rx_ack()
+            if ack is True:
+                return True
+            if ack is None:
+                self.post("mpy_term", f"[Fehler] kein ACK ({label})\n"); return False
+            time.sleep(0.02)      # NAK -> kurz warten, neu senden
+        self.post("mpy_term", f"[Fehler] zu viele NAK ({label})\n"); return False
+
+    def _linux_rx_file(self, data, dest):
+        """Datei per 'rx' aufs Board schieben. Meldet sich zuvor an, falls noetig."""
+        size = len(data); fcrc = zlib.crc32(data) & 0xFFFFFFFF
+        self._rx_pause.set(); time.sleep(0.05)
+        try:
+            ser = self.ser
+            ser.reset_input_buffer()
+            # an die Shell kommen (Login nur falls noetig)
+            ser.write(b"\r"); time.sleep(0.4)
+            pre = ser.read(4096)
+            if b"login:" in pre or b"nanosipeed:/#" not in pre:
+                self.post("mpy_term", "[melde an ...]\n")
+                if b"login:" not in pre:
+                    self._rx_read_for(b"login:", 20)
+                ser.write(LINUX_USER.encode() + b"\r"); self._rx_read_for(b"Password", 5)
+                ser.write(LINUX_PW.encode() + b"\r")
+                if not self._rx_read_for(b"nanosipeed:/#", 12):
+                    ser.write(b"\r")
+                    if not self._rx_read_for(b"nanosipeed:/#", 6):
+                        self.post("mpy_term",
+                            "[Fehler] kein Shell-Prompt (angemeldet? Board gebootet?)\n")
+                        return False
+            # rx ausloesen
+            ser.write(b"rx " + dest.encode() + b"\r")
+            if not self._rx_read_for(b"NSH-RX-READY", 10):
+                self.post("mpy_term", "[Fehler] keine NSH-RX-READY-Marke vom Board\n")
+                return False
+            time.sleep(0.2); ser.reset_input_buffer()
+            ser.timeout = 0.2
+            # Header [size:4][fcrc:4][hcrc:4]
+            hbase = struct.pack("<II", size, fcrc)
+            header = hbase + struct.pack("<I", zlib.crc32(hbase) & 0xFFFFFFFF)
+            if not self._rx_send(header, "Header"):
+                return False
+            off = 0
+            while off < size:
+                chunk = data[off:off + 4096]
+                frame = (struct.pack("<H", len(chunk)) + chunk
+                         + struct.pack("<I", zlib.crc32(chunk) & 0xFFFFFFFF))
+                if not self._rx_send(frame, f"Offset {off}"):
+                    return False
+                off += len(chunk)
+            ser.timeout = 0.3
+            res = self._rx_read_for(b"NSH-RX-OK", 30) or self._rx_read_for(b"NSH-RX-FAIL", 2)
+            ok = bool(res) and b"NSH-RX-OK" in res
+            if ok:
+                # Auf den zurueckkehrenden Shell-Prompt warten, BEVOR _ide_run_linux
+                # `run ...` schickt – sonst verschlingt die nsh-Zeilenbearbeitung die
+                # noch fliegende RX-OK-Meldung und zerhackt das Kommando.
+                self._rx_read_for(b"nanosipeed:/#", 5)
+                time.sleep(0.3)
+            self.post("mpy_term",
+                      f"[Upload {dest}: {'OK' if ok else 'FEHLER'}, {size} B]\n")
+            return ok
+        except Exception as e:
+            self.post("mpy_term", f"[rx-Fehler] {e}\n"); return False
+        finally:
+            try:
+                self.ser.timeout = 0.1
+            except Exception:
+                pass
+            self._rx_pause.clear()
 
     def _ide_demo(self):
         self.ide_editor.delete("1.0", "end")
@@ -889,6 +1124,120 @@ class NpuStudio(tk.Tk):
         p = filedialog.askopenfilename(filetypes=types)
         if p:
             var.set(p)
+
+    # ======================================================================
+    # Tab: Hilfe
+    # ======================================================================
+    def _show_help(self):
+        try:
+            self.nb.select(self.f_help)
+        except Exception:
+            pass
+
+    def _build_help(self, f):
+        frame = ttk.Frame(f); frame.pack(fill="both", expand=True, padx=10, pady=8)
+        txt = tk.Text(frame, wrap="word", font=("sans-serif", 10),
+                      background="#fbfbfb", foreground="#1b1b1b",
+                      padx=10, pady=8, cursor="arrow")
+        sb = ttk.Scrollbar(frame, command=txt.yview)
+        txt.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y"); txt.pack(side="left", fill="both", expand=True)
+
+        txt.tag_configure("h1", font=("sans-serif", 15, "bold"),
+                          foreground="#0a3d62", spacing1=10, spacing3=6)
+        txt.tag_configure("h2", font=("sans-serif", 12, "bold"),
+                          foreground="#0a5", spacing1=10, spacing3=4)
+        txt.tag_configure("b", font=("sans-serif", 10, "bold"))
+        txt.tag_configure("code", font=("monospace", 10), background="#eef0f2")
+        txt.tag_configure("warn", foreground="#b02020", font=("sans-serif", 10, "bold"))
+
+        def add(s, *tags):
+            txt.insert("end", s, tags if tags else ())
+
+        add("NPU Studio – Hilfe\n", "h1")
+        add("Eine kleine IDE fuer den INT8-NPU auf dem Tang Nano 20K. Fuenf "
+            "Arbeitsbereiche plus diese Hilfe. Alles laeuft bewusst auch ohne "
+            "TensorFlow, ohne openFPGALoader und ohne angeschlossenes Board – "
+            "fehlende Funktionen sind dann deaktiviert und sagen, was fehlt.\n")
+
+        add("Die zwei Betriebsarten der MicroPython-IDE\n", "h2")
+        add("Oben im IDE-Tab waehlst du ", "b")
+        add("Modus", "code")
+        add(":\n")
+        add("• Bare-Metal", "b")
+        add(" – MicroPython laeuft direkt auf dem RV32-Kern (Bitstream "); add("mp_board.fs", "code")
+        add("). Verbindung ueber "); add("/dev/ttyUSB1 @ 115200", "code")
+        add(". 'MicroPython laden' spielt den Bitstream ins SRAM und schiebt "
+            "firmware.bin nach; 'Ausfuehren' schickt den Editor-Code ueber den "
+            "REPL-Paste-Modus (Ctrl-E/Ctrl-D).\n")
+        add("• Linux-NPU", "b")
+        add(" – der eigene Linux-Kern mit NPU (Bitstream "); add("sd_linux_npu.fs", "code")
+        add("). MicroPython ist ein Userspace-Programm im Kernel-Image und "
+            "spricht die NPU ueber "); add("/dev/mem", "code")
+        add(" an. Konsole: "); add("/dev/ttyUSB1 @ 1777778", "code")
+        add(" (48 MHz/27). Hier wird der Editor-Code als Datei nach ")
+        add("/prog.py", "code"); add(" geladen und mit ")
+        add("run /micropython /prog.py", "code")
+        add(" nicht-interaktiv gestartet.\n")
+
+        add("Linux-NPU in 4 Schritten\n", "h2")
+        add("1. ", "b"); add("NPU-Linux flashen", "code")
+        add(" – laedt sd_linux_npu.fs fluechtig ins SRAM (kein -f). Die SD-Karte "
+            "muss das passende IMAGE und BOARD.DTB tragen (per Tab 'Flashen & "
+            "Deploy' bzw. sdput.py aufgespielt).\n")
+        add("2. ", "b"); add("Verbinden", "code")
+        add(" – oeffnet die Konsole mit 1777778 Baud. Du siehst Bootlog und ")
+        add("nanosipeed login:", "code"); add(".\n")
+        add("3. ", "b"); add("Anmelden (root)", "code")
+        add(" – schickt root / mammut. Alternativ im Terminal unten selbst tippen.\n")
+        add("4. ", "b"); add("\u25b6 Ausfuehren (F5)", "code")
+        add(" – laedt den Editor-Inhalt per nsh-Builtin 'rx' nach /prog.py "
+            "(blockweise mit CRC + ACK) und startet ihn. Die Ausgabe erscheint "
+            "im Terminal und – fuer NPU-/logits-Zeilen – zusaetzlich im Tab "
+            "'NPU-Info'.\n")
+
+        add("Serielle Konsole\n", "h2")
+        add("Das Terminal unten im IDE-Tab und der eigene Tab 'Konsole' zeigen "
+            "denselben seriellen Strom (geteilte Verbindung). Unten kannst du "
+            "Zeilen tippen und abschicken – etwa Login-Daten, ")
+        add("peek ADR", "code"); add(", "); add("poke ADR WERT", "code")
+        add(" oder "); add("ls /mnt", "code"); add(".\n")
+
+        add("Flashen: SRAM vs. Flash\n", "h2")
+        add("In SRAM laden", "b")
+        add(" ist fluechtig – nach dem Stromausfall ist der alte Stand zurueck; "
+            "ideal zum Ausprobieren. ")
+        add("In Flash brennen (-f) ist dauerhaft", "warn")
+        add(" und ueberschreibt den gespeicherten Bitstream. Nur bewusst nutzen.\n")
+
+        add("Modell → NPU-Parameter\n", "h2")
+        add("Der Tab 'Modell' zieht aus einem INT8-TFLite-Modell die "
+            "NPU-Parameter (M0, Shift, Zero-Points, Bias) und schreibt sie bit-"
+            "genau als C-Header. Ohne TensorFlow bleibt die rein-numpy-Quant-Logik "
+            "nutzbar; TFLite wird nur fuer den Import echter .tflite-Dateien "
+            "gebraucht.\n")
+
+        add("NPU-Registerkarte\n", "h2")
+        add("Tab 'NPU-Info' listet die MMIO-Register (Basis 0x0200E000) und "
+            "spiegelt NPU-/Inferenzzeilen aus der Konsole. ")
+        add("npu.selftest()", "code")
+        add(" prueft die Hardware-MAC; ")
+        add("npu.dot(a, w, shift)", "code")
+        add(" und "); add("npu.cell(a, w, m0, zp)", "code")
+        add(" rechnen INT8-Produkte mit gemm/TFLite-Requant.\n")
+
+        add("Wenn etwas klemmt\n", "h2")
+        add("• 'Could not configure port' auf ttyUSB0: das ist der JTAG-Kanal, "
+            "kein UART – nimm ttyUSB1.\n")
+        add("• openFPGALoader meldet 'no device': laeuft noch ein Terminal auf "
+            "dem Port? Erst 'Trennen', dann flashen.\n")
+        add("• Kein Shell-Prompt nach Login: Board frisch gebootet? Reset "
+            "abwarten, dann erneut 'Anmelden'.\n")
+        add("• Upload bricht mit NAK/kein ACK ab: Baud 1777778 gesetzt? Richtiger "
+            "Bitstream (sd_linux_npu.fs) im SRAM?\n")
+        add("• pyserial fehlt: "); add("pip install pyserial", "code"); add(".\n")
+
+        txt.configure(state="disabled")
 
     def _on_close(self):
         self._close_serial()
