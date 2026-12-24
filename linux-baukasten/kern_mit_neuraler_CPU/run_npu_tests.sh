@@ -20,7 +20,7 @@ run() {  # name  "quellen..."
 echo "== NPU-Tests (INT8-MAC) =="
 run npu_mac     npu_mac.v tb_npu_mac.v
 run npu_requant npu_requant.v tb_npu_requant.v
-run npu_mmio    npu_mac.v npu_requant.v npu_mmio.v tb_npu_mmio.v
-run npu_soc     npu_mac.v npu_requant.v npu_mmio.v npu_soc.v tb_npu_soc.v
-run npu_batch   npu_mac.v npu_requant.v npu_mmio.v tb_npu_batch.v
+run npu_mmio    npu_mac.v npu_requant.v npu_requant_pipe.v npu_mmio.v tb_npu_mmio.v
+run npu_soc     npu_mac.v npu_requant.v npu_requant_pipe.v npu_mmio.v npu_soc.v tb_npu_soc.v
+run npu_batch   npu_mac.v npu_requant.v npu_requant_pipe.v npu_mmio.v tb_npu_batch.v
 [ "$fail" -eq 0 ] && echo "== alles bestanden ==" || { echo "== FEHLER =="; exit 1; }

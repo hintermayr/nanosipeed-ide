@@ -25,7 +25,7 @@ python3 -I "$MK/bin2hex.py" mlp_test.bin mlp_test.hex >/dev/null
 echo "== 3/4  Sim-SoC + NPU kompilieren =="
 SRC="$D06/soc_pipe_top.v $D06/rv32ima_mmu_pipe.v $D06/soc_pipe_busadapter.v $D06/sdram_stub.v \
      $D04/clint.v $D04/plic.v $D04/l1cache.v \
-     $D/npu_mac.v $D/npu_requant.v $D/npu_mmio.v $D/npu_soc.v $D/tb_soc_mlp.v"
+     $D/npu_mac.v $D/npu_requant.v $D/npu_requant_pipe.v $D/npu_mmio.v $D/npu_soc.v $D/tb_soc_mlp.v"
 "$TC/iverilog" -g2012 -o mlp_cosim.vvp $SRC
 
 echo "== 4/4  Simulation =="

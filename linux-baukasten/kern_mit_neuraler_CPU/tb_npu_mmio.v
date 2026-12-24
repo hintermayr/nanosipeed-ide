@@ -105,6 +105,11 @@ module tb_npu_mmio;
         wr(8'h09, 32'd0);         // BIAS
         wr(8'h0A, 32'd0);         // OUT_ZP
         wr(8'h0B, 32'd0);         // RQSHIFT
+        // Requant ist jetzt gepipelinet (npu_requant_pipe): der RESULT_RQ-Lesewert
+        // wird nach dem letzten Param-Schreiben im Leerlauf neu berechnet (4 Takte
+        // Pipe). Kurz warten, dann lesen. (Im SoC wartet die CPU zwischen MMIO-
+        // Transaktionen ohnehin; die Co-Sims bestaetigen die Bit-Exaktheit.)
+        repeat (8) @(posedge clk);
         rd(8'h07); chk(rv, 22, "RESULT_RQ (gemmlowp)");
         wr(8'h06, 32'd1);
 

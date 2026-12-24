@@ -189,12 +189,19 @@ module soc_sdlinux_top #(
         .addr(mem_addr), .wdata(mem_wdata), .rdata(eth_rdata),
         .eth_sck(eth_sck), .eth_mosi(eth_mosi), .eth_miso(eth_miso), .eth_cs(eth_cs));
 
-    // Co-Prozessor (zweiter rv32i-Kern) als MMIO-Mailbox @ 0x0200_9000
+    // Co-Prozessor (zweiter rv32i-Kern) als MMIO-Mailbox @ 0x0200_9000.
+    // NO_COPROC (NPU-Variante): der 2. Kern wird NICHT instanziiert, um LUTs fuer
+    // die NPU freizumachen (Standard-SoC bei 89% LUT -> Registerfile unplatzierbar).
+    // 0x0200_9xxx liest dann 0; sshd_nano-SHA-Offload entfaellt in dieser Variante.
+`ifdef NO_COPROC
+    wire [31:0] coproc_rdata = 32'd0;
+`else
     wire [31:0] coproc_rdata;
     coproc_soc u_coproc (
         .clk(clk), .resetn(resetn),
         .wen(is_coproc && sc_access && is_write), .ren(is_coproc && sc_access && !is_write),
         .addr(mem_addr), .wdata(mem_wdata), .rdata(coproc_rdata));
+`endif
 
     // 2. UART @ 0x0200_1xxx: eigene serielle Leitung fuer sshd_nano am Board
     // (unabhaengig von der Konsolen-UART/Boot/Login). Gleiches 3-Register-
@@ -236,8 +243,14 @@ module soc_sdlinux_top #(
     // INT8-NPU-Beschleuniger (MMIO) @ 0x0200E - rechnet quantisierte TFLite-Kernels
     // (Conv/FC) auf den DSP-Bloecken; Linux orchestriert, pollt STATUS-done (npu_irq
     // fuer spaeteres PLIC-Einhaengen herausgefuehrt). Rein additiv.
+    // DEPTH per Makro: Standard 64; NPU-Variante (-DNPU_DEPTH=32) halbiert die
+    // amem/wmem/rmem-Scratchpads -> spart verteilte RAM16SDP4-Zellen, damit der
+    // SoC+NPU platzierbar wird (SSRAM-Sites sind der Engpass, nicht LUT4).
+`ifndef NPU_DEPTH
+ `define NPU_DEPTH 64
+`endif
     wire [31:0] npu_rdata; wire npu_irq;
-    npu_soc u_npu (
+    npu_soc #(.DEPTH(`NPU_DEPTH)) u_npu (
         .clk(clk), .resetn(resetn),
         .wen(is_npu && sc_access && is_write), .ren(is_npu && sc_access && !is_write),
         .addr(mem_addr), .wdata(mem_wdata), .rdata(npu_rdata), .irq(npu_irq));

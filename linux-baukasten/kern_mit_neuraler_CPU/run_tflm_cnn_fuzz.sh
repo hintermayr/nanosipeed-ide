@@ -13,7 +13,7 @@ N="${1:-16}"
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 SRC="$D06/soc_pipe_top.v $D06/rv32ima_mmu_pipe.v $D06/soc_pipe_busadapter.v $D06/sdram_stub.v \
      $D04/clint.v $D04/plic.v $D04/l1cache.v \
-     $D/npu_mac.v $D/npu_requant.v $D/npu_mmio.v $D/npu_soc.v $D/tb_soc_tflm_cnn.v"
+     $D/npu_mac.v $D/npu_requant.v $D/npu_requant_pipe.v $D/npu_mmio.v $D/npu_soc.v $D/tb_soc_tflm_cnn.v"
 echo "== TFLM-CNN-Capstone-Fuzz: $N zufaellige CNNs durch Kern+NPU =="
 pass=0; fail=0
 for ((s=1; s<=N; s++)); do
