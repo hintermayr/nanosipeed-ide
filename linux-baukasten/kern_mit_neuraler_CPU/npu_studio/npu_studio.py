@@ -61,7 +61,47 @@ NPU_LINE_RE = re.compile(r"(logits=|argmax=|\[NPU\]|\[PROF\]|packed=|checksum=|N
 
 DEFAULT_BAUD = 1000000      # Konsole: CON_DIV=27 -> ~1 Mbaud @27 MHz (siehe sdput.py)
 DEFAULT_BOARD = "tangnano20k"
-DEFAULT_LOADER = os.path.expanduser("~/oss-cad-suite/bin/openFPGALoader")
+
+# --- Plattform (Linux/Windows/macOS) --------------------------------------
+# Die IDE laeuft auf allen drei Systemen (Tkinter + pyserial). Nur drei Dinge
+# sind plattformabhaengig: der Pfad zu openFPGALoader, der voreingestellte
+# serielle Port und die Schriftfamilien. Der Port-Picker selbst
+# (serial.tools.list_ports) ist bereits ueberall identisch.
+IS_WIN = sys.platform.startswith("win")
+IS_MAC = sys.platform == "darwin"
+MONO = "Consolas" if IS_WIN else ("Menlo" if IS_MAC else "monospace")
+SANS = "Segoe UI" if IS_WIN else ("Helvetica" if IS_MAC else "sans-serif")
+
+def _default_loader():
+    """openFPGALoader finden. Windows: .exe aus PATH oder oss-cad-suite."""
+    if IS_WIN:
+        import shutil
+        for c in (shutil.which("openFPGALoader"),
+                  shutil.which("openFPGALoader.exe"),
+                  r"C:\oss-cad-suite\bin\openFPGALoader.exe",
+                  os.path.expanduser(r"~\oss-cad-suite\bin\openFPGALoader.exe")):
+            if c and os.path.exists(c):
+                return c
+        return "openFPGALoader.exe"        # Fallback: ueber PATH aufloesen
+    return os.path.expanduser("~/oss-cad-suite/bin/openFPGALoader")
+
+def _default_console_port():
+    """Voreingestellter Konsolen-Port. Linux: /dev/ttyUSB1 (BL702-Kanal 2).
+    Windows/macOS: zweiter der beiden vom Board angebotenen Ports (Kanal 1 ist
+    JTAG). Zur Not der erste oder ein neutraler Platzhalter – der Port laesst
+    sich in der IDE jederzeit aus der Liste waehlen."""
+    if IS_WIN or IS_MAC:
+        if HAVE_SERIAL:
+            ports = [p.device for p in list_ports.comports()]
+            if len(ports) >= 2:
+                return sorted(ports)[1]    # Kanal 2 = UART-Konsole
+            if ports:
+                return ports[0]
+        return "COM3" if IS_WIN else "/dev/tty.usbserial"
+    return "/dev/ttyUSB1"
+
+DEFAULT_LOADER = _default_loader()
+DEFAULT_CONSOLE_PORT = _default_console_port()
 
 # --- Linux-NPU-Variante (eigener Kern + NPU, Bitstream sd_linux_npu.fs) --------
 # Hier laeuft MicroPython NICHT bare-metal, sondern als Userspace-Programm unter
@@ -322,7 +362,7 @@ class NpuStudio(tk.Tk):
 
         g2 = ttk.LabelFrame(f, text="Firmware/Kernel per Seriell→SD deployen (sdput.py)")
         g2.pack(fill="x", padx=8, pady=6)
-        self.var_dport = tk.StringVar(value="/dev/ttyUSB1")
+        self.var_dport = tk.StringVar(value=DEFAULT_CONSOLE_PORT)
         self.var_dbaud = tk.StringVar(value=str(DEFAULT_BAUD))
         self.var_spec = tk.StringVar(value="IMAGE=../linux/Image")
         ttk.Label(g2, text="Port / Baud:").grid(row=0, column=0, sticky="w")
@@ -557,7 +597,7 @@ class NpuStudio(tk.Tk):
         cmb_mode.pack(side="left", padx=(2, 8))
         cmb_mode.bind("<<ComboboxSelected>>", self._ide_mode_changed)
         ttk.Label(bar2, text="Port:").pack(side="left")
-        self.var_ide_port = tk.StringVar(value="/dev/ttyUSB1")
+        self.var_ide_port = tk.StringVar(value=DEFAULT_CONSOLE_PORT)
         ttk.Entry(bar2, textvariable=self.var_ide_port, width=14).pack(side="left", padx=2)
         ttk.Label(bar2, text="Baud:").pack(side="left")
         self.var_ide_baud = tk.StringVar(value="115200")
@@ -593,11 +633,11 @@ class NpuStudio(tk.Tk):
         right = ttk.Panedwindow(main, orient="vertical"); main.add(right, weight=1)
         edframe = ttk.Labelframe(right, text="Editor")
         # Statuszeile des Syntax-Checkers (oben im Editor-Rahmen)
-        self.lbl_ide_status = tk.Label(edframe, anchor="w", font=("monospace", 9),
+        self.lbl_ide_status = tk.Label(edframe, anchor="w", font=(MONO, 9),
                                        background="#1d1f21", foreground="#7f848e",
                                        text="(Syntaxpruefung: tippen oder 'Pruefen')")
         self.lbl_ide_status.pack(side="bottom", fill="x")
-        self.ide_editor = tk.Text(edframe, wrap="none", font=("monospace", 10), undo=True,
+        self.ide_editor = tk.Text(edframe, wrap="none", font=(MONO, 10), undo=True,
                                   background="#1d1f21", foreground="#e6e6e6",
                                   insertbackground="#e6e6e6", tabs=("1c",))
         esb = ttk.Scrollbar(edframe, command=self.ide_editor.yview)
@@ -847,7 +887,7 @@ class NpuStudio(tk.Tk):
     def _ide_mode_changed(self, _evt=None):
         """Schaltet die Verbindungsleiste zwischen Bare-Metal und Linux-NPU um."""
         linux = self.var_ide_mode.get().startswith("Linux")
-        self.var_ide_port.set("/dev/ttyUSB1")
+        self.var_ide_port.set(DEFAULT_CONSOLE_PORT)
         self.var_ide_baud.set(str(LINUX_BAUD) if linux else "115200")
         if linux:
             self.btn_ide_deploy.pack_forget()
@@ -1113,7 +1153,7 @@ class NpuStudio(tk.Tk):
     # ---- gemeinsame Helfer -----------------------------------------------
     def _logbox(self, parent, height=16):
         frame = ttk.Frame(parent); frame.pack(fill="both", expand=True, padx=8, pady=6)
-        txt = tk.Text(frame, height=height, wrap="word", font=("monospace", 9),
+        txt = tk.Text(frame, height=height, wrap="word", font=(MONO, 9),
                       background="#111", foreground="#d8d8d8", insertbackground="#d8d8d8")
         sb = ttk.Scrollbar(frame, command=txt.yview)
         txt.configure(yscrollcommand=sb.set, state="disabled")
@@ -1136,20 +1176,20 @@ class NpuStudio(tk.Tk):
 
     def _build_help(self, f):
         frame = ttk.Frame(f); frame.pack(fill="both", expand=True, padx=10, pady=8)
-        txt = tk.Text(frame, wrap="word", font=("sans-serif", 10),
+        txt = tk.Text(frame, wrap="word", font=(SANS, 10),
                       background="#fbfbfb", foreground="#1b1b1b",
                       padx=10, pady=8, cursor="arrow")
         sb = ttk.Scrollbar(frame, command=txt.yview)
         txt.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y"); txt.pack(side="left", fill="both", expand=True)
 
-        txt.tag_configure("h1", font=("sans-serif", 15, "bold"),
+        txt.tag_configure("h1", font=(SANS, 15, "bold"),
                           foreground="#0a3d62", spacing1=10, spacing3=6)
-        txt.tag_configure("h2", font=("sans-serif", 12, "bold"),
+        txt.tag_configure("h2", font=(SANS, 12, "bold"),
                           foreground="#0a5", spacing1=10, spacing3=4)
-        txt.tag_configure("b", font=("sans-serif", 10, "bold"))
-        txt.tag_configure("code", font=("monospace", 10), background="#eef0f2")
-        txt.tag_configure("warn", foreground="#b02020", font=("sans-serif", 10, "bold"))
+        txt.tag_configure("b", font=(SANS, 10, "bold"))
+        txt.tag_configure("code", font=(MONO, 10), background="#eef0f2")
+        txt.tag_configure("warn", foreground="#b02020", font=(SANS, 10, "bold"))
 
         def add(s, *tags):
             txt.insert("end", s, tags if tags else ())
@@ -1236,6 +1276,20 @@ class NpuStudio(tk.Tk):
         add("• Upload bricht mit NAK/kein ACK ab: Baud 1777778 gesetzt? Richtiger "
             "Bitstream (sd_linux_npu.fs) im SRAM?\n")
         add("• pyserial fehlt: "); add("pip install pyserial", "code"); add(".\n")
+
+        add("Windows / macOS\n", "h2")
+        add("Die IDE laeuft auf Windows, macOS und Linux (Tkinter + pyserial).\n")
+        add("• Ports heissen auf Windows "); add("COM3, COM4 …", "code")
+        add(", auf macOS "); add("/dev/tty.usbserial-…", "code")
+        add(". Das Board meldet zwei Ports; der zweite ist die UART-Konsole "
+            "(der erste ist JTAG). Oben rechts mit ⟳ auffrischen und aus der "
+            "Liste waehlen – die Voreinstellung tippt den zweiten automatisch.\n")
+        add("• openFPGALoader muss im PATH liegen (oder als "); add("openFPGALoader.exe", "code")
+        add(" unter "); add(r"C:\oss-cad-suite\bin", "code")
+        add("); den vollen Pfad kann man im Flash-Tab eintragen.\n")
+        add("• Hohe Baudrate (1777778): der USB-Seriell-Treiber muss sie "
+            "unterstuetzen. Falls Windows sie ablehnt, hilft der FTDI-/CH34x-"
+            "Herstellertreiber statt des generischen CDC-Treibers.\n")
 
         txt.configure(state="disabled")
 

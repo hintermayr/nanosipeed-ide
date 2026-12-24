@@ -73,6 +73,17 @@ So kann man auf einem nackten Python die Quant-Parameter rechnen und Header expo
 wenn weder TensorFlow noch ein Board da ist. Genau diese Robustheit macht aus einem
 Bastel-Skript ein Werkzeug.
 
+**Auf allen drei Systemen.** Weil der ganze Unterbau (Tkinter, `pyserial`, Subprozesse)
+plattformübergreifend ist, läuft NPU Studio ebenso unter **Windows** und **macOS** wie unter
+Linux. Die IDE kapselt die drei einzigen Unterschiede selbst: den Pfad zu `openFPGALoader`
+(unter Windows `openFPGALoader.exe` aus dem `PATH` oder `C:\oss-cad-suite\bin`), den
+Namen des seriellen Ports (Windows `COM3/COM4…`, macOS `/dev/tty.usbserial-…`, Linux
+`/dev/ttyUSB1`) und die Schriftfamilien. Das Board meldet zwei Ports; der zweite ist die
+UART-Konsole – die Voreinstellung tippt ihn automatisch, und mit **⟳** lässt sich jederzeit
+aus der Liste wählen. Einzige Windows-Fußangel ist die hohe Konsolen-Baudrate (1 777 778):
+sie braucht einen USB-Seriell-Treiber, der krumme Raten zulässt (Hersteller-Treiber statt des
+generischen CDC-Treibers). Der Hilfe-Tab fasst das unter „Windows / macOS" zusammen.
+
 ## T7.4 – Wie die GUI intern funktioniert (Thread-Sicherheit)
 
 Ein Detail, das jede ernsthafte Desktop-GUI betrifft und das NPU Studio sauber löst:
