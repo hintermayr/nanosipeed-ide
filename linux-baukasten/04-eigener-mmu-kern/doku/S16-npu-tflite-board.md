@@ -36,7 +36,7 @@ flowchart TB
       NPU["★ INT8-NPU 0x0200E"]
     end
     DEC --> MMIO
-    DEC -->|addr[31]=1| L1["L1-Cache<br/>write-through + invalidate"]
+    DEC -->|"addr[31]=1"| L1["L1-Cache<br/>write-through + invalidate"]
   end
   L1 -->|CDC-Brücke| SDRAMD
   subgraph SDRAMD["SDRAM-Taktdomäne (36 MHz)"]
@@ -194,12 +194,80 @@ Ehrlichkeit statt Hochglanz:
 | Requant bit-genau gegen TFLite/numpy | ✅ 87/87 + Fuzz |
 | End-zu-Ende-Co-Sim MLP/Conv/voll-CNN | ✅ bit-genau durch den echten Kern |
 | `npu.h`-Treiber | korrekt-per-Konstruktion aus der Registerkarte |
-| **echtes trainiertes `.tflite`** | ❌ noch nicht (TensorFlow nicht installiert) |
-| **Lauf auf echter Hardware** | ❌ noch nicht hardware-validiert |
+| **Lauf auf echter Hardware** | ✅ auf echter Hardware gelaufen (NPU aus MicroPython unter Linux, bit-genau wie Co-Sim; Beispiele 05–08 via NPU Studio, siehe [T7.10](T7-npu-studio-ide.md) / [KT46.5](KT46-micropython-npu.md)) |
+| **echtes trainiertes `.tflite`** | ✅ echtes TensorFlow-`.tflite` bit-genau durch den Kern (5/5, `gen_tflm_real.py`, siehe S16.5) |
 
-Die ganze Werkzeugkette **vom `.tflite` bis zum INT8-Ergebnis** ist also in Simulation
-bit-genau nachgewiesen – es fehlt die eine externe Zutat (ein TF-Installationsschritt für
-ein echtes Modell) und der Board-Lauf.
+Die ganze Werkzeugkette **vom `.tflite` bis zum INT8-Ergebnis** ist damit lückenlos
+nachgewiesen: in Simulation bit-genau, am Board bestätigt – **und** mit einem von echtem
+TensorFlow/Keras exportierten `.tflite` abgeschlossen (S16.5). Es bleibt keine externe Zutat
+mehr offen.
+
+## S16.5 – Die letzte Zutat: ein echtes TensorFlow-`.tflite`
+
+Bis hierher lief die Quantisierung über eine eigene NumPy-PTQ-Kette (bit-genau gegen die
+TFLite-Integer-Regeln). Der ehrliche Rest war: *ein tatsächlich von TensorFlow exportiertes
+`.tflite` durch denselben NPU-Offload-Pfad schicken.* Genau das schließt dieser Abschnitt.
+
+**TensorFlow installieren (nur CPU, isoliert).** TensorFlow hat eigene Python-Versions-Grenzen
+und lässt sich nicht ins systemverwaltete Python drücken. Darum ein eigenes `venv` mit einer
+unterstützten Python-Version (hier 3.13); `tensorflow-cpu` genügt – kein GPU-/CUDA-Ballast.
+Zum *Erzeugen* eines `.tflite` braucht man das **volle** TensorFlow (Keras + `TFLiteConverter`);
+`tflite-runtime`/`ai-edge-litert` (die neue „LiteRT") können Modelle nur ausführen.
+
+```bash
+python3.13 -m venv ~/tf-venv
+~/tf-venv/bin/python -m pip install --upgrade pip
+~/tf-venv/bin/python -m pip install tensorflow-cpu
+~/tf-venv/bin/python -c "import tensorflow as tf; print(tf.__version__, hasattr(tf.lite,'TFLiteConverter'))"
+```
+
+**Der Weg vom `.tflite` zur bit-genauen Kern-Ausführung** (`gen_tflm_real.py`):
+
+```mermaid
+flowchart LR
+  K["Keras-Netz<br/>16 → 8 ReLU → 4"] -->|"kurz trainieren"| T["TFLiteConverter<br/>Full-Integer INT8"]
+  T -->|"model_real.tflite"| P["Parameter ziehen<br/>Gewichte · Skalen · Zero-Points"]
+  P -->|"M = s_in·s_w/s_out → M0,shift"| H["tflm_data.h<br/>(gleiches Format)"]
+  H -->|"npu_tflm.h → npu.h"| C["echter Pipeline-Kern<br/>+ NPU im Sim-SoC"]
+  T -.->|"TFLite-Interpreter"| G["Gegenprobe<br/>bit-genau"]
+  C --> G
+```
+
+`gen_tflm_real.py` trainiert ein winziges Keras-Netz, quantisiert es per
+`TFLiteConverter` voll auf INT8, zieht aus dem `.tflite` die Gewichte, Bias, Skalen und
+Zero-Points, rechnet pro Kanal den effektiven Multiplikator `M = s_in·s_w/s_out` in
+`(M0, shift)` um (dieselbe `frexp`-Konvention wie gemmlowp) und schreibt **exakt** das
+`tflm_data.h`-Format aus S16.3. Eine **Gegenprobe** stellt sicher, dass die eigene
+Integer-Referenz Bit für Bit mit dem echten TFLite-Interpreter übereinstimmt – erst dann
+geht es weiter.
+
+Dann fährt `run_tflm_real_cosim.sh` dasselbe `.tflite` über `npu_fully_connected_int8()`
+(`npu_tflm.h`) durch den **echten Pipeline-Kern** im Sim-SoC und prüft die gepackte Ausgabe
+bit-genau:
+
+```
+== 4/4  Simulation ==
+---- TFLite-Micro-Offload-Co-Sim: INT8-FC 16 -> 8 ReLU -> 4 auf Kern+NPU ----
+  ok    con_last = 0x05351db7  (input_offset-Faltung + per-channel Requant bit-genau)
+==> ALLE TESTS BESTANDEN
+```
+
+Und `run_tflm_real_fuzz.sh` wiederholt das mit mehreren frisch trainierten Modellen:
+
+```
+== Echte-.tflite-Fuzz: 5 TensorFlow-Modelle durch Kern+NPU ==
+  seed  1  OK
+  seed  2  OK
+  seed  3  OK
+  seed  4  OK
+  seed  5  OK
+==> ALLE 5 ECHTEN .tflite-MODELLE BESTANDEN
+```
+
+Damit ist die Kette **lückenlos**: TensorFlow → `.tflite` → INT8-Parameter → NPU-Offload →
+echter RISC-V-Kern, bit-genau gegen den TFLite-Interpreter. Der NPU ist ein bit-exakter
+Ersatz für den MAC-lastigen Teil eines echten TFLite-Micro-Kernels – nicht nur in der
+eigenen Rechnung, sondern gegen das Original-Framework.
 
 ### Auf dem Board nachschauen: die Monitor-Firmware
 

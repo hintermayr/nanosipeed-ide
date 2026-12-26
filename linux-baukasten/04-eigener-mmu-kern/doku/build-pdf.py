@@ -176,6 +176,7 @@ def chapter_title(name):
 AUTHOR_NAME = "Martin Hintermayr"
 AUTHOR_ALIAS = "Mammut"
 AUTHOR_MAIL = "mammut@mnet-online.de"
+COPYRIGHT_YEAR = "2026"
 ACCENT = {1: "#1a3a6b", 2: "#0f6b4f", 3: "#6b2d6b", 4: "#0d8b8b"}  # Band 4: tuerkis
 
 # Titelbild: ein Mammut (passt zu "Mammut"), mit genau diesem Schriftzug.
@@ -284,7 +285,15 @@ def impressum_html(num):
             f'<h1>Impressum</h1>'
             f'<p><strong>{html.escape(AUTHOR_NAME)}</strong><br>'
             f'E-Mail: {html.escape(AUTHOR_MAIL)}</p>'
+            f'<p class="imp-copyright">&copy; {html.escape(COPYRIGHT_YEAR)} {html.escape(AUTHOR_NAME)}. '
+            f'Alle Rechte vorbehalten.</p>'
             f'<p>Band {num} der Reihe <em>&bdquo;Vom Transistor zum Linux &ndash; ein FPGA-Selbstbau&ldquo;</em>.</p>'
+            f'<p>Dieses Werk einschließlich aller seiner Teile ist urheberrechtlich '
+            f'geschützt. Jede Verwertung außerhalb der engen Grenzen des Urheberrechts ist ohne '
+            f'Zustimmung des Autors unzulässig. Das gilt insbesondere für Vervielfältigung, Verbreitung '
+            f'und öffentliche Zugänglichmachung. Der dokumentierte Hardware- und Firmware-Code bleibt '
+            f'Eigentum des Autors; eine etwaige gesonderte Lizenz im Quelltext-Repository bleibt '
+            f'davon unberührt.</p>'
             f'<p>Dieses Buch dokumentiert einen vollständig selbst gebauten RISC-V-Prozessor '
             f'(RV32IMA + Zicsr + Priv + Sv32) auf dem Sipeed Tang Nano 20K (FPGA Gowin GW2AR-18) '
             f'&ndash; von der Simulation über das eigene SoC bis Richtung Linux, inklusive eigener '
@@ -358,6 +367,7 @@ section.cover { page-break-before: avoid; text-align:center; }
 .cover-author { font-size:16pt; color:#111; margin-top:6px; }
 /* Impressum */
 section.impressum p { font-size:10.5pt; margin:0.6em 0; }
+section.impressum .imp-copyright { font-size:12pt; font-weight:bold; color:var(--accent,#1a3a6b); margin:0.9em 0; }
 section.impressum .imp-note { font-size:9pt; color:#666; margin-top:1.4em; border-top:1px solid #ddd; padding-top:0.6em; }
 /* Inhaltsverzeichnis */
 ol.toc-list { font-size:11pt; line-height:1.7; }
