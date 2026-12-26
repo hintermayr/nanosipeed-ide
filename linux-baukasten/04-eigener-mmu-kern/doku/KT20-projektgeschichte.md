@@ -82,8 +82,12 @@ Am Ende dieses Bandes gilt:
 - **Synthese:** NPU-Monitor-Board baut durch (0 Fehler), passt (~48 % LUT), ~35,7 MHz.
 - **Auf echter Hardware gelaufen:** MicroPython spricht die NPU auf dem Tang Nano an – bare-metal
   und unter dem eigenen Linux-Kern (via `/dev/mem`), bit-genau wie die Co-Sim ([T7.10](T7-npu-studio-ide.md)).
-- **Noch offen:** nur ein echtes trainiertes `.tflite` (TensorFlow nicht installiert; die
-  Trainings-/PTQ-Kette ist in reinem NumPy durchlaufen).
+- **Echtes TensorFlow-`.tflite`:** erledigt – ein mit TensorFlow trainiertes und voll
+  INT8-quantisiertes Dense-Netz läuft bit-genau durch den echten Kern
+  ([S16.5](S16-npu-tflite-board.md), `gen_tflm_real.py`, 5/5) – und ebenso ein echtes
+  TF-**CNN**-`.tflite` (Conv/MaxPool/Conv/FC) über denselben Offload-Pfad
+  (`gen_tflm_cnn_real.py`, 5/5). Damit steht am Ende kein synthetischer Platzhalter mehr: beide
+  Modelltypen kommen aus echtem TensorFlow.
 
 Keine dieser Aussagen ist beschönigt – die Status-Tabellen in
 [T6](T6-modell-aufs-board.md)/[T7](T7-npu-studio-ide.md) sagen dasselbe. Ehrlichkeit über das,

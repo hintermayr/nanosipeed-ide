@@ -19,8 +19,11 @@ Punktprodukte bit-genau wie TensorFlow Lite gerechnet werden ([T2](T2-tflite-int
 Ja. Die NPU-Logik ist **simulativ bit-genau** bewiesen **und auf dem Tang Nano bestätigt**:
 MicroPython spricht die NPU sowohl bare-metal als auch unter dem eigenen Linux-Kern (via
 `/dev/mem`) an, die Ergebnisse stimmen mit der Co-Sim überein ([T7.10](T7-npu-studio-ide.md)).
-Offen bleibt nur noch ein echtes trainiertes `.tflite` – TensorFlow ist in der Umgebung nicht
-installiert (die Trainings-/PTQ-Kette ist in reinem NumPy aber bereits durchlaufen).
+Ein mit TensorFlow trainiertes, voll INT8-quantisiertes `.tflite` läuft inzwischen bit-genau
+durch den echten Kern ([S16.5](S16-npu-tflite-board.md) – Dense-Netz, 5/5) – und ebenso ein
+echtes TF-**CNN**-`.tflite` (Conv/MaxPool/Conv/FC) über denselben Offload-Pfad
+(`gen_tflm_cnn_real.py`, 5/5). Beide kommen aus echtem TensorFlow; ein synthetischer
+Platzhalter ist nirgends mehr nötig.
 
 ## Technik
 

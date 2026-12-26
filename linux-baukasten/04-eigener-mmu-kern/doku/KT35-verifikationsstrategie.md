@@ -63,9 +63,13 @@ trotzdem scharf.
 
 Was die Tests **nicht** abdecken:
 
-- **Echtes `.tflite`:** Die Zahlen kommen aus `gen_cnn.py` (synthetisch), nicht aus einem
-  trainierten TF-Modell (TensorFlow nicht installiert). Der Code-Pfad ist identisch, aber die
-  Quelle der Zahlen ungetestet.
+- **Echtes `.tflite`:** inzwischen für **beide** Netztypen abgedeckt. `gen_tflm_real.py`
+  (Dense) und `gen_tflm_cnn_real.py` (ganzes CNN: Conv/MaxPool/Conv/FC) trainieren und
+  quantisieren mit TensorFlow je ein echtes `.tflite`, ziehen dessen INT8-Parameter und lassen
+  es bit-genau durch den echten Kern laufen (je 5/5, [S16.5](S16-npu-tflite-board.md)); eine
+  Gegenprobe stellt für beide Gleichheit mit dem TFLite-Interpreter über alle Schichten sicher.
+  Die früher synthetischen `gen_*.py`-Referenzen bleiben als schnelle, TF-freie Default-Tests
+  bestehen – der Code-Pfad ab Station ④ ist in beiden Fällen identisch.
 - **Physische Hardware:** Simulation ist nicht Silizium. Timing, Takt, reale UART – all das prüft
   erst der Board-Lauf (`npu!`, [T6.8](T6-modell-aufs-board.md)).
 - **Analoge/Metastabilitäts-Effekte:** CDC-Brücken, reale Taktjitter – in Simulation idealisiert.

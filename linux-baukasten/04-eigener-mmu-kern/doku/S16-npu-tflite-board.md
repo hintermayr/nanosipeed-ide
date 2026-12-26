@@ -195,12 +195,13 @@ Ehrlichkeit statt Hochglanz:
 | End-zu-Ende-Co-Sim MLP/Conv/voll-CNN | ✅ bit-genau durch den echten Kern |
 | `npu.h`-Treiber | korrekt-per-Konstruktion aus der Registerkarte |
 | **Lauf auf echter Hardware** | ✅ auf echter Hardware gelaufen (NPU aus MicroPython unter Linux, bit-genau wie Co-Sim; Beispiele 05–08 via NPU Studio, siehe [T7.10](T7-npu-studio-ide.md) / [KT46.5](KT46-micropython-npu.md)) |
-| **echtes trainiertes `.tflite`** | ✅ echtes TensorFlow-`.tflite` bit-genau durch den Kern (5/5, `gen_tflm_real.py`, siehe S16.5) |
+| **echtes trainiertes `.tflite` (Dense)** | ✅ echtes TensorFlow-`.tflite` bit-genau durch den Kern (5/5, `gen_tflm_real.py`, siehe S16.5) |
+| **echtes trainiertes `.tflite` (CNN)** | ✅ echtes TensorFlow-CNN-`.tflite` (Conv/MaxPool/Conv/FC) bit-genau durch den Kern (5/5, `gen_tflm_cnn_real.py`, siehe S16.5) |
 
 Die ganze Werkzeugkette **vom `.tflite` bis zum INT8-Ergebnis** ist damit lückenlos
-nachgewiesen: in Simulation bit-genau, am Board bestätigt – **und** mit einem von echtem
-TensorFlow/Keras exportierten `.tflite` abgeschlossen (S16.5). Es bleibt keine externe Zutat
-mehr offen.
+nachgewiesen: in Simulation bit-genau, am Board bestätigt – **und** mit von echtem
+TensorFlow/Keras exportierten `.tflite`-Modellen abgeschlossen, sowohl für ein **Dense**-Netz
+als auch für ein ganzes **CNN** (S16.5). Es bleibt keine externe Zutat mehr offen.
 
 ## S16.5 – Die letzte Zutat: ein echtes TensorFlow-`.tflite`
 
@@ -263,6 +264,36 @@ Und `run_tflm_real_fuzz.sh` wiederholt das mit mehreren frisch trainierten Model
   seed  5  OK
 ==> ALLE 5 ECHTEN .tflite-MODELLE BESTANDEN
 ```
+
+**Und nicht nur ein Dense-Netz: ein ganzes CNN.** `gen_tflm_cnn_real.py` trainiert mit
+TensorFlow dasselbe winzige Faltungsnetz wie der Capstone aus
+[T5](T5-npu-treiber-cosim.md) – `8×8×1 → Conv 2×2×4 +ReLU → MaxPool 2×2 → Conv 2×2×4 +ReLU → FC 16→4` –,
+quantisiert es per `TFLiteConverter` voll auf INT8 und zieht aus dem `.tflite` die
+**Per-Channel**-Parameter beider Faltungen und der FC-Schicht. Danach läuft das Netz Operator
+für Operator über den NPU-Offload (`npu_conv_per_channel_int8()` + `npu_fully_connected_int8()`,
+MaxPool/ReLU/Flatten/Argmax auf der CPU) durch den **echten Kern** – wieder mit einer
+Gegenprobe gegen den TFLite-Interpreter über *alle* Schichten:
+
+```
+== 4/4  Simulation ==
+---- P4b-Capstone: INT8-CNN ueber TFLM-Offload-Operatoren auf Kern+NPU ----
+  ok    con_last = 0x155d5cf1  (Conv/ReLU/Pool/Conv/ReLU/FC/Argmax bit-genau)
+==> ALLE TESTS BESTANDEN
+```
+
+```
+== Echte-CNN-.tflite-Fuzz: 5 TensorFlow-CNNs durch Kern+NPU ==
+  seed  1  OK
+  seed  2  OK
+  seed  3  OK
+  seed  4  OK
+  seed  5  OK
+==> ALLE 5 ECHTEN CNN-.tflite-MODELLE BESTANDEN
+```
+
+(Der genaue `con_last`-Wert hängt vom – zufällig initialisierten – Training ab; entscheidend
+ist, dass Kern-Ausgabe und TFLite-Interpreter Bit für Bit übereinstimmen, `run_tflm_cnn_real_cosim.sh`
+bzw. `run_tflm_cnn_real_fuzz.sh`.)
 
 Damit ist die Kette **lückenlos**: TensorFlow → `.tflite` → INT8-Parameter → NPU-Offload →
 echter RISC-V-Kern, bit-genau gegen den TFLite-Interpreter. Der NPU ist ein bit-exakter

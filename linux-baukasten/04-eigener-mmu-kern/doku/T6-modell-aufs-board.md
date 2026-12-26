@@ -185,15 +185,18 @@ Ehrlichkeit statt Hochglanz:
 | End-zu-Ende-Co-Sim MLP/Conv/voll-CNN | ✅ bit-genau durch den echten Kern |
 | `npu.h`-Treiber | korrekt-per-Konstruktion aus der Registerkarte |
 | Monitor-Board `soc_npu_board` | ✅ synthetisiert, passt (~48 % LUT), ~35,7 MHz |
-| **echtes trainiertes `.tflite`** | ❌ noch nicht (TensorFlow hier nicht installiert) |
+| **echtes trainiertes `.tflite`** | ✅ Dense-Netz ([S16.5](S16-npu-tflite-board.md), `gen_tflm_real.py`, 5/5) **und** ganzes CNN (Conv/MaxPool/Conv/FC, `gen_tflm_cnn_real.py`, 5/5) bit-genau durch den Kern |
 | **Lauf auf echter Hardware** | ✅ auf dem Tang Nano gelaufen – NPU aus MicroPython, bit-genau wie die Co-Sim |
 
 Die ganze Werkzeugkette **vom `.tflite` bis zum INT8-Ergebnis** ist also in Simulation
 bit-genau nachgewiesen – **und auf echter Hardware bestätigt**: MicroPython spricht die NPU
 sowohl bare-metal als auch unter dem eigenen Linux-Kern (via `/dev/mem`) an, die Ergebnisse
-stimmen mit der Simulation überein (siehe [T7.10](T7-npu-studio-ide.md)). Es fehlt nur noch die
-externe Zutat: ein echtes Modell nach einer TensorFlow-Installation. Der `npu!`-Monitor war
-dabei der kleinste erste Schritt, der aus Simulation Silizium machte.
+stimmen mit der Simulation überein (siehe [T7.10](T7-npu-studio-ide.md)). Seit
+[S16.5](S16-npu-tflite-board.md) ist auch die letzte externe Zutat eingelöst: sowohl ein mit
+TensorFlow trainiertes, voll INT8-quantisiertes Dense-`.tflite` (`gen_tflm_real.py`, 5/5) als
+auch ein ganzes TF-**CNN**-`.tflite` (Conv/MaxPool/Conv/FC, `gen_tflm_cnn_real.py`, 5/5) laufen
+bit-genau durch den Kern. Der `npu!`-Monitor
+war dabei der kleinste erste Schritt, der aus Simulation Silizium machte.
 
 ## T6.10 – Firmware/Kernel über Seriell → SD aufspielen
 

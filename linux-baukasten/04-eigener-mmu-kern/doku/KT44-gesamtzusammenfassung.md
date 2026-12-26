@@ -53,7 +53,8 @@ Profilierung ([T5.5](T5-npu-treiber-cosim.md)) zeigte: Für kleine Schichten ist
 ✅ End-zu-End-CNN gegen numpy/TFLite:        bit-genau (Co-Sim, Fuzz 8/8)
 ✅ NPU-Monitor-Board:                        synthetisiert, passt (~48% LUT, ~35,7 MHz)
 ✅ Lauf auf echter Hardware:                 NPU aus MicroPython (bare-metal + Linux/dev-mem), bit-genau
-❌ echtes trainiertes .tflite:               offen (TensorFlow nicht installiert; NumPy-PTQ-Kette da)
+✅ echtes trainiertes .tflite (Dense):       bit-genau durch den Kern (S16.5, gen_tflm_real.py, 5/5)
+✅ echtes TF-CNN-.tflite (Conv/Pool/FC):      bit-genau durch den Kern (S16.5, gen_tflm_cnn_real.py, 5/5)
 ```
 
 Drei unabhängige Implementierungen derselben Mathematik (TFLite-Idee, Python, Verilog,

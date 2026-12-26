@@ -379,12 +379,17 @@ Conv-Schicht, genau wie TFLite) und läuft über **dieselbe** CNN-Offload-Kette
 INT8-Acc ≈ 1,00. Damit ist der volle Weg **Training → PTQ → NPU-Offload → echter Kern**
 sowohl für Dense- als auch für Convolution-Netze belegt – ohne TensorFlow.
 
-> **Noch offen an P4b:** ein aus *echtem TensorFlow/Keras* exportiertes `.tflite`-Modell
-> (braucht einmal TF auf dem Host – nicht installiert) und die Ausführung auf Board-Linux.
-> Alles davor ist bewiesen: der Offload ist ein bit-exakter Ersatz für TFLite-Micros FC-
-> **und** Conv-Kernel, komponiert zum ganzen CNN, und trägt ein **echt trainiertes +
-> post-training-quantisiertes** Modell ohne Genauigkeitsverlust. TF würde nur die
-> Modellquelle tauschen – der Offload-Pfad bleibt identisch.
+> **Erledigt (P4b):** ein aus *echtem TensorFlow/Keras* exportiertes `.tflite`-Modell läuft
+> bit-genau durch den Kern – sowohl ein **Dense**-Netz (`gen_tflm_real.py` +
+> `run_tflm_real_cosim.sh`/`run_tflm_real_fuzz.sh`, 5/5) als auch ein ganzes **CNN**
+> (Conv/MaxPool/Conv/FC: `gen_tflm_cnn_real.py` + `run_tflm_cnn_real_cosim.sh`/
+> `run_tflm_cnn_real_fuzz.sh`, 5/5). TF läuft in einem eigenen `~/tf-venv` (Python 3.13,
+> `tensorflow-cpu`); eine Gegenprobe gegen den TFLite-Interpreter sichert für beide
+> Bit-Gleichheit über alle Schichten. Der Offload ist damit ein bit-exakter Ersatz für
+> TFLite-Micros FC- **und** Conv-Kernel, komponiert zum ganzen CNN, getragen von echt
+> trainierten + quantisierten Modellen aus beiden Quellen (numpy-PTQ **und** TensorFlow).
+>
+> **Noch offen an P4b:** allein die Ausführung auf Board-Linux (der Co-Sim-Pfad ist identisch).
 
 ## 5h. P5 – On-Board-Bring-up (Bitstream gebaut, Flash steht aus)
 
