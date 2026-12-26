@@ -119,7 +119,7 @@ BAND4 = [
 ]
 
 VOLUMES = [
-    (1, "Vom Transistor zur CPU", "Ich baue meinen Prozessor selbst",
+    (1, "Ich baue einen RISC-V-Prozessor mit einem FPGA", "Ein Workshop",
      "Band1-Vom-Transistor-zur-CPU.pdf", BAND1),
     (2, "Ich baue ein Betriebssystem Linux für meinen FPGA-Prozessor",
      "Von der Simulation bis zum Kernel", "Band2-Linux-fuer-den-FPGA-Prozessor.pdf", BAND2),
