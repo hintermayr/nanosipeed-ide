@@ -1,0 +1,10 @@
+# generierte Artefakte (reproduzierbar via gen_*.py / Assembler / iverilog)
+*.vvp
+*.elf
+*.bin
+*.hex
+*.json
+*.fs
+*.tflite
+__pycache__/
+*.pyc

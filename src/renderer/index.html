@@ -9,7 +9,7 @@
 <body>
   <!-- Toolbar -->
   <header id="toolbar">
-    <div class="brand">⬡ NanoSipeed&nbsp;IDE <span class="sub">Tang Nano 20K</span></div>
+    <div class="brand">⬡ NanoSipeed&nbsp;IDE <span class="sub">Tang Nano 20K</span><span class="sub" id="app-version" title="Software-Version der IDE"></span></div>
     <div class="group">
       <button id="btn-new" title="Leeres Projekt">Neu</button>
       <select id="example-select" title="Beispiel laden"><option value="">Beispiel ▾</option></select>
@@ -62,8 +62,10 @@
           <button data-tab="macros">Eigene Makros</button>
           <button data-tab="sim">Simulator / Debugger</button>
           <button data-tab="riscv">RISC-V</button>
+          <button data-tab="linux">Linux</button>
           <button data-tab="mcu">MCU (PIC8)</button>
           <button data-tab="mcu16">MCU16 (CAN)</button>
+          <button data-tab="cc">C-Compiler</button>
           <button data-tab="pdbg">PIC-Debugger</button>
           <button data-tab="prog">Programmer</button>
           <button data-tab="serial">Seriell-Monitor</button>
@@ -100,7 +102,7 @@
             </ul>
 
             <h3>4. RISC-V-Prozessor (Tab „RISC-V“)</h3>
-            <p>Baut einen kompletten RV32I-SoC (PicoRV32) mit Firmware in C. Peripherie (memory-mapped): <code>0x02000000</code> GPIO-Out, <code>…04</code> GPIO-In, <code>…08/…0C</code> UART TX/Status, <code>…10</code> Timer, <code>0x02000020–2C</code> SD-Karte (SD_CTRL/SD_BLK/SD_DATA/SD_IDX). Firmware wählen oder C frei schreiben, bauen, flashen.</p>
+            <p>Baut einen kompletten RV32I-SoC (PicoRV32) mit Firmware in C. Peripherie (memory-mapped): <code>0x02000000</code> GPIO-Out, <code>…04</code> GPIO-In, <code>…08/…0C</code> UART TX/Status, <code>…10</code> Timer, <code>0x02000020–2C</code> SD-Karte (SD_CTRL/SD_BLK/SD_DATA/SD_IDX). Firmware wählen oder C frei schreiben, bauen, flashen. Der <b>SoC-Typ</b> wird automatisch aus der Firmware bestimmt: <i>Generisch</i> (LED/UART/SD), <i>HDMI-Text</i> (Terminal/ZX80/C64) oder <i>HDMI-Grafik</i> (CPC/Apple&nbsp;II/Maus) – „SoC bauen“ bündelt dann die passenden Module, Pins und Init-Daten.</p>
 
             <h3>5. Mikrocontroller PIC8 / PIC16</h3>
             <p>Eigene MCU-Kerne mit <b>eingebautem Assembler</b> – kein externes Werkzeug nötig. Der <b>PIC16</b> (Tab „MCU16“) hat umfangreiche Peripherie:</p>
@@ -169,6 +171,7 @@
               <label>RAM-Wörter <input id="soc-words" type="number" value="4096" style="width:80px" /></label>
               <button id="btn-fw-build">Firmware compilieren</button>
               <button id="btn-soc-build" class="accent">⚙ SoC bauen</button>
+              <span id="soc-variant" class="hint" title="wird automatisch aus der gewählten Firmware bestimmt"></span>
               <label>Sim-Zyklen <input id="soc-sim-cycles" type="number" value="20000" style="width:80px" /></label>
               <button id="btn-soc-sim">▶ SoC simulieren</button>
               <button id="btn-soc-show">Verilog zeigen</button>
@@ -192,6 +195,16 @@
               <label>Sim-Zyklen <input id="pic8-cycles" type="number" value="8000" style="width:80px" /></label>
               <button id="btn-pic8-sim">▶ Simulieren</button>
               <span id="pic8-status" class="hint"></span>
+            </div>
+            <div class="row">
+              <span class="hint"><b>Aufs Board:</b> „⚙ Bauen“ → dann OBEN in der Kopfzeile <b>⚡ Flash (SRAM)</b> oder <b>⬇ In Flash</b>. Core nur einmal flashen; Programm danach im Tab <b>„PIC-Debugger“</b> (Modus „Board“) über „Laden“ aufspielen &amp; schrittweise debuggen.</span>
+            </div>
+            <div class="row">
+              <span class="hint">Firmware:</span>
+              <label>Version <input id="pic8-fwver" value="1.0.0" style="width:70px" title="Firmware-Version (unabhängig von der IDE-Version)"></label>
+              <button id="btn-pic8-fw-save" title="Firmware als eigene Datei speichern">💾 Firmware speichern</button>
+              <button id="btn-pic8-fw-load" title="Firmware aus Datei laden">📂 Firmware laden</button>
+              <span class="hint">eigene <code>.nsfw</code>-Datei, unabhängig vom IDE-Projekt</span>
             </div>
             <div id="pic8-split">
               <div class="rv-col"><div class="collabel">Assembler (bearbeitbar)</div><textarea id="pic8-src" spellcheck="false"></textarea></div>
@@ -219,20 +232,74 @@
               <button id="btn-pic16-upload" title="Programm über UART laden (Taster0 am Board gedrückt halten)">⬆ Upload (UART)</button>
               <span class="hint">Taster&nbsp;0 am Board gedrückt halten, dann Upload – lädt ohne Neusynthese.</span>
             </div>
+            <div class="row">
+              <span class="hint">Firmware:</span>
+              <label>Version <input id="pic16-fwver" value="1.0.0" style="width:70px" title="Firmware-Version (unabhängig von der IDE-Version)"></label>
+              <button id="btn-pic16-fw-save" title="Firmware als eigene Datei speichern">💾 Firmware speichern</button>
+              <button id="btn-pic16-fw-load" title="Firmware aus Datei laden">📂 Firmware laden</button>
+              <span class="hint">eigene <code>.nsfw</code>-Datei, unabhängig vom IDE-Projekt</span>
+            </div>
             <div id="pic16-split">
               <div class="rv-col"><div class="collabel">Assembler (16-Bit, bearbeitbar)</div><textarea id="pic16-src" spellcheck="false"></textarea></div>
               <div class="rv-col"><div class="collabel">program.hex</div><textarea id="pic16-hex" spellcheck="false" placeholder="aus „Assemblieren“"></textarea></div>
             </div>
           </div>
 
+          <div class="tabpane" data-pane="cc">
+            <div class="row">
+              <strong>C-Compiler</strong>
+              <label>Ziel
+                <select id="cc-target">
+                  <option value="8">PIC8 (8-Bit)</option>
+                  <option value="16">PIC16 (16-Bit)</option>
+                </select>
+              </label>
+              Beispiel: <select id="cc-example"></select>
+              <button id="btn-cc-compile" class="accent">⚙ Übersetzen</button>
+              <button id="btn-cc-dbg" title="Erzeugten Assembler in den Debugger laden">→ Debugger</button>
+              <button id="btn-cc-asm" title="Erzeugten Assembler in den MCU-Tab übernehmen">→ Assembler-Tab</button>
+              <span id="cc-status" class="hint"></span>
+            </div>
+            <p class="hint">C-Subset für die PIC-Akku-Architektur (16 globale Zellen, Akku W).
+              Unterstützt <code>int/char/unsigned/void</code>, Funktionen ohne Parameter mit <code>return</code>,
+              <code>if/else</code>, <code>while</code>, <code>for</code>, <code>break/continue</code>,
+              <code>= += -= &amp;= |= ^= ++ --</code>, <code>+ - &amp; | ^ &lt;&lt;</code> (rechts Konstante), Vergleiche in Bedingungen,
+              <code>GPIO_OUT</code> (nur schreiben; <code>|=/&amp;=</code> mit Einzelbit → BSF/BCF), <code>GPIO_IN</code>, <code>TMR</code> (nur lesen).</p>
+            <div id="cc-split">
+              <div class="rv-col"><div class="collabel">C-Quelltext (bearbeitbar)</div><textarea id="cc-src" spellcheck="false"></textarea></div>
+              <div class="rv-col"><div class="collabel">erzeugter Assembler</div><textarea id="cc-asm-out" spellcheck="false" placeholder="aus „Übersetzen“"></textarea></div>
+            </div>
+          </div>
+
           <div class="tabpane" data-pane="pdbg">
             <div class="row">
-              <strong>PIC16-Debugger</strong>
-              <button id="dbg-load" class="accent" title="Assembler aus dem MCU16-Tab laden">⟲ Laden/Reset</button>
+              <strong>PIC-Debugger</strong>
+              <label>MCU
+                <select id="dbg-mcu">
+                  <option value="pic8">PIC8</option>
+                  <option value="pic16">PIC16</option>
+                </select>
+              </label>
+              <label>Quelle
+                <select id="dbg-src" title="Assembler-Editor oder kompilierter C-Code">
+                  <option value="asm">Assembler</option>
+                  <option value="c">C-Code</option>
+                </select>
+              </label>
+              <label>Modus
+                <select id="dbg-mode">
+                  <option value="sim">Simulator</option>
+                  <option value="board">Board (Hardware)</option>
+                </select>
+              </label>
+              <label id="dbg-devwrap" style="display:none">Port
+                <input id="dbg-dev" type="text" value="/dev/ttyUSB1" size="12" />
+              </label>
+              <button id="dbg-load" class="accent" title="Programm laden/zurücksetzen">⟲ Laden/Reset</button>
               <button id="dbg-step" title="Einzelschritt">⏭ Schritt</button>
               <button id="dbg-run" title="Laufen bis Breakpoint/HALT">▶ Laufen</button>
               <button id="dbg-pause" title="Anhalten">⏸ Pause</button>
-              <span class="hint">Klick auf eine Zeilennummer = Breakpoint. Taster unten umschaltbar.</span>
+              <span id="dbg-hint" class="hint">Klick auf eine Zeilennummer = Breakpoint. Taster unten umschaltbar.</span>
               <span id="dbg-status" class="hint"></span>
             </div>
             <div id="dbg-split">
@@ -259,6 +326,40 @@
             <p class="hint">openFPGALoader -b tangnano20k. SRAM ist bis zum Ausschalten aktiv; SPI-Flash bleibt nach dem Neustart erhalten.</p>
           </div>
 
+          <div class="tabpane" data-pane="linux">
+            <h2 style="margin:4px 0 2px">Linux – eigener RV32IMA-Kern</h2>
+            <p class="hint">Baut &amp; deployt das selbstgebaute Linux aus <code>linux-baukasten/04-eigener-mmu-kern</code>. Lange Vorgänge (Kernel, Bitstream, Deploy) streamen live in die <b>Konsole</b>.</p>
+            <div class="row">
+              <button id="btn-linux-kernel" class="accent">① Kernel bauen (Image)</button>
+              <button id="btn-linux-bitstream">② Linux-Bitstream bauen (sd_linux.fs)</button>
+            </div>
+            <div class="row">
+              <button id="btn-linux-flash-sram" class="accent">⚡ Bitstream → SRAM (flüchtig)</button>
+              <button id="btn-linux-flash-rom">⬇ Bitstream → SPI-Flash (dauerhaft)</button>
+            </div>
+            <div class="row">
+              <label>Serieller Port <input id="linux-port" value="/dev/ttyUSB1" style="width:130px"></label>
+              <button id="btn-linux-deploy" class="accent">③ Kartenfrei deployen (Image → Board, Warm-Reboot)</button>
+            </div>
+            <p class="hint"><b>Erstes Mal:</b> ① Kernel bauen → ② Bitstream bauen → „Bitstream → SPI-Flash" → microSD (FAT32) mit <code>IMAGE</code>+<code>BOARD.DTB</code> ins Board → Reset. <b>Danach</b> genügt: ① Kernel bauen → ③ Kartenfrei deployen (die Karte bleibt im Board, Warm-Reboot aktiviert das neue Image, ~19&nbsp;KiB/s). Der Kernel-Baum (linux-6.6.52, ~1,6&nbsp;GB) wird beim ersten „Kernel bauen" geladen.</p>
+
+            <h3 style="margin:14px 0 2px">Serielle Linux-Konsole</h3>
+            <p class="hint">Interaktive Konsole über die Konsolen-UART (Standard 1&nbsp;Mbaud). Einloggen (<code>root</code> / <code>mammut</code>) und die Shell bedienen. „⧉ Loslösen" öffnet die Konsole in einem eigenen Fenster.</p>
+            <div class="row">
+              <label>Port <input id="lxcon-port" value="/dev/ttyUSB1" style="width:120px"></label>
+              <label>Baud <input id="lxcon-baud" type="number" value="1000000" style="width:100px"></label>
+              <button id="lxcon-connect" class="accent">Verbinden</button>
+              <button id="lxcon-clear">Leeren</button>
+              <button id="lxcon-detach" title="Konsole in eigenem Fenster öffnen">⧉ Loslösen</button>
+            </div>
+            <pre id="lxcon-out" class="serial-console"></pre>
+            <div class="row">
+              <input id="lxcon-in" type="text" placeholder="Eingabe + Enter senden …" style="flex:1" autocomplete="off" spellcheck="false" />
+              <label title="CR-Zeilenende anhängen"><input id="lxcon-cr" type="checkbox" checked /> Enter=CR</label>
+              <button id="lxcon-send">Senden</button>
+            </div>
+          </div>
+
           <div class="tabpane" data-pane="serial">
             <div class="row">
               <select id="serial-dev"></select>
@@ -268,6 +369,36 @@
               <button id="serial-clear">Leeren</button>
             </div>
             <pre id="serial-out"></pre>
+
+            <h4 style="margin:14px 0 4px">Datenspeicher (seriell)</h4>
+            <p class="hint">Überträgt ein Programm/ROM/Datei über die serielle Schnittstelle.
+              <b>Ziel „Emulator-RAM“:</b> direkt in den virtuellen Speicher des emulierten
+              Rechners (CPC, Apple&nbsp;II …). <b>Ziel „SD-Karte“:</b> als Datei auf die
+              SD-Karte (Firmware „Seriell → SD-Karte“ flashen). Ablauf: Ziel + Datei
+              wählen, Firmware/Emulator starten, „Senden“. Das Board meldet sich mit dem
+              Bereit-Byte&nbsp;0x06, dann überträgt die IDE den Rahmen.</p>
+            <div class="row">
+              <label>Ziel
+                <select id="storage-target">
+                  <option value="emu">Emulator-RAM (CPC/Apple II)</option>
+                  <option value="sd">SD-Karte (Datei)</option>
+                </select>
+              </label>
+              <label id="storage-namewrap" style="display:none">Dateiname
+                <input id="storage-sdname" type="text" value="PROG.BIN" maxlength="12" style="width:110px" />
+              </label>
+            </div>
+            <div class="row">
+              <button id="storage-file">📄 Datei wählen …</button>
+              <span id="storage-filename" class="muted">keine Datei</span>
+            </div>
+            <div class="row">
+              <label title="erst auf das Bereit-Byte 0x06 warten (empfohlen)">
+                <input id="storage-wait" type="checkbox" checked /> auf Bereit-Byte warten
+              </label>
+              <button id="storage-send" class="accent">▶ Senden</button>
+              <span id="storage-status" class="muted"></span>
+            </div>
           </div>
         </div>
       </div>
@@ -303,7 +434,8 @@
         <tr><td class="k">Pfeiltasten</td><td>Auswahl verschieben (Umschalt = 1&nbsp;px)</td></tr>
         <tr><td class="k">Umschalt&nbsp;+&nbsp;Klick</td><td>Mehrfachauswahl</td></tr>
         <tr><td class="k">Ziehen (leer)</td><td>Auswahl-Rahmen aufziehen</td></tr>
-        <tr><td class="k">Strg&nbsp;+&nbsp;Mausrad</td><td>Zeichenfläche zoomen</td></tr>
+        <tr><td class="k">Mausrad</td><td>Auf den Mauszeiger zoomen (Zoommittelpunkt = Cursor)</td></tr>
+        <tr><td class="k">Umschalt&nbsp;+&nbsp;Mausrad</td><td>Zeichenfläche scrollen (nicht zoomen)</td></tr>
         <tr><td class="k">Mittlere Maustaste</td><td>Zeichenfläche schwenken</td></tr>
         <tr><td class="k">Rechtsklick</td><td>Kontextmenü</td></tr>
         <tr><td class="k">Ausgang → Eingang ziehen</td><td>Draht verbinden</td></tr>
@@ -327,6 +459,8 @@
   <script src="pic8.js"></script>
   <script src="pic16.js"></script>
   <script src="pic16sim.js"></script>
+  <script src="pic8sim.js"></script>
+  <script src="pcc.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

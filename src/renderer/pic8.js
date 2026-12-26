@@ -1,4 +1,9 @@
 'use strict';
+// In eine IIFE gekapselt: klassische <script> teilen sich EINEN globalen
+// lexikalischen Scope -> top-level `const` (OPCODES/EXAMPLES/assemble/...) kollidierten
+// mit pic16.js/project.js ("already declared") und liessen die ganze Datei scheitern,
+// wodurch window.Pic8 fehlte und app.js danach abbrach. Lokal gekapselt, Export per window.
+(function () {
 /*
  * PIC8 – Assembler + Hilfsgeneratoren für den 8-Bit-Mikrocontroller.
  * Instruktionswort: [15:8]=Opcode, [7:0]=Operand. Muss zu src/cores/pic8.v passen.
@@ -70,10 +75,12 @@ function assemble(src) {
     words.push(((OPCODES[ins.mnem] << 8) | (operand & 0xff)) & 0xffff);
   }
 
+  const prog = words.slice();                 // reine Programmwörter (ohne Padding) für den Debugger
+  const map = insns.map((ins) => ins.line);   // Befehlsadresse -> Quellzeile (1-basiert)
   // auf 256 Wörter mit NOP auffüllen (sauberes $readmemh, keine X)
   while (words.length < 256) words.push(0x0000);
   const hex = words.map((w) => w.toString(16).padStart(4, '0')).join('\n') + '\n';
-  return { ok: true, hex, words: insns.length };
+  return { ok: true, hex, words: insns.length, prog, map, labels };
 }
 
 function resolve(tok, labels) {
@@ -103,6 +110,11 @@ function cst() {
   C.push('IO_PORT "btn[0]" IO_TYPE=LVCMOS33;');
   C.push('IO_LOC  "btn[1]" 87;');
   C.push('IO_PORT "btn[1]" IO_TYPE=LVCMOS33;');
+  // UART für On-Chip-Debug + Programm-Laden (Pin 69 TX, 70 RX)
+  C.push('IO_LOC  "uart" 69;');
+  C.push('IO_PORT "uart" IO_TYPE=LVCMOS33;');
+  C.push('IO_LOC  "uartrx" 70;');
+  C.push('IO_PORT "uartrx" IO_TYPE=LVCMOS33 PULL_MODE=UP;');
   return C.join('\n') + '\n';
 }
 
@@ -113,8 +125,8 @@ function testbench(cycles) {
     'module tb;',
     '  reg clk27 = 0;',
     "  reg [1:0] btn = 2'b11;",
-    '  wire [5:0] led;',
-    '  pic8_top dut (.clk27(clk27), .led(led), .btn(btn));',
+    '  wire [5:0] led; wire uart;',
+    '  pic8_top dut (.clk27(clk27), .led(led), .btn(btn), .uart(uart), .uartrx(1\'b1));',
     '  always #18.5 clk27 = ~clk27;',
     '  initial begin',
     '    $dumpfile("sim.vcd");',
@@ -219,3 +231,4 @@ off:    CLRW               ; LEDs aus
 ];
 
 window.Pic8 = { OPCODES, assemble, cst, testbench, EXAMPLES };
+})();

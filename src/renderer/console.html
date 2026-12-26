@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <title>Serielle Konsole – NanoSipeed IDE</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body { display: flex; flex-direction: column; background: #0f141c; color: #cbd5e3;
+      font-family: "JetBrains Mono", Consolas, monospace; font-size: 13px; }
+    .bar, .inbar { display: flex; gap: 8px; align-items: center; padding: 8px; background: #1b1f27; }
+    .bar #info { color: #8b97a8; margin-right: auto; }
+    #out { flex: 1; overflow: auto; margin: 0; padding: 10px; white-space: pre-wrap;
+      word-break: break-all; color: #9fd0e8; }
+    #in { flex: 1; background: #0f141c; color: #cbd5e3; border: 1px solid #262e3b;
+      border-radius: 6px; padding: 6px 8px; font-family: inherit; font-size: 13px; }
+    button { background: #2a3443; color: #e6edf5; border: 1px solid #38455a; border-radius: 6px;
+      padding: 6px 12px; cursor: pointer; }
+    button:hover { background: #33415680; }
+    label { color: #8b97a8; }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <span id="info"></span>
+    <button id="connect">Verbinden</button>
+    <button id="clear">Leeren</button>
+    <label><input type="checkbox" id="cr" checked /> Enter=CR</label>
+  </div>
+  <pre id="out"></pre>
+  <div class="inbar">
+    <input id="in" type="text" placeholder="Eingabe + Enter senden …" autocomplete="off" spellcheck="false" />
+    <button id="send">Senden</button>
+  </div>
+  <script src="console.js"></script>
+</body>
+</html>

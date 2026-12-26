@@ -2,4 +2,6 @@ node_modules/
 dist/
 build/
 *.log
+*.nocache
 .DS_Store
+.claude/settings.local.json

@@ -1,6 +1,6 @@
 {
   "name": "nanosipeed-ide",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "description": "Grafische Schaltplan-IDE für das Sipeed Tang Nano 20K (Open-Source-Toolchain: Yosys + nextpnr-himbaechel + apicula + openFPGALoader)",
   "main": "src/main/main.js",
   "scripts": {

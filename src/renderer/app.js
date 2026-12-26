@@ -347,10 +347,33 @@ Soc.FIRMWARES.forEach((fw) => {
   o.textContent = fw.name;
   fwSel.appendChild(o);
 });
+// Liefert die SoC-Variante der aktuell gewählten Firmware (generic/hdmi/gfx).
+function currentVariant() {
+  const fw = Soc.FIRMWARES.find((f) => f.id === fwSel.value);
+  const key = (fw && fw.soc) || 'generic';
+  return { key, info: Soc.SOC_VARIANTS[key] };
+}
+// Effektive RAM-Wörter: feste Größe bei hdmi/gfx, sonst UI-Feld.
+function effectiveWords() {
+  const v = currentVariant();
+  return v.info.words || (Number($('#soc-words').value) || Soc.DEFAULT_WORDS);
+}
+function updateVariantUI() {
+  const v = currentVariant();
+  const el = $('#soc-variant');
+  if (el) el.textContent = 'SoC: ' + v.info.label;
+  const wordsInput = $('#soc-words');
+  if (wordsInput) {
+    if (v.info.words) { wordsInput.value = v.info.words; wordsInput.disabled = true; }
+    else { wordsInput.disabled = false; }
+  }
+}
 fwSel.onchange = () => {
   const fw = Soc.FIRMWARES.find((f) => f.id === fwSel.value);
   if (fw) $('#soc-c').value = fw.code;
+  updateVariantUI();
 };
+updateVariantUI();
 
 // firmware.hex auf die RAM-Größe auffüllen (vermeidet die $readmemh-Warnung)
 function padHex(hex, words) {
@@ -367,7 +390,7 @@ $('#btn-soc-show').onclick = () => {
 };
 
 $('#btn-fw-build').onclick = async () => {
-  const words = Number($('#soc-words').value) || Soc.DEFAULT_WORDS;
+  const words = effectiveWords();
   showTab('console');
   logLine('\n──────── Firmware-Build gestartet ────────\n');
   const res = await api.buildFirmware({
@@ -391,7 +414,12 @@ $('#btn-soc-sim').onclick = async () => {
     alert('Kein firmware.hex vorhanden. Erst „Firmware compilieren“ klicken oder Hex einfügen.');
     return;
   }
-  const words = Number($('#soc-words').value) || Soc.DEFAULT_WORDS;
+  if (currentVariant().key !== 'generic') {
+    showTab('riscv');
+    alert('Die SoC-Simulation ist nur für den generischen SoC vorgesehen. HDMI-/Grafik-Firmwares baust du direkt („SoC bauen“) und flashst sie aufs Board.');
+    return;
+  }
+  const words = effectiveWords();
   const cycles = Number($('#soc-sim-cycles').value) || 20000;
   showTab('console');
   logLine('\n──────── SoC-Simulation gestartet ────────\n');
@@ -411,7 +439,8 @@ $('#btn-soc-sim').onclick = async () => {
 };
 
 $('#btn-soc-build').onclick = async () => {
-  const words = Number($('#soc-words').value) || Soc.DEFAULT_WORDS;
+  const v = currentVariant();
+  const words = effectiveWords();
   const hex = $('#soc-hex').value.trim();
   if (!hex) {
     showTab('riscv');
@@ -419,12 +448,16 @@ $('#btn-soc-build').onclick = async () => {
     return;
   }
   showTab('console');
-  logLine('\n──────── SoC-Build gestartet ────────\n');
-  const res = await api.buildSoc({
-    socVerilog: Soc.socVerilog(words),
-    cst: Soc.socCst(),
+  logLine(`\n──────── SoC-Build (${v.info.label}) gestartet ────────\n`);
+  const payload = {
+    variant: v.key,
     firmwareHex: padHex(hex, words),
-  });
+  };
+  if (v.key === 'generic') {
+    payload.socVerilog = Soc.socVerilog(words);
+    payload.cst = Soc.socCst();
+  }
+  const res = await api.buildSoc(payload);
   if (res.ok) logLine('\nBitstream fertig. Jetzt „Flash (SRAM)“ oder „In Flash“ klicken.\n');
   else logLine(`\nSoC-Build fehlgeschlagen: ${res.error}\n`);
 };
@@ -455,7 +488,11 @@ $('#btn-pic8-build').onclick = async () => {
   showTab('console');
   logLine('\n──────── PIC8 bauen ────────\n');
   const res = await api.buildPic8({ cst: Pic8.cst(), programHex: hex });
-  if (res.ok) logLine('\nBitstream fertig. Jetzt „Flash (SRAM)“ oder „In Flash“.\n');
+  if (res.ok) logLine(
+    '\n✓ Bitstream fertig (PIC8-Core inkl. Debug-Monitor + Bootloader).\n'
+    + 'Jetzt OBEN in der Kopfzeile flashen:  ⚡ Flash (SRAM) (flüchtig)  oder  ⬇ In Flash (dauerhaft).\n'
+    + 'Den Core musst du nur EINMAL flashen. Danach das Programm im Tab „PIC-Debugger“ (Modus „Board“)\n'
+    + 'per „Laden“ über UART aufspielen und Schritt für Schritt debuggen – ohne erneutes Flashen.\n');
   else logLine(`\nPIC8-Build fehlgeschlagen: ${res.error}\n`);
 };
 $('#btn-pic8-sim').onclick = async () => {
@@ -514,7 +551,11 @@ $('#btn-pic16-build').onclick = async () => {
   showTab('console');
   logLine('\n──────── PIC16 bauen ────────\n');
   const res = await api.buildPic16({ cst: Pic16.cst(), programHex: hex });
-  if (res.ok) logLine('\nBitstream fertig. Jetzt „Flash (SRAM)“ oder „In Flash“.\n');
+  if (res.ok) logLine(
+    '\n✓ Bitstream fertig (PIC16-Core inkl. Debug-Monitor + Bootloader).\n'
+    + 'Jetzt OBEN in der Kopfzeile flashen:  ⚡ Flash (SRAM) (flüchtig)  oder  ⬇ In Flash (dauerhaft).\n'
+    + 'Den Core musst du nur EINMAL flashen. Danach das Programm per „UART laden“ (Taster 0) oder\n'
+    + 'im Tab „PIC-Debugger“ (Modus „Board“) über „Laden“ aufspielen – ohne erneutes Flashen.\n');
   else logLine(`\nPIC16-Build fehlgeschlagen: ${res.error}\n`);
 };
 $('#btn-pic16-sim').onclick = async () => {
@@ -534,8 +575,40 @@ $('#btn-pic16-sim').onclick = async () => {
   }
 };
 
-// ---------------------------------------------------------------- PIC16-Debugger
-const dbg = { sim: null, lines: [], bp: new Set(), running: false, timer: null };
+// ---------------------------------------------------------------- PIC-Debugger (PIC8/PIC16)
+const dbg = { sim: null, lines: [], bp: new Set(), running: false, timer: null, bits: 8, hasIrq: false,
+  mode: 'sim', mcu: 'pic8', map: null, lineToAddr: null, boardState: null, boardHalted: false,
+  boardBusy: false, boardPoll: null };
+
+function dbgCfg() {
+  const mcu = ($('#dbg-mcu') && $('#dbg-mcu').value) || 'pic8';
+  if (mcu === 'pic16') return { mcu, asm: Pic16, sim: Pic16Sim, srcId: '#pic16-src', bits: 16, hasIrq: true };
+  return { mcu, asm: Pic8, sim: Pic8Sim, srcId: '#pic8-src', bits: 8, hasIrq: false };
+}
+
+// Liefert Quelltext + Assemblat je nach Quellauswahl (Assembler-Editor oder
+// kompilierter C-Code für die gewählte MCU). { ok, src, r } oder { ok:false, error }.
+function dbgResolveSource(c) {
+  let src;
+  if (dbgSrcMode() === 'c') {
+    if (!window.Pcc || !$('#cc-src')) return { ok: false, error: 'C-Compiler nicht verfügbar' };
+    const cc = Pcc.compile($('#cc-src').value, { bits: c.bits });
+    if (!cc.ok) return { ok: false, error: 'C: ' + cc.error };
+    src = cc.asm;
+  } else {
+    src = $(c.srcId).value;
+  }
+  const r = c.asm.assemble(src);
+  if (!r.ok) return { ok: false, error: r.error };
+  return { ok: true, src, r };
+}
+
+// Aus der Adress->Zeile-Map (map[addr]=zeile) die Umkehrung bauen (zeile->adr).
+function dbgBuildLineMap(map) {
+  const l2a = {};
+  if (map) map.forEach((line, addr) => { if (l2a[line] == null) l2a[line] = addr; });
+  return l2a;
+}
 
 function dbgRenderCode() {
   const box = $('#dbg-code');
@@ -560,7 +633,9 @@ function dbgRenderCode() {
 }
 
 function dbgHighlight() {
-  const cur = dbg.sim ? dbg.sim.line() : null;
+  const cur = dbg.mode === 'board'
+    ? (dbg.map && dbg.boardState ? dbg.map[dbg.boardState.pc] : null)
+    : (dbg.sim ? dbg.sim.line() : null);
   $$('#dbg-code .dbg-line').forEach((r) => r.classList.remove('cur'));
   if (cur) {
     const row = $(`#dbg-code .dbg-line[data-line="${cur}"]`);
@@ -569,21 +644,31 @@ function dbgHighlight() {
 }
 
 function dbgRenderState() {
-  if (!dbg.sim) return;
-  const s = dbg.sim.state;
+  const board = dbg.mode === 'board';
+  const s = board ? dbg.boardState : (dbg.sim && dbg.sim.state);
+  if (!s) return;
+  const w = dbg.bits === 16 ? 4 : 2;
   const hx = (v, n) => '0x' + (v >>> 0).toString(16).toUpperCase().padStart(n, '0');
   $('#dbg-regs').innerHTML =
-    `<tr><td class="k">PC</td><td class="v">${hx(s.pc, 2)}</td><td class="k">W</td><td class="v">${hx(s.W, 4)}</td></tr>` +
+    `<tr><td class="k">PC</td><td class="v">${hx(s.pc, 2)}</td><td class="k">W</td><td class="v">${hx(s.W, w)}</td></tr>` +
     `<tr><td class="k">Z</td><td class="v">${s.Z}</td><td class="k">C</td><td class="v">${s.C}</td></tr>` +
-    `<tr><td class="k">SP</td><td class="v">${s.sp}</td><td class="k">Timer</td><td class="v">${hx(s.timer, 4)}</td></tr>` +
-    `<tr><td class="k">GIE/T0IE/T0IF</td><td class="v" colspan="3">${s.gie}/${s.t0ie}/${s.t0if}</td></tr>`;
+    `<tr><td class="k">SP</td><td class="v">${s.sp}</td><td class="k">Timer</td><td class="v">${hx(s.timer & (dbg.bits === 16 ? 0xffff : 0xff), w)}</td></tr>` +
+    (dbg.hasIrq ? `<tr><td class="k">GIE/T0IE/T0IF</td><td class="v" colspan="3">${s.gie}/${s.t0ie}/${s.t0if}</td></tr>` : '');
   let dm = '';
   for (let i = 0; i < 16; i += 2) {
     const a = s.dmem[i], b = s.dmem[i + 1];
-    dm += `<tr><td class="k">${i}</td><td class="v ${a ? 'nz' : ''}">${hx(a, 4)}</td>` +
-          `<td class="k">${i + 1}</td><td class="v ${b ? 'nz' : ''}">${hx(b, 4)}</td></tr>`;
+    dm += `<tr><td class="k">${i}</td><td class="v ${a ? 'nz' : ''}">${hx(a, w)}</td>` +
+          `<td class="k">${i + 1}</td><td class="v ${b ? 'nz' : ''}">${hx(b, w)}</td></tr>`;
   }
   $('#dbg-dmem').innerHTML = dm;
+  if (board) {
+    // LEDs/Taster sind am echten Board sichtbar/bedienbar – keine Nachbildung.
+    $('#dbg-io').innerHTML = '<div class="hint">LEDs &amp; Taster am Board (physisch). ' +
+      (dbg.boardHalted ? '● angehalten' : '▶ läuft') + '</div>';
+    $('#dbg-status').textContent = 'Board ' + dbg.mcu.toUpperCase() +
+      (dbg.boardHalted ? ' · angehalten' : ' · läuft');
+    return;
+  }
   let io = '<div class="dbg-leds">LEDs:';
   for (let i = 5; i >= 0; i--) io += `<span class="dbg-led ${(s.leds >> i) & 1 ? 'on' : ''}"></span>`;
   io += `</div><div class="dbg-btns">Taster:` +
@@ -598,25 +683,32 @@ function dbgRenderState() {
 }
 
 function dbgLoad() {
-  const r = Pic16.assemble($('#pic16-src').value);
-  if (!r.ok) { $('#dbg-status').textContent = '✗ ' + r.error; return; }
+  if (dbg.mode === 'board') return dbgBoardLoad();
+  const c = dbgCfg();
+  const rs = dbgResolveSource(c);
+  if (!rs.ok) { $('#dbg-status').textContent = '✗ ' + rs.error; return; }
   dbgPause();
-  dbg.lines = $('#pic16-src').value.split(/\r?\n/);
-  dbg.sim = Pic16Sim.create();
-  dbg.sim.load(r.prog, r.map);
+  dbg.lines = rs.src.split(/\r?\n/);
+  dbg.bits = c.bits; dbg.hasIrq = c.hasIrq; dbg.mcu = c.mcu;
+  dbg.map = rs.r.map; dbg.lineToAddr = dbgBuildLineMap(rs.r.map);
+  dbg.sim = c.sim.create();
+  dbg.sim.load(rs.r.prog, rs.r.map);
   dbgRenderCode(); dbgHighlight(); dbgRenderState();
-  $('#dbg-status').textContent = `${r.words} Befehle geladen`;
+  $('#dbg-status').textContent = `${rs.r.words} Befehle geladen (${c.mcu.toUpperCase()}${dbgSrcMode() === 'c' ? ' · aus C' : ''})`;
 }
 function dbgStep() {
+  if (dbg.mode === 'board') return dbgBoardStep();
   if (!dbg.sim) { dbgLoad(); return; }
   dbg.sim.step(); dbgHighlight(); dbgRenderState();
 }
 function dbgPause() {
+  if (dbg.mode === 'board') return dbgBoardPause();
   dbg.running = false;
   if (dbg.timer) { clearInterval(dbg.timer); dbg.timer = null; }
   dbgRenderState();
 }
 function dbgRun() {
+  if (dbg.mode === 'board') return dbgBoardRun();
   if (!dbg.sim) { dbgLoad(); if (!dbg.sim) return; }
   if (dbg.running) return;
   dbg.running = true;
@@ -630,18 +722,266 @@ function dbgRun() {
     dbgHighlight(); dbgRenderState();
   }, 16);
 }
+
+// ---- On-Chip-Debug (echte Hardware über UART) ----
+const DBG_CMD = { HALT: 0x01, RUN: 0x02, STEP: 0x03, DUMP: 0x04, LOAD: 0x05, RESET: 0x06, BPCLR: 0x07, BPSET: 0x08 };
+function dbgDev() { return ($('#dbg-dev') && $('#dbg-dev').value.trim()) || '/dev/ttyUSB1'; }
+function dbgSrcMode() { return ($('#dbg-src') && $('#dbg-src').value) || 'asm'; }
+
+// STATUS-Byte: Bit0=Z, Bit1=C, Bit2=halted (vom Core gemeldet).
+function dbgParseDump(b, bits) {
+  if (!b || b.length < (bits === 16 ? 37 : 20)) return null;
+  const dmem = [];
+  if (bits === 16) {
+    for (let i = 0; i < 16; i++) dmem.push((b[5 + i * 2] << 8) | b[6 + i * 2]);
+    const st = b[3];
+    return { W: (b[0] << 8) | b[1], pc: b[2], Z: st & 1, C: (st >> 1) & 1, sp: b[4], timer: 0, dmem, leds: 0, buttons: 0, gie: 0, t0ie: 0, t0if: 0, halted: !!(st & 4), steps: '—' };
+  }
+  for (let i = 0; i < 16; i++) dmem.push(b[4 + i]);
+  const st = b[2];
+  return { W: b[0], pc: b[1], Z: st & 1, C: (st >> 1) & 1, sp: b[3], timer: 0, dmem, leds: 0, buttons: 0, gie: 0, t0ie: 0, t0if: 0, halted: !!(st & 4), steps: '—' };
+}
+
+async function dbgBoardDump() {
+  const readLen = dbg.bits === 16 ? 37 : 20;
+  const res = await api.mcuDebug({ device: dbgDev(), cmd: DBG_CMD.DUMP, readLen });
+  if (!res.ok) { $('#dbg-status').textContent = '✗ ' + res.error; return false; }
+  const st = dbgParseDump(res.data, dbg.bits);
+  if (!st) { $('#dbg-status').textContent = `✗ Dump unvollständig (${res.data ? res.data.length : 0} Byte)`; return false; }
+  dbg.boardState = st;
+  dbg.boardHalted = st.halted;   // Halt-Zustand kommt jetzt direkt vom Core
+  dbgHighlight(); dbgRenderState();
+  return true;
+}
+
+async function dbgBoardLoad() {
+  if (dbg.boardBusy) return;
+  dbgStopPoll();
+  const c = dbgCfg();
+  const rs = dbgResolveSource(c);
+  if (!rs.ok) { $('#dbg-status').textContent = '✗ ' + rs.error; return; }
+  dbg.boardBusy = true;
+  try {
+    dbg.lines = rs.src.split(/\r?\n/);
+    dbg.bits = c.bits; dbg.hasIrq = c.hasIrq; dbg.mcu = c.mcu;
+    dbg.map = rs.r.map; dbg.lineToAddr = dbgBuildLineMap(rs.r.map);
+    dbgRenderCode();
+    $('#dbg-status').textContent = 'lade Programm aufs Board …';
+    const up = await api.uploadMcu({ device: dbgDev(), programHex: rs.r.hex, mcu: c.mcu, arm: true });
+    if (!up.ok) { $('#dbg-status').textContent = '✗ Upload: ' + up.error; return; }
+    dbg.boardHalted = true;
+    await new Promise((res) => setTimeout(res, 300));
+    await dbgBoardDump();
+    $('#dbg-status').textContent = `Board ${c.mcu.toUpperCase()} · geladen, angehalten${dbgSrcMode() === 'c' ? ' · aus C' : ''}`;
+  } finally { dbg.boardBusy = false; }
+}
+
+async function dbgBoardCmd(cmd) {
+  const res = await api.mcuDebug({ device: dbgDev(), cmd });
+  if (!res.ok) $('#dbg-status').textContent = '✗ ' + res.error;
+  return res.ok;
+}
+
+async function dbgBoardStep() {
+  await dbgEndPoll();
+  if (dbg.boardBusy) return;
+  dbg.boardBusy = true;
+  try {
+    if (!await dbgBoardCmd(DBG_CMD.STEP)) return;
+    dbg.boardHalted = true;
+    await dbgBoardDump();
+  } finally { dbg.boardBusy = false; }
+}
+
+async function dbgBoardRun() {
+  await dbgEndPoll();
+  if (dbg.boardBusy) return;
+  dbg.boardBusy = true;
+  try {
+    // Breakpoints in die Hardware laden: alle löschen, dann die gesetzten (max. 8).
+    await api.mcuDebug({ device: dbgDev(), cmd: DBG_CMD.BPCLR });
+    const addrs = [];
+    dbg.bp.forEach((line) => {
+      const a = dbg.lineToAddr ? dbg.lineToAddr[line] : null;
+      if (a != null && addrs.indexOf(a) < 0) addrs.push(a);
+    });
+    for (const a of addrs.slice(0, 8)) {
+      await api.mcuDebug({ device: dbgDev(), cmd: DBG_CMD.BPSET, arg: a });
+    }
+    if (!await dbgBoardCmd(DBG_CMD.RUN)) return;
+    dbg.boardHalted = false;
+    dbgRenderState();
+    $('#dbg-status').textContent = `Board ${dbg.mcu.toUpperCase()} · läuft` +
+      (addrs.length ? ` · ${addrs.length} Breakpoint(s)` : '');
+  } finally { dbg.boardBusy = false; }
+  // Mit Breakpoints: zyklisch pollen, bis der Core selbst anhält.
+  if (dbg.bp.size > 0) dbgStartPoll();
+}
+
+async function dbgBoardPause() {
+  await dbgEndPoll();
+  if (dbg.boardBusy) return;
+  dbg.boardBusy = true;
+  try {
+    if (!await dbgBoardCmd(DBG_CMD.HALT)) return;
+    dbg.boardHalted = true;
+    await dbgBoardDump();
+  } finally { dbg.boardBusy = false; }
+}
+
+// ---- Breakpoint-Polling im Board-Modus ----
+// Der Core hält bei PC==Breakpoint selbst an; der Host erkennt das über das
+// halted-Bit im DUMP. boardBusy dient als gemeinsame Sperre, damit nie zwei
+// cat-Leser gleichzeitig auf dem Port liegen.
+function dbgStartPoll() {
+  dbgStopPoll();
+  dbg.boardPoll = setInterval(async () => {
+    if (dbg.boardBusy) return;
+    dbg.boardBusy = true;
+    try {
+      const readLen = dbg.bits === 16 ? 37 : 20;
+      const res = await api.mcuDebug({ device: dbgDev(), cmd: DBG_CMD.DUMP, readLen, timeoutMs: 400 });
+      if (res.ok) {
+        const st = dbgParseDump(res.data, dbg.bits);
+        if (st) {
+          dbg.boardState = st; dbg.boardHalted = st.halted;
+          dbgHighlight(); dbgRenderState();
+          if (st.halted) {
+            dbgStopPoll();
+            $('#dbg-status').textContent = `Board ${dbg.mcu.toUpperCase()} · Breakpoint erreicht (PC ${st.pc})`;
+          }
+        }
+      }
+    } finally { dbg.boardBusy = false; }
+  }, 300);
+}
+function dbgStopPoll() {
+  if (dbg.boardPoll) { clearInterval(dbg.boardPoll); dbg.boardPoll = null; }
+}
+// Polling beenden und auf einen evtl. laufenden Poll-Dump warten (Port freigeben).
+async function dbgEndPoll() {
+  dbgStopPoll();
+  for (let i = 0; i < 12 && dbg.boardBusy; i++) await new Promise((r) => setTimeout(r, 40));
+}
+
 if ($('#dbg-load')) {
   $('#dbg-load').onclick = dbgLoad;
   $('#dbg-step').onclick = dbgStep;
   $('#dbg-run').onclick = dbgRun;
   $('#dbg-pause').onclick = dbgPause;
+  const dbgResetView = (msg) => {
+    dbg.sim = null; dbg.boardState = null; $('#dbg-code').innerHTML = '';
+    $('#dbg-regs').innerHTML = ''; $('#dbg-dmem').innerHTML = ''; $('#dbg-io').innerHTML = '';
+    $('#dbg-status').textContent = msg;
+  };
+  if ($('#dbg-mcu')) $('#dbg-mcu').onchange = () => {
+    dbgStopPoll(); dbgPause(); dbgResetView('MCU gewechselt – „Laden/Reset" klicken');
+  };
+  if ($('#dbg-src')) $('#dbg-src').onchange = () => {
+    dbgStopPoll(); dbgPause();
+    dbgResetView((dbgSrcMode() === 'c' ? 'C-Code' : 'Assembler') + ' gewählt – „Laden/Reset" klicken');
+  };
+  if ($('#dbg-mode')) $('#dbg-mode').onchange = () => {
+    dbgStopPoll();
+    dbg.mode = $('#dbg-mode').value;
+    const board = dbg.mode === 'board';
+    if ($('#dbg-devwrap')) $('#dbg-devwrap').style.display = board ? '' : 'none';
+    if ($('#dbg-hint')) $('#dbg-hint').textContent = board
+      ? 'Board-Modus: Programm per UART laden, echter Chip Schritt für Schritt. Breakpoints (Klick auf Zeilennummer) werden in die Hardware geladen – „Laufen" hält am Breakpoint an.'
+      : 'Klick auf eine Zeilennummer = Breakpoint. Taster unten umschaltbar.';
+    dbg.running = false; if (dbg.timer) { clearInterval(dbg.timer); dbg.timer = null; }
+    dbgResetView(board ? 'Board-Modus – „Laden/Reset" lädt das Programm auf den Chip' : 'Simulator – „Laden/Reset" klicken');
+  };
 }
+
+// ---------------------------------------------------------------- C-Compiler
+if ($('#cc-src')) {
+  $('#cc-src').value = Pcc.EXAMPLES[0].code;
+  const ccSel = $('#cc-example');
+  Pcc.EXAMPLES.forEach((ex) => {
+    const o = document.createElement('option');
+    o.value = ex.id; o.textContent = ex.name; ccSel.appendChild(o);
+  });
+  ccSel.onchange = () => {
+    const ex = Pcc.EXAMPLES.find((e) => e.id === ccSel.value);
+    if (ex) { $('#cc-src').value = ex.code; $('#cc-asm-out').value = ''; }
+  };
+  const ccBits = () => (Number($('#cc-target').value) === 16 ? 16 : 8);
+  const ccCompile = () => {
+    const r = Pcc.compile($('#cc-src').value, { bits: ccBits() });
+    const st = $('#cc-status');
+    if (r.ok) { $('#cc-asm-out').value = r.asm; st.textContent = `✓ übersetzt (${ccBits()}-Bit)`; return r.asm; }
+    st.textContent = '✗ ' + r.error; return null;
+  };
+  $('#btn-cc-compile').onclick = ccCompile;
+  $('#btn-cc-dbg').onclick = () => {
+    const asm = $('#cc-asm-out').value.trim() || ccCompile();
+    if (!asm) return;
+    if (ccBits() === 16) { $('#pic16-src').value = asm; if ($('#dbg-mcu')) $('#dbg-mcu').value = 'pic16'; }
+    else { $('#pic8-src').value = asm; if ($('#dbg-mcu')) $('#dbg-mcu').value = 'pic8'; }
+    showTab('pdbg'); dbgLoad();
+  };
+  $('#btn-cc-asm').onclick = () => {
+    const asm = $('#cc-asm-out').value.trim() || ccCompile();
+    if (!asm) return;
+    if (ccBits() === 16) { $('#pic16-src').value = asm; $('#pic16-hex').value = ''; showTab('mcu16'); }
+    else { $('#pic8-src').value = asm; $('#pic8-hex').value = ''; showTab('mcu'); }
+  };
+}
+
+// ---------------------------------------------------------------- MCU-Firmware (separat vom IDE-Projekt)
+function wireFirmware(mcu, srcId, hexId, verId, assembleFn) {
+  const saveBtn = $(`#btn-${mcu}-fw-save`), loadBtn = $(`#btn-${mcu}-fw-load`);
+  if (!saveBtn || !api.firmwareSave) return;
+  const status = (msg) => { const s = $(`#${mcu}-status`); if (s) s.textContent = msg; };
+  saveBtn.onclick = async () => {
+    const hex = $(hexId).value.trim() || assembleFn() || '';
+    const payload = { mcu, version: $(verId).value.trim() || '1.0.0', source: $(srcId).value, hex };
+    const r = await api.firmwareSave(payload);
+    if (r && r.ok) status(`✓ Firmware gespeichert: ${r.path}`);
+    else if (r && r.canceled) status('Speichern abgebrochen.');
+    else status('✗ ' + ((r && r.error) || 'Fehler beim Speichern'));
+  };
+  loadBtn.onclick = async () => {
+    const r = await api.firmwareLoad();
+    if (!r || r.canceled) return;
+    if (!r.ok) { status('✗ ' + (r.error || 'Fehler beim Laden')); return; }
+    const d = r.data || {};
+    if (d.mcu && d.mcu !== mcu) { status(`✗ Firmware ist für ${String(d.mcu).toUpperCase()}, dieser Tab ist ${mcu.toUpperCase()}.`); return; }
+    if (d.source != null) $(srcId).value = d.source;
+    if (d.hex != null) $(hexId).value = d.hex;
+    if (d.version != null) $(verId).value = d.version;
+    status(`✓ Firmware geladen (v${d.version || '?'}).`);
+  };
+}
+wireFirmware('pic8', '#pic8-src', '#pic8-hex', '#pic8-fwver', () => pic8Assemble());
+wireFirmware('pic16', '#pic16-src', '#pic16-hex', '#pic16-fwver', () => pic16Assemble());
 
 // ---------------------------------------------------------------- Programmer
 $('#btn-detect').onclick = async () => { showTab('console'); await api.detectBoard(); };
 $('#btn-open-build').onclick = () => { if (api.openBuildFolder) api.openBuildFolder(); };
 $('#btn-prog-sram').onclick = () => doFlash('sram');
 $('#btn-prog-rom').onclick = () => doFlash('flash');
+
+// ---------------------------------------------------------------- Linux
+if ($('#btn-linux-kernel')) {
+  const linuxRun = async (label, fn, okMsg) => {
+    showTab('console');
+    logLine(`\n──────── ${label} ────────\n`);
+    const r = await fn();
+    logLine(r && r.ok ? `\n✓ ${okMsg}\n` : `\n✗ Fehlgeschlagen: ${(r && r.error) || 'unbekannt'}\n`);
+  };
+  $('#btn-linux-kernel').onclick = () =>
+    linuxRun('Linux-Kernel bauen (Image)', () => api.linuxBuildKernel(), 'Kernel-Image gebaut.');
+  $('#btn-linux-bitstream').onclick = () =>
+    linuxRun('Linux-Bitstream bauen (sd_linux.fs)', () => api.linuxBuildBitstream(), 'sd_linux.fs gebaut.');
+  $('#btn-linux-flash-sram').onclick = () =>
+    linuxRun('Linux-Bitstream → SRAM', () => api.linuxFlash({ mode: 'sram' }), 'Board programmiert (SRAM).');
+  $('#btn-linux-flash-rom').onclick = () =>
+    linuxRun('Linux-Bitstream → SPI-Flash', () => api.linuxFlash({ mode: 'flash' }), 'Board programmiert (SPI-Flash).');
+  $('#btn-linux-deploy').onclick = () =>
+    linuxRun('Kartenfrei deployen (Image → Board)', () => api.linuxDeploy({ port: $('#linux-port').value }), 'Deploy fertig, Board bootet das neue Image.');
+}
 
 // ---------------------------------------------------------------- Seriell-Monitor
 const serialOut = $('#serial-out');
@@ -668,8 +1008,75 @@ $('#serial-connect').onclick = async () => {
   serialConnected = true;
   $('#serial-connect').textContent = 'Trennen';
 };
-api.onSerial((d) => { serialOut.textContent += d; serialOut.scrollTop = serialOut.scrollHeight; });
-api.onSerialEnd(() => { serialConnected = false; $('#serial-connect').textContent = 'Verbinden'; });
+const lxconOut = $('#lxcon-out');
+let lxconConnected = false;
+api.onSerial((d) => {
+  serialOut.textContent += d; serialOut.scrollTop = serialOut.scrollHeight;
+  if (lxconOut) { lxconOut.textContent += d; lxconOut.scrollTop = lxconOut.scrollHeight; }
+});
+api.onSerialEnd(() => {
+  serialConnected = false; $('#serial-connect').textContent = 'Verbinden';
+  lxconConnected = false; if ($('#lxcon-connect')) $('#lxcon-connect').textContent = 'Verbinden';
+});
+
+// ----------------------------------------------- Serielle Linux-Konsole (interaktiv + loslösbar)
+if ($('#lxcon-connect')) {
+  const lxSend = () => {
+    const tail = $('#lxcon-cr').checked ? '\r' : '';
+    api.serialSend($('#lxcon-in').value + tail);
+    $('#lxcon-in').value = '';
+  };
+  $('#lxcon-connect').onclick = async () => {
+    if (lxconConnected || serialConnected) { await api.stopSerial(); return; }
+    const device = $('#lxcon-port').value.trim();
+    if (!device) return;
+    const baud = Number($('#lxcon-baud').value) || 1000000;
+    await api.startSerial({ device, baud });
+    lxconConnected = true;
+    $('#lxcon-connect').textContent = 'Trennen';
+  };
+  $('#lxcon-clear').onclick = () => { if (lxconOut) lxconOut.textContent = ''; };
+  $('#lxcon-send').onclick = lxSend;
+  $('#lxcon-in').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); lxSend(); } });
+  $('#lxcon-detach').onclick = () => {
+    if (!api.detachConsole) return;
+    api.detachConsole({ port: $('#lxcon-port').value.trim(), baud: Number($('#lxcon-baud').value) || 1000000 });
+  };
+}
+
+// ----------------------------------------------- Emulator-Datenspeicher (seriell)
+let storageFile = null; // { path, name, size }
+const storageStatus = $('#storage-status');
+if ($('#storage-file')) {
+  $('#storage-file').onclick = async () => {
+    const r = await api.pickStorageFile();
+    if (!r || !r.ok) return;
+    storageFile = r;
+    $('#storage-filename').textContent = `${r.name} (${r.size} Byte)`;
+    $('#storage-filename').className = '';
+  };
+  const storageTarget = $('#storage-target');
+  storageTarget.onchange = () => {
+    $('#storage-namewrap').style.display = storageTarget.value === 'sd' ? '' : 'none';
+  };
+  $('#storage-send').onclick = async () => {
+    if (!storageFile) { storageStatus.textContent = 'Erst eine Datei wählen.'; return; }
+    const device = $('#serial-dev').value;
+    if (!device) { storageStatus.textContent = 'Keine serielle Schnittstelle gewählt.'; return; }
+    const baud = Number($('#serial-baud').value) || 115200;
+    const waitReady = $('#storage-wait').checked;
+    const mode = storageTarget.value;
+    const sdName = $('#storage-sdname').value;
+    // Monitor belegt den Port – vor dem Upload trennen.
+    if (serialConnected) { await api.stopSerial(); }
+    storageStatus.textContent = 'Sende …';
+    showTab('console');
+    const res = await api.storageUpload({ device, baud, filePath: storageFile.path, waitReady, mode, sdName });
+    storageStatus.textContent = res.ok
+      ? `✓ ${res.bytes} Byte ${mode === 'sd' ? 'auf SD-Karte' : 'übertragen'}.`
+      : `✗ ${res.error}`;
+  };
+}
 
 // ---------------------------------------------------------------- Toolchain-Status
 async function detectToolchain() {
@@ -801,21 +1208,30 @@ Pinout.renderPinout($('#pinout'));
 // ---------------------------------------------------------------- Canvas-Zoom & Schwenken
 const canvasWrap = $('#canvas-wrap');
 function updateZoomLabel() { $('#cz-label').textContent = Math.round(editor.getZoom() * 100) + ' %'; updateStatus(); saveUI(); }
-$('#cz-in').onclick = () => { editor.zoomBy(1.2); updateZoomLabel(); };
-$('#cz-out').onclick = () => { editor.zoomBy(1 / 1.2); updateZoomLabel(); };
+// Zoom um einen festen Punkt (px,py = Pixel relativ zum Canvas-Fenster): der
+// Punkt unter dem Cursor bleibt an Ort und Stelle (Zoommittelpunkt = Cursor).
+function zoomAtPoint(factor, px, py) {
+  const old = editor.getZoom();
+  const cx = canvasWrap.scrollLeft + px, cy = canvasWrap.scrollTop + py;
+  const nz = editor.zoomBy(factor);
+  const k = nz / old;
+  if (k !== 1) {
+    canvasWrap.scrollLeft = cx * k - px;
+    canvasWrap.scrollTop = cy * k - py;
+  }
+  updateZoomLabel();
+}
+function zoomAtCenter(factor) { zoomAtPoint(factor, canvasWrap.clientWidth / 2, canvasWrap.clientHeight / 2); }
+$('#cz-in').onclick = () => zoomAtCenter(1.2);
+$('#cz-out').onclick = () => zoomAtCenter(1 / 1.2);
 $('#cz-fit').onclick = () => { editor.setZoom(1); updateZoomLabel(); canvasWrap.scrollTo(0, 0); };
+// Mausrad über der Zeichenfläche zoomt auf den Mauszeiger.
+// Umschalt (Shift) + Mausrad bzw. die Scrollleisten/mittlere Maustaste zum Schwenken.
 canvasWrap.addEventListener('wheel', (e) => {
-  if (!e.ctrlKey) return;              // nur mit Strg zoomen, sonst normal scrollen
+  if (e.shiftKey) return;              // Shift+Rad = normal scrollen
   e.preventDefault();
   const rect = canvasWrap.getBoundingClientRect();
-  const px = e.clientX - rect.left, py = e.clientY - rect.top;
-  const cx = canvasWrap.scrollLeft + px, cy = canvasWrap.scrollTop + py;
-  const old = editor.getZoom();
-  const nz = editor.zoomBy(e.deltaY < 0 ? 1.1 : 1 / 1.1);
-  const k = nz / old;
-  canvasWrap.scrollLeft = cx * k - px;
-  canvasWrap.scrollTop = cy * k - py;
-  updateZoomLabel();
+  zoomAtPoint(e.deltaY < 0 ? 1.1 : 1 / 1.1, e.clientX - rect.left, e.clientY - rect.top);
 }, { passive: false });
 // Schwenken mit mittlerer Maustaste
 let panning = null;
@@ -839,3 +1255,8 @@ editor.setState(Project.exampleBlinky());
 loadUI();               // Dock-Höhe & Zoom aus letzter Sitzung wiederherstellen
 refreshSerial();
 detectToolchain();
+
+// IDE-Softwareversion in der Kopfzeile anzeigen
+if (api.appVersion) {
+  api.appVersion().then((v) => { const el = $('#app-version'); if (el && v) el.textContent = 'v' + v; }).catch(() => {});
+}

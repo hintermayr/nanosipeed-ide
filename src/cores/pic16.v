@@ -25,7 +25,7 @@
 // Benötigt program.hex, can_tx.v, can_rx.v, uart_rx.v, spi_master.v, i2c_master.v, pwm.v.
 `default_nettype none
 
-module pic16_top (
+module pic16_top #(parameter DIVISOR = 234) (   // 27 MHz / 234 ≈ 115200 Baud (UART)
     input  wire       clk27,
     output wire [5:0] led,
     input  wire [1:0] btn,
@@ -54,6 +54,13 @@ module pic16_top (
         BSF=8'h17, BCF=8'h18, BTFSS=8'h19, BTFSC=8'h1A, RLF=8'h1B, RRF=8'h1C,
         RETI=8'h1D;
     localparam [7:0] ISR_VECTOR = 8'd1;   // ISR liegt auf Adresse 1
+
+    // ---- Debug-Protokoll (2-Byte-Rahmen 0xB7,<cmd> über uartrx) ----
+    localparam [7:0] ATTN  = 8'hB7;
+    localparam [7:0] C_HALT=8'h01, C_RUN=8'h02, C_STEP=8'h03,
+                     C_DUMP=8'h04, C_LOAD=8'h05, C_RESET=8'h06,
+                     C_BPCLR=8'h07, C_BPSET=8'h08;   // Breakpoints löschen / setzen (+Adr-Byte)
+    localparam BPN = 8;          // Anzahl Hardware-Breakpoints
 
     localparam [7:0] GPIO_OUT=8'h10, GPIO_IN=8'h11, TMR=8'h12, UART_TX=8'h13,
         UART_ST=8'h14, UART_RX=8'h15, UART_RST=8'h16, INTCON=8'h17,
@@ -129,7 +136,45 @@ module pic16_top (
     reg  [8:0]  bwidx = 0;
     reg         bsync = 0, btn0_prev = 0;
     reg  [27:0] babort = 0;
+    reg         dbg_load = 1'b0;    // Puls aus Hauptblock -> Bootloader scharfschalten
     wire        cpu_rst = (bstate != BRUN);
+
+    // ---- Debug-Monitor-Zustand ----
+    reg        halted = 1'b0;       // 0 nach Flash: Programm läuft; LOAD/RESET -> anhalten
+    reg        step_pulse = 1'b0;
+    reg        dbg_esc = 1'b0;
+    reg        reset_req = 1'b0;
+    reg        dump_req = 1'b0;
+    reg  [5:0] didx = 0;
+    localparam [5:0] DUMP_LAST = 6'd36;
+    localparam T_IDLE=2'd0, T_START=2'd1, T_BUSY=2'd2, T_DRAIN=2'd3;
+    reg  [1:0] txst = T_IDLE;
+
+    // ---- Hardware-Breakpoints ----
+    reg  [7:0] bp_addr [0:BPN-1];       // Breakpoint-Adressen
+    reg [BPN-1:0] bp_en = 0;            // gültig-Bits
+    reg  [2:0] bp_wr = 0;               // Schreibindex fürs nächste C_BPSET
+    reg        dbg_bparg = 1'b0;        // nächstes Byte = Breakpoint-Adresse
+    reg        resumed = 1'b0;          // nach RUN ersten Befehl nicht sofort breaken
+    wire [BPN-1:0] bp_m;
+    genvar gi;
+    generate for (gi = 0; gi < BPN; gi = gi + 1)
+        assign bp_m[gi] = bp_en[gi] && (bp_addr[gi] == pc);
+    endgenerate
+    wire bp_hit  = |bp_m;
+    wire bp_fire = !cpu_rst && !halted && (state == 1'b0) && !resumed && bp_hit;
+
+    // CPU läuft, wenn nicht im Bootloader-Reset, kein Breakpoint zündet und (frei
+    // laufend ODER mitten im Befehl ODER Einzelschritt angefordert).
+    wire       run_en = !cpu_rst && !bp_fire && (!halted || (state != 1'b0) || step_pulse);
+    // Dump-Byte-Auswahl: W(hi,lo), PC, STATUS{halted,Cf,Zf}, SP, dmem[0..15] (je hi,lo) = 37 Byte
+    wire [4:0] dcell = (didx - 6'd5) >> 1;
+    wire [7:0] dbyte = (didx == 6'd0) ? W[15:8]
+                     : (didx == 6'd1) ? W[7:0]
+                     : (didx == 6'd2) ? pc
+                     : (didx == 6'd3) ? {5'b0, halted, Cf, Zf}
+                     : (didx == 6'd4) ? {5'b0, sp}
+                     : (didx[0])      ? dmem[dcell][15:8] : dmem[dcell][7:0];
 
     // LED5 leuchtet im Bootloader-Wartemodus, sonst zeigen die LEDs leds_r
     assign led = cpu_rst ? ~6'b100000 : ~leds_r;
@@ -173,13 +218,13 @@ module pic16_top (
     wire [15:0] rrf_res = {Cf, rmw[15:1]};
 
     // --- Peripherie-Module ---
-    uart_tx #(.DIVISOR(234)) u_uart (.clk(clk27), .start(uart_start), .data(uart_byte), .tx(uart), .busy(uart_busy));
+    uart_tx #(.DIVISOR(DIVISOR)) u_uart (.clk(clk27), .start(uart_start), .data(uart_byte), .tx(uart), .busy(uart_busy));
     can_tx  #(.DIV(54))      u_can  (.clk(clk27), .rst(1'b0), .start(can_start), .id(can_id),
                                      .dlc(can_dlc), .data(can_data), .can(can), .busy(can_busy), .done(), .bitstb());
     can_rx  #(.DIV(54))      u_canr (.clk(clk27), .rst(1'b0), .canrx(canrx), .rid(rx_id),
                                      .rdlc(rx_dlc), .rdata(rx_data), .valid(rx_valid),
                                      .crcok(rx_crcok_w), .busy(rx_busy));
-    uart_rx #(.DIVISOR(234)) u_urx  (.clk(clk27), .rx(uartrx), .data(uart_rx_w), .ready(uart_ready_w));
+    uart_rx #(.DIVISOR(DIVISOR)) u_urx  (.clk(clk27), .rx(uartrx), .data(uart_rx_w), .ready(uart_ready_w));
     spi_master #(.DIV(8))    u_spi  (.clk(clk27), .start(spi_start), .tx(spi_byte), .rx(spi_rx_w),
                                      .busy(spi_busy), .sck(sck), .mosi(mosi), .miso(miso));
     i2c_master #(.DIV(68))   u_i2c  (.clk(clk27), .start_wr(i2c_start_wr), .start_rd(i2c_start_rd),
@@ -227,29 +272,42 @@ module pic16_top (
     endtask
 
     always @(posedge clk27) begin
-        tmr_cnt    <= tmr_cnt + 24'd1;
         uart_start <= 1'b0;
         can_start  <= 1'b0;
         spi_start  <= 1'b0;
         i2c_start_wr <= 1'b0;
         i2c_start_rd <= 1'b0;
         sd_init <= 1'b0; sd_read <= 1'b0; sd_write <= 1'b0; sd_we <= 1'b0;
-        // Timer-Interrupt-Vorteiler
-        irqc <= irqc + 24'd1;
-        if (irq_tick) begin irqc <= 24'd0; t0if <= 1'b1; end
+        step_pulse <= 1'b0;
+        dbg_load   <= 1'b0;
+        // Timer + Interrupt-Vorteiler halten mit der CPU an
+        if (run_en) begin
+            tmr_cnt <= tmr_cnt + 24'd1;
+            irqc <= irqc + 24'd1;
+            if (irq_tick) begin irqc <= 24'd0; t0if <= 1'b1; end
+        end
         if (cpu_rst) begin
             // CPU zurücksetzen, solange der Bootloader aktiv ist
             pc <= 8'd0; state <= 1'b0; sp <= 3'd0; W <= 16'd0; Zf <= 1'b0; Cf <= 1'b0;
             leds_r <= 6'd0; gie <= 1'b0; t0ie <= 1'b0; t0if <= 1'b0;
             irq_per <= 16'd0; pwm_duty <= 8'd0; uart_rnew <= 1'b0; rx_newframe <= 1'b0;
+            resumed <= 1'b0;
         end else begin
+        // --- Breakpoint erreicht: CPU anhalten (PC steht auf dem BP-Befehl) ---
+        if (bp_fire) halted <= 1'b1;
+        if (reset_req) begin
+            reset_req <= 1'b0;
+            pc <= 8'd0; state <= 1'b0; sp <= 3'd0; W <= 16'd0; Zf <= 1'b0; Cf <= 1'b0;
+            gie <= 1'b0; t0ie <= 1'b0; t0if <= 1'b0; resumed <= 1'b0;
+        end else if (run_en) begin
         case (state)
         1'b0:
             if (gie && t0ie && t0if) begin
                 // Interrupt annehmen: Rücksprung sichern, zum ISR-Vektor, GIE aus
                 stackmem[sp] <= pc; sp <= sp + 3'd1; pc <= ISR_VECTOR; gie <= 1'b0;
+                resumed <= 1'b0;
             end else begin
-                ir <= pmem[pc]; state <= 1'b1;
+                ir <= pmem[pc]; state <= 1'b1; resumed <= 1'b0;
             end
         1'b1: begin
             state <= 1'b0;
@@ -288,10 +346,48 @@ module pic16_top (
             endcase
         end
         endcase
+        end   // if (run_en)
+
         // Empfangenes Frame übernehmen (hat Vorrang vor dem Löschen durch die CPU)
         if (rx_valid) begin rx_newframe <= 1'b1; rx_crcok <= rx_crcok_w; end
-        // Empfangenes UART-Byte übernehmen (nur im Lauf; im Boot liest der Loader)
-        if (uart_ready_w) begin uart_rbyte <= uart_rx_w; uart_rnew <= 1'b1; end
+
+        // --- Debug-Befehle (2-Byte-Rahmen 0xB7,cmd) bzw. Programm-UART-Empfang ---
+        if (uart_ready_w) begin
+            if (dbg_esc) begin
+                dbg_esc <= 1'b0;
+                case (uart_rx_w)
+                    C_HALT:  halted <= 1'b1;
+                    C_RUN:   begin halted <= 1'b0; resumed <= 1'b1; end
+                    C_STEP:  if (halted) step_pulse <= 1'b1;
+                    C_DUMP:  dump_req <= 1'b1;
+                    C_LOAD:  begin dbg_load <= 1'b1; halted <= 1'b1; end
+                    C_RESET: begin reset_req <= 1'b1; halted <= 1'b1; end
+                    C_BPCLR: begin bp_en <= {BPN{1'b0}}; bp_wr <= 3'd0; end
+                    C_BPSET: dbg_bparg <= 1'b1;   // nächstes Byte = Adresse
+                    default: ;
+                endcase
+            end else if (dbg_bparg) begin
+                dbg_bparg <= 1'b0;
+                bp_addr[bp_wr] <= uart_rx_w;
+                bp_en[bp_wr]   <= 1'b1;
+                bp_wr <= bp_wr + 3'd1;
+            end else if (uart_rx_w == ATTN) begin
+                dbg_esc <= 1'b1;
+            end else begin
+                uart_rbyte <= uart_rx_w; uart_rnew <= 1'b1;   // Programm-UART-Empfang
+            end
+        end
+
+        // --- Dump-Sender: 37 Byte nacheinander über uart_tx ---
+        case (txst)
+        T_IDLE:  if (dump_req) begin dump_req <= 1'b0; didx <= 6'd0; txst <= T_START; end
+        T_START: begin uart_byte <= dbyte; uart_start <= 1'b1; txst <= T_BUSY; end
+        T_BUSY:  if (uart_busy) txst <= T_DRAIN;
+        T_DRAIN: if (!uart_busy) begin
+                     if (didx == DUMP_LAST) txst <= T_IDLE;
+                     else begin didx <= didx + 6'd1; txst <= T_START; end
+                 end
+        endcase
         end
     end
 
@@ -300,7 +396,7 @@ module pic16_top (
         case (bstate)
         BRUN: begin
             bsync <= 1'b0; babort <= 28'd0;
-            if (btn_lvl[0] && !btn0_prev) bstate <= BWAIT;   // Taster0 -> Bootloader
+            if ((btn_lvl[0] && !btn0_prev) || dbg_load) bstate <= BWAIT;   // Taster0/Debug-LOAD
         end
         BWAIT: begin
             babort <= babort + 28'd1;

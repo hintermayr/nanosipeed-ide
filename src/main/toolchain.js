@@ -260,6 +260,28 @@ async function analyze({ dir, files, extra = [], top = 'top', cst, toolchainPath
 }
 
 /**
+ * Führt ein Shell-Skript (bash) im angegebenen Arbeitsverzeichnis aus und streamt
+ * die Ausgabe live ins Log. Für den Linux-Baukasten (build-kernel.sh,
+ * build_sd_linux.sh, deploy.sh). Setzt TC = Verzeichnis mit yosys/openFPGALoader
+ * aus dem konfigurierten Toolchain-Pfad, damit die Skripte ihre Werkzeuge finden
+ * (sie nutzen intern $TC/yosys usw.; ohne Angabe greift ihr Default ~/oss-cad-suite/bin).
+ */
+async function runScript({ script, args = [], cwd, toolchainPath }, log) {
+  if (!fs.existsSync(script)) {
+    throw new Error(`Skript nicht gefunden: ${script}`);
+  }
+  const env = buildEnv(toolchainPath);
+  if (toolchainPath) {
+    env.TC = fs.existsSync(path.join(toolchainPath, 'bin', 'yosys'))
+      ? path.join(toolchainPath, 'bin')
+      : toolchainPath;
+  }
+  const code = await run('bash', [script, ...args], { cwd, env }, log);
+  if (code !== 0) throw new Error(`${path.basename(script)} endete mit Code ${code}`);
+  return true;
+}
+
+/**
  * Flash with openFPGALoader. mode 'sram' = volatile (bis zum Ausschalten),
  * mode 'flash' = dauerhaft im SPI-Flash.
  */
@@ -334,7 +356,8 @@ async function buildFirmware({ dir, cSource, startS, linker, toolchainPath }, lo
   let code = await run(
     gcc,
     ['-march=rv32i', '-mabi=ilp32', '-Os', '-ffreestanding', '-nostdlib',
-     '-nostartfiles', '-Wl,-T,sections.ld', '-o', 'firmware.elf', 'start.S', 'firmware.c'],
+     '-nostartfiles', '-ffunction-sections', '-fdata-sections', '-Wl,--gc-sections',
+     '-Wl,-T,sections.ld', '-o', 'firmware.elf', 'start.S', 'firmware.c'],
     opts, log
   );
   if (code !== 0) throw new Error(`gcc endete mit Code ${code}`);
@@ -406,11 +429,15 @@ function listSerial() {
 function startSerial({ device, baud }, onData, onEnd) {
   stopSerial();
   baud = baud || 115200;
-  // stty konfiguriert die Schnittstelle, cat liest den Datenstrom.
-  serialChild = spawn('bash', [
-    '-c',
-    `stty -F ${device} ${baud} raw -echo && exec cat ${device}`,
-  ]);
+  // stty konfiguriert die Schnittstelle. Ein cat liest das Gerät (RX -> stdout),
+  // ein zweiter cat schreibt stdin (TX -> Gerät) – so wird die Konsole interaktiv.
+  // detached:true legt eine eigene Prozessgruppe an (sauberes Beenden beider cats).
+  serialChild = spawn('bash', ['-c',
+    `stty -F ${device} ${baud} raw -echo -ixon -ixoff\n` +
+    `cat ${device} & RXPID=$!\n` +
+    `cat > ${device}\n` +
+    `kill $RXPID 2>/dev/null`,
+  ], { detached: true });
   serialChild.stdout.on('data', (d) => onData(d.toString()));
   serialChild.stderr.on('data', (d) => onData(d.toString()));
   serialChild.on('close', () => { serialChild = null; onEnd && onEnd(); });
@@ -418,9 +445,18 @@ function startSerial({ device, baud }, onData, onEnd) {
   return true;
 }
 
+// Bytes/Text an das offene serielle Gerät senden (interaktive Konsole).
+function writeSerial(data) {
+  if (serialChild && serialChild.stdin && serialChild.stdin.writable) {
+    try { serialChild.stdin.write(data); return true; } catch (_) {}
+  }
+  return false;
+}
+
 function stopSerial() {
   if (serialChild) {
-    try { serialChild.kill('SIGTERM'); } catch (_) {}
+    try { process.kill(-serialChild.pid, 'SIGTERM'); }
+    catch (_) { try { serialChild.kill('SIGTERM'); } catch (__) {} }
     serialChild = null;
   }
 }
@@ -428,24 +464,30 @@ function stopSerial() {
 // ---- UART-Bootloader: Programm hochladen ------------------------------------
 // Erwartet programHex (256 Wörter à 8 Hex-Ziffern). Sendet 0xA5,0x5A + 1024 Byte
 // (je Wort 4 Byte, MSB zuerst) über die serielle Schnittstelle an den Bootloader.
-function buildUploadBuffer(programHex) {
+// bytesPerWord: PIC16 = 4 (32-bit-Wörter), PIC8 = 2 (16-bit-Wörter). MSB zuerst.
+// arm: stellt dem Datenstrom den Debug-Befehl 0xB7,0x05 (LOAD) voran, der den
+//      Bootloader ohne Taster0 scharfschaltet und die CPU danach anhält.
+function buildUploadBuffer(programHex, bytesPerWord = 4, arm = false) {
   const words = String(programHex || '')
     .split(/\s+/)
     .filter(Boolean)
     .map((w) => parseInt(w, 16) >>> 0);
-  const bytes = [0xa5, 0x5a];
+  const bytes = [];
+  if (arm) bytes.push(0xb7, 0x05);
+  bytes.push(0xa5, 0x5a);
   for (let i = 0; i < 256; i++) {
     const w = i < words.length ? words[i] : 0;
-    bytes.push((w >>> 24) & 0xff, (w >>> 16) & 0xff, (w >>> 8) & 0xff, w & 0xff);
+    for (let b = bytesPerWord - 1; b >= 0; b--) bytes.push((w >>> (b * 8)) & 0xff);
   }
   return Buffer.from(bytes);
 }
 
-function uploadProgram({ device, programHex }, log) {
+function uploadProgram({ device, programHex, mcu, arm }, log) {
   return new Promise((resolve, reject) => {
     if (!device) return reject(new Error('Keine serielle Schnittstelle gewählt.'));
-    const buf = buildUploadBuffer(programHex);
-    log && log(`Upload: ${buf.length} Byte an ${device} (115200 Baud)\n`);
+    const bpw = mcu === 'pic8' ? 2 : 4;
+    const buf = buildUploadBuffer(programHex, bpw, !!arm);
+    log && log(`Upload: ${buf.length} Byte an ${device} (115200 Baud, ${mcu || 'pic16'})\n`);
     // stty konfiguriert 8N1 roh ohne Flusskontrolle; cat schreibt den Datenstrom.
     const child = spawn('bash', [
       '-c',
@@ -463,8 +505,166 @@ function uploadProgram({ device, programHex }, log) {
   });
 }
 
+// ---- On-Chip-Debug: 2-Byte-Befehl 0xB7,<cmd> senden, optional Antwort lesen -----
+// cmd: Byte (0x01 HALT .. 0x06 RESET). readLen: erwartete Antwortbytes (DUMP=20/37).
+// Öffnet den Port roh, liest den Rückkanal als Buffer und gibt die Bytes als Array
+// zurück. Pro Aufruf eine kurze Verbindung – der Chip hält seinen Zustand selbst.
+function mcuDebug({ device, cmd, arg = null, readLen = 0, timeoutMs = 1500 }) {
+  return new Promise((resolve, reject) => {
+    if (!device) return reject(new Error('Keine serielle Schnittstelle gewählt.'));
+    const chunks = [];
+    let done = false;
+    const finish = (err) => {
+      if (done) return; done = true;
+      // Ganze Prozessgruppe beenden (Bash + Hintergrund-cat), sonst bleibt der
+      // cat als verwaister Leser auf dem Port liegen und stiehlt künftige Antworten.
+      try { process.kill(-child.pid, 'SIGTERM'); }
+      catch (e) { try { child.kill('SIGTERM'); } catch (__) { /* egal */ } }
+      if (err) reject(err);
+      else resolve(Array.from(Buffer.concat(chunks)).slice(0, readLen || undefined));
+    };
+    // Leser zuerst starten, dann Befehl schreiben, damit keine Antwortbytes verloren gehen.
+    // trap sichert das Aufräumen des cat auch bei SIGTERM der Gruppe ab.
+    const script =
+      `trap 'kill $RXPID 2>/dev/null' EXIT TERM INT\n` +
+      `stty -F ${device} 115200 cs8 -cstopb -parenb -crtscts raw -echo -ixon -ixoff\n` +
+      `cat ${device} & RXPID=$!\n` +
+      `printf '\\xB7\\x${cmd.toString(16).padStart(2, '0')}` +
+        (arg != null ? `\\x${(arg & 0xff).toString(16).padStart(2, '0')}` : '') +
+        `' > ${device}\n` +
+      `sleep ${Math.max(0.1, timeoutMs / 1000)}\n` +
+      `kill $RXPID 2>/dev/null`;
+    // detached:true -> eigene Prozessgruppe, damit process.kill(-pid) beide cats trifft.
+    const child = spawn('bash', ['-c', script], { detached: true });
+    child.stdout.on('data', (d) => {
+      chunks.push(d);
+      if (readLen && Buffer.concat(chunks).length >= readLen) finish(null);
+    });
+    child.on('error', (e) => finish(e));
+    child.on('close', () => finish(null));
+    setTimeout(() => finish(null), timeoutMs + 500);
+  });
+}
+
+// ---- Serieller Datenspeicher-Upload (Emulator-RAM ODER SD-Karte) -----------
+// Beide Protokolle starten mit dem Bereit-Byte 0x06 vom Board. Danach sendet
+// der Host je nach Ziel:
+//   mode 'emu' (STORAGE_SER_C): 0x7E + 2-Byte-Länge(LE) + Daten. Keine Antwort.
+//   mode 'sd'  (fwSer2Sd):      0x7E + 1-Byte-Namenslänge + Name(8.3) +
+//                               4-Byte-Länge(LE) + Daten. Antwort: 0x06 ok / 0x15 Fehler.
+// Liest die Datei im Hauptprozess, wartet (optional) auf 0x06 und schreibt den
+// Rahmen. Hält den laufenden Monitor nicht selbst an – der Renderer trennt ihn.
+function storageUpload({ device, baud, filePath, data, waitReady, timeoutMs, mode, sdName }, log) {
+  return new Promise((resolve, reject) => {
+    if (!device) return reject(new Error('Keine serielle Schnittstelle gewählt.'));
+    baud = baud || 115200;
+    mode = mode === 'sd' ? 'sd' : 'emu';
+    let payload;
+    try {
+      payload = filePath ? fs.readFileSync(filePath)
+                         : Buffer.from(data || []);
+    } catch (e) {
+      return reject(new Error('Datei konnte nicht gelesen werden: ' + e.message));
+    }
+    if (payload.length === 0) return reject(new Error('Datei ist leer.'));
+
+    let header, maxBytes;
+    if (mode === 'sd') {
+      maxBytes = 16 * 1024;                        // MAXF in fwSer2Sd
+      let name = String(sdName || 'DATEI.BIN').trim().toUpperCase();
+      if (!/^[A-Z0-9_.\-]{1,12}$/.test(name)) {
+        return reject(new Error(`Ungültiger SD-Dateiname „${name}" (nur 8.3, z. B. PROG.BIN).`));
+      }
+      if (payload.length > maxBytes) {
+        return reject(new Error(`Datei zu groß für SD-Übertragung (${payload.length} Byte, max. ${maxBytes}). RAM der Firmware erhöhen.`));
+      }
+      const nameBuf = Buffer.from(name, 'ascii');
+      const len = payload.length;
+      header = Buffer.concat([
+        Buffer.from([0x7e, nameBuf.length]),
+        nameBuf,
+        Buffer.from([len & 0xff, (len >> 8) & 0xff, (len >> 16) & 0xff, (len >> 24) & 0xff]),
+      ]);
+      log && log(`SD-Upload: ${name}, ${len} Byte an ${device} (${baud} Baud)\n`);
+    } else {
+      maxBytes = 0xffff;
+      if (payload.length > maxBytes) {
+        return reject(new Error(`Datei zu groß (${payload.length} Byte, max. 65535).`));
+      }
+      const len = payload.length;
+      header = Buffer.from([0x7e, len & 0xff, (len >> 8) & 0xff]);
+      log && log(`Emulator-Speicher: ${len} Byte an ${device} (${baud} Baud)\n`);
+    }
+    const len = payload.length;
+    const frame = Buffer.concat([header, payload]);
+
+    // 8N1 roh, keine Flusskontrolle.
+    const stty = spawn('bash', ['-c',
+      `stty -F ${device} ${baud} cs8 -cstopb -parenb -crtscts raw -echo -ixon -ixoff`]);
+    let sttyErr = '';
+    stty.stderr.on('data', (d) => { sttyErr += d.toString(); });
+    stty.on('error', (e) => reject(e));
+    stty.on('close', (code) => {
+      if (code !== 0) return reject(new Error(sttyErr.trim() || 'stty fehlgeschlagen.'));
+
+      const rs = fs.createReadStream(device);
+      let done = false;
+      let sent = false;        // Rahmen schon gesendet? (Status-Phase)
+      const fail = (msg) => { if (done) return; done = true; try { rs.destroy(); } catch (_) {} reject(msg instanceof Error ? msg : new Error(msg)); };
+      const ok = () => { if (done) return; done = true; try { rs.destroy(); } catch (_) {} resolve({ ok: true, bytes: len }); };
+
+      const sendFrame = () => {
+        const ws = fs.createWriteStream(device);
+        ws.on('error', (e) => fail(e));
+        ws.write(frame, (err) => {
+          if (err) return fail(err);
+          sent = true;
+          log && log(`Rahmen gesendet (${frame.length} Byte).\n`);
+          ws.end();
+          if (mode === 'sd') {
+            // Auf Status-Byte des Boards warten (0x06 ok / 0x15 Fehler).
+            log && log('Warte auf Bestätigung der SD-Karte …\n');
+            setTimeout(() => fail('Timeout: keine Bestätigung der SD-Karte. Läuft die Firmware „Seriell → SD"?'),
+                       timeoutMs || 20000);
+          } else {
+            setTimeout(() => {
+              log && log('Übertragung abgeschlossen.\n');
+              ok();
+            }, 400);
+          }
+        });
+      };
+
+      rs.on('error', (e) => fail(e));
+      rs.on('data', (chunk) => {
+        if (done) return;
+        if (!sent) {
+          // Phase 1: auf Bereit-Byte 0x06 warten.
+          if (chunk.includes(0x06)) {
+            log && log('Bereit-Byte 0x06 empfangen – sende Rahmen.\n');
+            sendFrame();
+          }
+        } else if (mode === 'sd') {
+          // Phase 2: Status-Byte.
+          if (chunk.includes(0x06)) { log && log('SD-Karte: OK (0x06).\n'); ok(); }
+          else if (chunk.includes(0x15)) { fail('SD-Karte meldet Fehler (0x15) beim Schreiben.'); }
+        }
+      });
+
+      if (!waitReady) {
+        log && log('Sende sofort (ohne auf Bereit-Byte zu warten).\n');
+        setTimeout(() => { if (!sent && !done) sendFrame(); }, 150);
+        return;
+      }
+      log && log('Warte auf Bereit-Byte 0x06 vom Board …\n');
+      setTimeout(() => { if (!sent) fail('Timeout: kein Bereit-Byte (0x06) empfangen. Firmware/Emulator neu starten und erneut senden.'); },
+                 timeoutMs || 15000);
+    });
+  });
+}
+
 module.exports = {
-  detect, detectRiscv, build, buildFirmware, flash, simulate, simulateFiles, detectBoard,
-  listSerial, startSerial, stopSerial, uploadProgram, analyze,
+  detect, detectRiscv, build, buildFirmware, flash, runScript, simulate, simulateFiles, detectBoard,
+  listSerial, startSerial, stopSerial, writeSerial, uploadProgram, mcuDebug, storageUpload, analyze,
   DEVICE, FAMILY, BOARD, TOOLS, SIM_TOOLS,
 };

@@ -89,14 +89,22 @@ aside h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .5px; col
 
 /* Dock-Resizer (Splitter) */
 #dock-resizer {
-  flex: 0 0 7px; height: 7px; cursor: ns-resize; background: #1b212c;
+  flex: 0 0 11px; height: 11px; cursor: ns-resize; background: #1b212c;
   border-top: 1px solid #262e3b; border-bottom: 1px solid #262e3b;
+  position: relative; z-index: 5; touch-action: none; user-select: none;
 }
-#dock-resizer:hover, #dock-resizer.active { background: #2d6cdf; }
+/* sichtbarer Griff in der Mitte */
+#dock-resizer::after {
+  content: ""; position: absolute; left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+  width: 46px; height: 3px; border-radius: 2px; background: #3a475a;
+}
+#dock-resizer:hover, #dock-resizer.active { background: #233046; }
+#dock-resizer:hover::after, #dock-resizer.active::after { background: #2d6cdf; }
 
 /* Dock */
 #dock { height: 300px; flex: 0 0 auto; display: flex; flex-direction: column; background: #141922; min-height: 0; }
-.tabs { display: flex; gap: 2px; background: #1b212c; border-bottom: 1px solid #262e3b; flex: 0 0 auto; }
+.tabs { display: flex; flex-wrap: wrap; gap: 2px; background: #1b212c; border-bottom: 1px solid #262e3b; flex: 0 0 auto; }
 .tabs button { border: none; background: transparent; border-radius: 0; color: #9aa6b7; padding: 8px 14px; }
 .tabs button.active { color: #fff; background: #141922; border-bottom: 2px solid #2d6cdf; }
 .tab-body { flex: 1; min-height: 0; position: relative; }
@@ -210,6 +218,12 @@ body.wavewin { height: 100vh; display: flex; flex-direction: column; padding: 10
 
 /* RISC-V / MCU */
 #riscv-split, #pic8-split, #pic16-split { display: flex; gap: 10px; height: calc(100% - 92px); }
+#cc-split { display: flex; gap: 10px; height: calc(100% - 118px); }
+.serial-console {
+  height: 300px; overflow: auto; background: #0f141c; padding: 8px; border-radius: 6px;
+  color: #9fd0e8; font-family: "JetBrains Mono", Consolas, monospace; font-size: 12px;
+  white-space: pre-wrap; word-break: break-all; margin: 6px 0;
+}
 .rv-col { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .collabel { font-size: 11px; color: #8b97a8; margin-bottom: 4px; }
 .rv-col textarea {
