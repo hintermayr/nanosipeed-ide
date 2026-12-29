@@ -17,6 +17,7 @@ Die Register-Offsets sind Byte-Adressen (= Wortadresse aus [T4](T4-npu-hardware.
 #define NPU_CTRL      0x00u   // W: bit0 = start
 #define NPU_STATUS    0x04u   // R: bit0 busy, bit1 done
 #define NPU_NCHUNK    0x08u   // RW: Vektorlänge = NCHUNK*4
+#define NPU_IRQACK    0x18u   // W: löscht done/irq
 #define NPU_RESULT_RQ 0x1Cu   // R: INT8 aus TFLite-Requant
 #define NPU_M0   0x20u  #define NPU_BIAS 0x24u
 #define NPU_OUT_ZP 0x28u  #define NPU_RQSHIFT 0x2Cu

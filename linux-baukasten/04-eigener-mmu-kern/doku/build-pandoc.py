@@ -25,22 +25,24 @@ CHROMES = ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/snap/bin
 META = {
     "de": {
         "author": "Martin Hintermayr (Mammut)",
-        "email": "mammut@mnet-online.de",
+        "email": "mammut@mnet-mail.de",
         "toc_title": "Inhaltsverzeichnis",
         "vol": {
             1: ("Vom Transistor zur CPU", "Ein FPGA-Prozessor von Grund auf", "Band1-Vom-Transistor-zur-CPU-pandoc.pdf"),
             2: ("Linux fuer den FPGA-Prozessor", "Ein Betriebssystem fuer den eigenen Kern", "Band2-Linux-fuer-den-FPGA-Prozessor-pandoc.pdf"),
             3: ("Die Schnittstellen", "Peripherie, Netzwerk und Krypto", "Band3-Die-Schnittstellen-pandoc.pdf"),
+            4: ("TensorFlow Lite mit Mammut", "Jetzt baue ich eine NPU zu meinem Linux-Prozessor", "Band4-TensorFlowLite-mit-Mammut-pandoc.pdf"),
         },
     },
     "en": {
         "author": "Martin Hintermayr (Mammut)",
-        "email": "mammut@mnet-online.de",
+        "email": "mammut@mnet-mail.de",
         "toc_title": "Contents",
         "vol": {
             1: ("From Transistor to CPU", "Building an FPGA processor from the ground up", "Volume1-From-Transistor-to-CPU-pandoc.pdf"),
             2: ("Linux for the FPGA Processor", "An operating system for your own core", "Volume2-Linux-for-the-FPGA-Processor-pandoc.pdf"),
             3: ("The Interfaces", "Peripherals, networking and crypto", "Volume3-The-Interfaces-pandoc.pdf"),
+            4: ("TensorFlow Lite with Mammut", "Now I build an NPU for my Linux processor", "Volume4-TensorFlow-Lite-with-Mammut-pandoc.pdf"),
         },
     },
 }

@@ -175,7 +175,7 @@ def chapter_title(name):
 
 AUTHOR_NAME = "Martin Hintermayr"
 AUTHOR_ALIAS = "Mammut"
-AUTHOR_MAIL = "mammut@mnet-online.de"
+AUTHOR_MAIL = "mammut@mnet-mail.de"
 COPYRIGHT_YEAR = "2026"
 ACCENT = {1: "#1a3a6b", 2: "#0f6b4f", 3: "#6b2d6b", 4: "#0d8b8b"}  # Band 4: tuerkis
 
