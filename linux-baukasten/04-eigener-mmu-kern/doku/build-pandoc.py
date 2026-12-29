@@ -61,6 +61,11 @@ LATEX_HEADER = r"""
 \makeatletter
 \renewcommand\chapter{\clearpage\global\@topnum\z@\@afterindentfalse\secdef\@chapter\@schapter}
 \makeatother
+% Mammut-Titelbild (wie in den deutschen build-pdf.py-Ausgaben): Foto + Schriftzug ueber dem Titel
+\usepackage{graphicx}
+\usepackage{titling}
+\pretitle{\begin{center}\includegraphics[width=0.52\textwidth]{mammut_bw.png}\\[0.4em]{\Huge\bfseries Mammut}\\[1.6em]\LARGE\bfseries}
+\posttitle{\par\end{center}\vskip 1em}
 """
 
 def chrome_path():
