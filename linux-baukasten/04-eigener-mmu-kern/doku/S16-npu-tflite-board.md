@@ -51,7 +51,7 @@ ehrlich eingehen müssen.
 
 ## S16.2 – Was im NPU steckt (Datenpfad)
 
-Innen besteht der NPU aus drei Teilen: einem **Registerfile** (die MMIO-Sicht), zwei
+Innen besteht der NPU aus vier Teilen: einem **Registerfile** (die MMIO-Sicht), zwei
 kleinen **Scratchpads** für Aktivierungen `A` und Gewichte `W`, der **MAC-Einheit** auf
 den DSP-Blöcken und der **Requantisierungs-Einheit**, die den breiten INT32-Akkumulator
 TFLite-korrekt zurück auf INT8 bringt.
@@ -317,7 +317,7 @@ Die IDE **NPU Studio** (`kern_mit_neuraler_CPU/npu_studio/`) schickt genau diese
 aus ihrem „NPU-Info"-Tab und spiegelt die `[NPU]`-Antworten live – so wird aus „der NPU
 ist im Bitstream" ein sichtbares „der NPU rechnet".
 
-## S16.5 – Zwei ehrliche Haken
+## S16.6 – Zwei ehrliche Haken
 
 **(a) Geschwindigkeit: der NPU ist nicht der Flaschenhals.** Ein Profiling-Zähler am
 voll-CNN zeigt: die NPU-MMIO-Transaktionen sind nur ~12–20 % der Takte, das Pollen
