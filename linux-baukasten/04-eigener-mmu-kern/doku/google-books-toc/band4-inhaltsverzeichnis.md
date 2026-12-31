@@ -71,7 +71,7 @@ Quelltext / Code: https://github.com/hintermayr/nanosipeed-ide
 ---
 
 ## English — Volume 4: TensorFlow Lite with Mammut
-*Now I Build an NPU for My Linux Processor*
+*Now I build an NPU for my Linux processor*
 
 Source code: https://github.com/hintermayr/nanosipeed-ide
 
@@ -133,6 +133,3 @@ Source code: https://github.com/hintermayr/nanosipeed-ide
 - KT46 – MicroPython Talks to the NPU
 - KT44 – The Whole Volume in One Picture
 - W1 – Workshop: From the Neuron to the NPU (with Exercises and Solutions)
-
-> Note: 56 of these English chapter titles are translations provided for the
-> store listing; the corresponding chapters are not yet published in English.

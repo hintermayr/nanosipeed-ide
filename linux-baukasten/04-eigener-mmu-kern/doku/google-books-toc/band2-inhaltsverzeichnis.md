@@ -48,8 +48,8 @@ Quelltext / Code: https://github.com/hintermayr/nanosipeed-ide
 
 ---
 
-## English — Volume 2: I Build a Linux Operating System for My FPGA Processor
-*From Simulation to Kernel*
+## English — Volume 2: Linux for the FPGA Processor
+*An operating system for your own core*
 
 Source code: https://github.com/hintermayr/nanosipeed-ide
 

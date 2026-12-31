@@ -46,11 +46,11 @@ For everyone who doesn't just want to use, but to understand and build it themse
 curiosity, a little programming experience, and a love of following things through.
 
 **The four volumes:**
-- **Volume 1 – I Build a RISC-V Processor with an FPGA:** from the transistor to your own CPU
+- **Volume 1 – From Transistor to CPU:** from the transistor to your own CPU
   (RV32IMA, MMU, SDRAM), from simulator to board.
-- **Volume 2 – I Build a Linux Operating System for My FPGA Processor:** from bare-metal firmware
+- **Volume 2 – Linux for the FPGA Processor:** from bare-metal firmware
   to booting Linux with its own shell, drivers and filesystem.
-- **Volume 3 – I Build the Interfaces for My Processor and Linux:** CAN, SPI/I2C/I2S, graphics,
+- **Volume 3 – The Interfaces:** CAN, SPI/I2C/I2S, graphics,
   Ethernet, EtherCAT, crypto (SHA-256/AES) and a pipelined core.
 - **Volume 4 – TensorFlow Lite with Mammut:** an INT8 NPU accelerator that runs real
   TensorFlow-Lite models bit-exactly — including its own IDE.

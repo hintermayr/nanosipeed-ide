@@ -79,8 +79,8 @@ Quelltext / Code: https://github.com/hintermayr/nanosipeed-ide
 
 ---
 
-## English — Volume 1: I Build a RISC-V Processor with an FPGA
-*A Workshop*
+## English — Volume 1: From Transistor to CPU
+*Building an FPGA processor from the ground up*
 
 Source code: https://github.com/hintermayr/nanosipeed-ide
 

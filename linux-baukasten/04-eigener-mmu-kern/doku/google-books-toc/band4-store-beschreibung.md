@@ -31,7 +31,7 @@ und Lösungen.
 ---
 
 ## English — Volume 4: TensorFlow Lite with Mammut
-*Now I Build an NPU for My Linux Processor*
+*Now I build an NPU for my Linux processor*
 
 Artificial intelligence on your self-built processor: in Volume 4 you build an INT8 NPU
 accelerator for your RISC-V Linux SoC and run quantized TensorFlow-Lite models on it —

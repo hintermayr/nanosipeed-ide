@@ -28,8 +28,8 @@ baust sogar einen INT8-NPU-Beschleuniger samt dem Weg vom TensorFlow-Modell aufs
 
 ---
 
-## English — Volume 3: I Build the Interfaces for My Processor and Linux
-*Peripherals, Crypto, Networking and Fieldbus*
+## English — Volume 3: The Interfaces
+*Peripherals, networking and crypto*
 
 A processor only becomes useful through its interfaces. Volume 3 extends the self-built RISC-V
 SoC with real peripherals — in hardware (Verilog) and with matching drivers under Linux and

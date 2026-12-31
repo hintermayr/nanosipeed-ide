@@ -30,8 +30,8 @@ nachrechenbar – vom Gatter bis zum laufenden Prozessor.
 
 ---
 
-## English — Volume 1: I Build a RISC-V Processor with an FPGA
-*A Workshop*
+## English — Volume 1: From Transistor to CPU
+*Building an FPGA processor from the ground up*
 
 From a single transistor to your own CPU: in this hands-on workshop you build a complete
 RISC-V processor step by step — in real hardware, on an inexpensive Tang Nano 20K FPGA, using

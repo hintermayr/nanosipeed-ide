@@ -52,8 +52,8 @@ Quelltext / Code: https://github.com/hintermayr/nanosipeed-ide
 
 ---
 
-## English — Volume 3: I Build the Interfaces for My Processor and Linux
-*Peripherals, Crypto, Networking and Fieldbus*
+## English — Volume 3: The Interfaces
+*Peripherals, networking and crypto*
 
 Source code: https://github.com/hintermayr/nanosipeed-ide
 
@@ -97,6 +97,3 @@ Source code: https://github.com/hintermayr/nanosipeed-ide
 - D2 – Glossary, extended
 - UE3 – Exercises, Tasks and Solutions (Volume 3)
 - Index
-
-> Note: 3 of these English chapter titles are translations provided for the
-> store listing; the corresponding chapters are not yet published in English.

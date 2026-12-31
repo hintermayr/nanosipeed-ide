@@ -28,8 +28,8 @@ Kernel-Programmierung begleiten das Projekt Schritt für Schritt.
 
 ---
 
-## English — Volume 2: I Build a Linux Operating System for My FPGA Processor
-*From Simulation to Kernel*
+## English — Volume 2: Linux for the FPGA Processor
+*An operating system for your own core*
 
 Your own RISC-V core is running — now it's time to boot real Linux on it. Volume 2 shows the
 whole path: from the first bare-metal firmware, through the SBI interface and the boot chain, to
