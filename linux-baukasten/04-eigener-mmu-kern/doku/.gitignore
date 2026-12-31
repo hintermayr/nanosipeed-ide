@@ -8,8 +8,19 @@ buch.html
 .mmd_en_b*/
 .header_de.tex
 .header_en.tex
+.header_de_b*.tex
+.header_en_b*.tex
 .puppeteer.json
 .mmdc.json
 _cover_preview.html
 buch-band*.html
 __pycache__/
+
+# EPUB-Build (build-epub.py): Zwischenartefakte (die .epub werden getrackt)
+.epub_de_b*.md
+.epub_en_b*.md
+.epub.css
+
+# Store-Cover-Build (build-cover.py): Zwischenartefakte (die cover-*.jpg/.png werden getrackt)
+.cover-*.html
+.cover-*-big.png
