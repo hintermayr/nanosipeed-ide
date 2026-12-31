@@ -47,7 +47,8 @@ META = {
     },
 }
 
-LATEX_HEADER = r"""
+# Grund-Header (Pakete + Satzspiegel), fuer alle Baende/Sprachen gleich.
+LATEX_HEADER_BASE = r"""
 \usepackage{fvextra}
 \DefineVerbatimEnvironment{Highlighting}{Verbatim}{breaklines,breakanywhere,fontsize=\footnotesize,commandchars=\\\{\}}
 \fvset{breaklines=true,breakanywhere=true,fontsize=\footnotesize}
@@ -61,12 +62,59 @@ LATEX_HEADER = r"""
 \makeatletter
 \renewcommand\chapter{\clearpage\global\@topnum\z@\@afterindentfalse\secdef\@chapter\@schapter}
 \makeatother
-% Mammut-Titelbild (wie in den deutschen build-pdf.py-Ausgaben): Foto + Schriftzug ueber dem Titel
+% Fuers Design-Cover: Foto + ueberlagerter Schriftzug, Akzentbalken, Sperrsatz
 \usepackage{graphicx}
-\usepackage{titling}
-\pretitle{\begin{center}\includegraphics[width=0.52\textwidth]{mammut_bw.png}\\[0.4em]{\Huge\bfseries Mammut}\\[1.6em]\LARGE\bfseries}
-\posttitle{\par\end{center}\vskip 1em}
+\usepackage{tikz}
+\usepackage{overpic}
 """
+
+# Reihenzeile und Band-/Volume-Etikett je Sprache (fuer die Titelseite).
+SERIES_LINE = {
+    "de": r"Vom Transistor zum Linux \textperiodcentered{} ein FPGA-Selbstbau in vier B\"anden",
+    "en": r"From transistor to Linux \textperiodcentered{} an FPGA self-build in four volumes",
+}
+BAND_LABEL = {"de": "BAND", "en": "VOLUME"}
+
+# Design-Titelseite als eigenes \maketitle, 1:1 im Stil der deutschen
+# build-pdf.py-Ausgaben: Akzentbalken oben, Band-Badge (gesperrt), Titel +
+# Untertitel in Akzentfarbe, gerahmtes Mammut-Foto mit ueberlagertem
+# Schriftzug "Mammut", Reihenzeile, Akzentlinie unten.
+COVER_TEMPLATE = r"""
+\definecolor{mammutaccent}{HTML}{__HEX__}
+\definecolor{mammutsub}{HTML}{444444}
+\definecolor{mammutseries}{HTML}{6A7A93}
+\renewcommand{\maketitle}{%
+  \thispagestyle{empty}%
+  \begingroup\sffamily\centering
+  \noindent\hspace*{-20mm}{\color{mammutaccent}\rule{\paperwidth}{11mm}}\par
+  \vspace{12mm}
+  {\color{mammutaccent}\bfseries\fontsize{15}{18}\selectfont \textls[600]{__BANDLABEL__~__NUM__}\par}
+  \vspace{5mm}
+  {\color{mammutaccent}\bfseries\fontsize{26}{30}\selectfont __TITLE__\par}
+  \vspace{3mm}
+  {\color{mammutsub}\itshape\fontsize{14}{18}\selectfont __SUBTITLE__\par}
+  \vspace{8mm}
+  \begin{overpic}[width=0.80\textwidth]{mammut_bw.png}%
+    \put(4,54){\color{mammutaccent}\bfseries\fontsize{34}{34}\selectfont \textls[200]{Mammut}}%
+  \end{overpic}\par
+  \vspace{7mm}
+  {\color{mammutseries}\fontsize{11}{14}\selectfont __SERIES__\par}
+  \vspace{6mm}
+  {\color{mammutaccent}\rule{0.58\textwidth}{3pt}}\par
+  \endgroup
+  \clearpage}
+"""
+
+def latex_header(num, lang, title, subtitle):
+    """Grund-Header + per-Band-Design-Titelseite (Akzentfarbe aus build-pdf.py)."""
+    cover = (COVER_TEMPLATE
+             .replace("__HEX__", bp.ACCENT[num].lstrip("#").upper())
+             .replace("__BANDLABEL__", BAND_LABEL[lang])
+             .replace("__NUM__", str(num))
+             .replace("__SERIES__", SERIES_LINE[lang])
+             .replace("__TITLE__", title)
+             .replace("__SUBTITLE__", subtitle))
+    return LATEX_HEADER_BASE + cover
 
 def chrome_path():
     return next((c for c in CHROMES if os.path.exists(c)), None)
@@ -179,8 +227,8 @@ def build_band(num, chapters, lang, do_mermaid=True, limit=None):
     src = raw
 
     outpdf = os.path.join(HERE, outname)
-    hdr = os.path.join(HERE, f".header_{lang}.tex")
-    open(hdr, "w").write(LATEX_HEADER)
+    hdr = os.path.join(HERE, f".header_{lang}_b{num}.tex")
+    open(hdr, "w").write(latex_header(num, lang, title, subtitle))
     date = subprocess.run(["date", "+%Y-%m-%d"], capture_output=True, text=True).stdout.strip()
     cmd = [
         "pandoc", src, "-o", outpdf,
@@ -198,7 +246,6 @@ def build_band(num, chapters, lang, do_mermaid=True, limit=None):
         "-V", "colorlinks=true", "-V", "linkcolor=NavyBlue", "-V", "toccolor=NavyBlue",
         "-V", f"lang={'de' if lang=='de' else 'en'}",
         "-M", f"title={title}",
-        "-M", f"subtitle={subtitle}",
         "-M", f"author={m['author']} <{m['email']}>",
         "-M", f"date={date}",
         "-M", f"toc-title={m['toc_title']}",
